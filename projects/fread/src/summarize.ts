@@ -6,8 +6,12 @@ import models from "../../../harness/models.json";
 import { decodeEntities } from "./xml";
 
 export const ROLES = models.roles as Record<string, string>;
-const ROUTING = models.openRouter.routing;
-export const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
+// The browser calls OpenRouter with the reader's own key, so summaries use OpenRouter's model IDs and
+// privacy settings whichever gateway harness/models.json sets for the rest of the repo.
+const OPENROUTER = models.gateways.openrouter;
+const ROUTING = OPENROUTER.routing;
+const MODEL_IDS: Record<string, string> = OPENROUTER.modelIds;
+export const ENDPOINT = `${OPENROUTER.openaiBaseUrl}/chat/completions`;
 const MAX_CHARS = 12_000;
 
 export interface Article {
@@ -16,16 +20,18 @@ export interface Article {
 	link: string | null;
 }
 
-/** The OpenRouter model for a role, e.g. cheap -> google/gemini-3.8-flash; only OpenRouter roles work in the browser. */
+/** The OpenRouter model for a role, e.g. cheap -> openai/gpt-6-luna; a role routed to another gateway doesn't work in the browser. */
 export function modelFor(role: string): string {
-	const full = ROLES[role];
-	if (!full)
+	const spec = ROLES[role];
+	if (!spec)
 		throw new Error(
 			`no model role "${role}" (have ${Object.keys(ROLES).join(", ")})`,
 		);
-	if (!full.startsWith("openrouter/"))
-		throw new Error(`role "${role}" is not served by OpenRouter`);
-	return full.slice("openrouter/".length);
+	const routed = /^([a-z][a-z0-9-]*):(.+)$/.exec(spec);
+	if (routed && routed[1] !== "openrouter")
+		throw new Error(`role "${role}" is routed to ${routed[1]}, not OpenRouter`);
+	const model = routed?.[2] ?? spec;
+	return MODEL_IDS[model] ?? model;
 }
 
 export function articleText(html: string): string {

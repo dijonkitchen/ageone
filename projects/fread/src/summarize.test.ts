@@ -9,7 +9,8 @@ import {
 } from "./summarize";
 
 test("roles come from the harness model roles", () => {
-	expect(modelFor("cheap")).toBe(models.roles.cheap.replace("openrouter/", ""));
+	const ids: Record<string, string> = models.gateways.openrouter.modelIds;
+	expect(modelFor("cheap")).toBe(ids[models.roles.cheap] ?? models.roles.cheap);
 	expect(() => modelFor("nope")).toThrow("no model role");
 });
 
@@ -26,7 +27,7 @@ test("article text is quoted as untrusted data that cannot close its block", () 
 	expect(user.endsWith("\n</article>")).toBe(true);
 	expect(user.match(/<\/article>/g)).toHaveLength(1);
 	expect(user).not.toContain("evil()");
-	expect(request.provider).toEqual(models.openRouter.routing);
+	expect(request.provider).toEqual(models.gateways.openrouter.routing);
 	expect(request).not.toHaveProperty("tools");
 });
 
