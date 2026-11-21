@@ -4,6 +4,8 @@
 
 2026-10-23: Proposed by Claude
 
+2026-11-21: Amended by Claude: models are reached through the active gateway in `harness/models.json`, not OpenRouter only.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -47,12 +49,14 @@ The page is one form, one list, and a settings panel, so plain DOM code written 
   Bun cannot drive Playwright's pipe transport, so `e2e/serve.ts` starts Chromium itself and connects over CDP.
   `make check` stays browser-free; the Projects workflow runs `make e2e` for needle after installing Chromium.
 - Models are chosen by role from `harness/models.json`, imported at build time, so a model change is a config change.
-  The extra `private` role picks the first open-weight model and pins OpenRouter to the allowlisted hosts with zero data retention.
+  The request goes to the active gateway's OpenAI-compatible endpoint (Vercel AI Gateway or OpenRouter, per [Model Gateway](../../../../docs/decisions/2026-11-12-model-gateway.md)) with that gateway's zero-data-retention fields.
+  The extra `private` role picks the first open-weight model and pins the request to the gateway's allowlisted hosts.
+  The one place that knows how each gateway takes routing is `resolveModel()` in `src/providers.ts`, mirroring `GATEWAY_API` in `harness/config.mjs`; a third gateway needs an entry in both.
 - Search results and snippets are untrusted: `src/untrusted.ts` strips control characters, flags instruction-like text, and fences each source in `<untrusted>` tags, following the policy of `skills/prompt-injection-prevention`.
   That skill's library is Python and not yet on `main`, so the browser port is a small local copy of the policy; replace it with a shared port if one appears.
 - The vault is the database.
   The search index lives in `.needle/index.json` as a cache, is rebuilt from the notes when missing or damaged, and is serialized with sorted keys so a rebuild is byte-identical.
-- The browser holds the OpenRouter key and settings in `localStorage`, which stays on the device; Kagi is reached only through a proxy the user runs, since Kagi's API sends no CORS headers and its key must not ship in a page.
+- The browser holds the model gateway key and settings in `localStorage`, which stays on the device; Kagi is reached only through a proxy the user runs, since Kagi's API sends no CORS headers and its key must not ship in a page.
 
 ### High-level C4(context/container/component/code) diagram
 
@@ -60,7 +64,7 @@ The page is one form, one list, and a settings panel, so plain DOM code written 
 
 Plain DOM over Lit: less to learn and ship, at the cost of hand-written rendering if the UI grows (M3 and M4 may revisit this).
 
-The OpenRouter key sits in `localStorage` where any script on the origin could read it; the app loads no third-party scripts, and the key is the user's own.
+The gateway key sits in `localStorage` where any script on the origin could read it; the app loads no third-party scripts, and the key is the user's own.
 
 ### Dependencies
 

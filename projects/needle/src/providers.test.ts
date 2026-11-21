@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import models from "../../../harness/models.json";
 import {
+	GatewayAnswer,
 	KagiProxySearch,
-	OpenRouterAnswer,
 	parsePastedResults,
 	resolveModel,
 	roleNames,
@@ -11,23 +11,41 @@ import {
 const json = (body: unknown, status = 200) =>
 	Promise.resolve(new Response(JSON.stringify(body), { status }));
 
+const active = models.gateways[models.gateway as keyof typeof models.gateways];
+
 test("roles come from harness/models.json, never a model ID in code", () => {
-	expect(resolveModel("cheap").id).toBe(
-		models.roles.cheap.replace("openrouter/", ""),
-	);
+	const canonical = models.roles.cheap;
+	const modelIds = (active as { modelIds?: Record<string, string> }).modelIds;
+	expect(resolveModel("cheap").id).toBe(modelIds?.[canonical] ?? canonical);
+	expect(resolveModel("cheap").baseUrl).toBe(active.openaiBaseUrl);
 	expect(roleNames()).toContain("private");
 	expect(roleNames()).not.toContain("judge");
 	expect(() => resolveModel("nope")).toThrow();
+	expect(() => resolveModel("cheap", "nowhere")).toThrow();
 });
 
-test("the private role is an open-weight model pinned to the allowlisted hosts", () => {
-	const choice = resolveModel("private");
-	expect(models.openRouter.openWeightModels).toContain(choice.id);
-	expect(choice.provider).toMatchObject({
-		zdr: true,
-		data_collection: "deny",
-		only: models.openRouter.openWeightHosts,
-		allow_fallbacks: false,
+test("the private role is an open-weight model pinned to the allowlisted hosts on each gateway", () => {
+	const vercel = resolveModel("private", "vercel");
+	expect(models.openWeightModels).toContain(vercel.id);
+	expect(vercel.fields).toEqual({
+		providerOptions: {
+			gateway: {
+				...models.gateways.vercel.routing,
+				only: models.gateways.vercel.openWeightHosts,
+			},
+		},
+	});
+	const openrouter = resolveModel("private", "openrouter");
+	expect(openrouter.fields).toEqual({
+		provider: {
+			...models.gateways.openrouter.routing,
+			only: models.gateways.openrouter.openWeightHosts,
+			allow_fallbacks: false,
+		},
+	});
+	// A role's model keeps zero data retention but no host allowlist.
+	expect(resolveModel("default", "vercel").fields).toEqual({
+		providerOptions: { gateway: models.gateways.vercel.routing },
 	});
 });
 
@@ -37,7 +55,7 @@ test("the model request carries the role's model, privacy routing, and fenced so
 		sent = JSON.parse(String(init.body));
 		return json({ choices: [{ message: { content: "ok[^1]" } }] });
 	}) as unknown as typeof fetch;
-	const model = new OpenRouterAnswer("default", "k", fetcher);
+	const model = new GatewayAnswer("default", "k", fetcher);
 	const out = await model.answer("q?", [
 		{
 			title: "t",
@@ -55,7 +73,7 @@ test("the model request carries the role's model, privacy routing, and fenced so
 test("a failing model call is an error", async () => {
 	const fetcher = (() => json({}, 401)) as unknown as typeof fetch;
 	expect(
-		new OpenRouterAnswer("default", "k", fetcher).answer("q", []),
+		new GatewayAnswer("default", "k", fetcher).answer("q", []),
 	).rejects.toThrow("401");
 });
 

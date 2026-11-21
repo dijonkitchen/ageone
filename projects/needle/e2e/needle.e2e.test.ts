@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { BrowserContext, Page } from "playwright-core";
+import models from "../../../harness/models.json";
+import { resolveModel } from "../src/providers";
 import { launch, serve } from "./serve";
+
+// The model endpoint is whichever gateway harness/models.json names, so the mock follows it.
+const gatewayBase =
+	models.gateways[models.gateway as keyof typeof models.gateways].openaiBaseUrl;
+const gatewayOrigin = new URL(gatewayBase).origin;
 
 setDefaultTimeout(30_000);
 const server = serve();
@@ -75,23 +82,20 @@ test("M2: the model is picked by role and gets fenced, untrusted sources", async
 	let request:
 		| {
 				model: string;
-				provider: Record<string, unknown>;
 				messages: { content: string }[];
+				[field: string]: unknown;
 		  }
 		| undefined;
-	await context.route(
-		"https://openrouter.ai/api/v1/chat/completions",
-		async (route) => {
-			request = route.request().postDataJSON();
-			await route.fulfill({
-				json: {
-					choices: [{ message: { content: "Answer from the model.[^1]" } }],
-				},
-				headers: { "access-control-allow-origin": "*" },
-			});
-		},
-	);
-	await context.route("https://openrouter.ai/**", (route) =>
+	await context.route(`${gatewayBase}/chat/completions`, async (route) => {
+		request = route.request().postDataJSON();
+		await route.fulfill({
+			json: {
+				choices: [{ message: { content: "Answer from the model.[^1]" } }],
+			},
+			headers: { "access-control-allow-origin": "*" },
+		});
+	});
+	await context.route(`${gatewayOrigin}/**`, (route) =>
 		route.request().method() === "OPTIONS"
 			? route.fulfill({
 					status: 204,
@@ -112,12 +116,10 @@ test("M2: the model is picked by role and gets fenced, untrusted sources", async
 	await page.click("#save");
 	await askQuestion("Pasted question");
 	expect(await page.textContent("#answer")).toBe("Answer from the model.[^1]");
-	expect(request?.provider).toMatchObject({
-		zdr: true,
-		data_collection: "deny",
-		allow_fallbacks: false,
-	});
-	expect(request?.model).toContain("/");
+	const expected = resolveModel("private");
+	expect(request?.model).toBe(expected.id);
+	for (const [field, value] of Object.entries(expected.fields))
+		expect(request?.[field]).toEqual(value);
 	expect(request?.messages[1]?.content).toContain("flagged=true");
 	expect(await page.locator("#sources li").count()).toBe(2);
 });

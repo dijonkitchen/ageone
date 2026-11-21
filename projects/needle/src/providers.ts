@@ -84,43 +84,65 @@ export class PastedSearch implements SearchProvider {
 	}
 }
 
+type GatewayConfig = {
+	openaiBaseUrl: string;
+	routing: Record<string, unknown>;
+	openWeightHosts: string[];
+	modelIds?: Record<string, string>;
+};
+const gateways = models.gateways as Record<string, GatewayConfig>;
+
 export type ModelChoice = {
 	role: string;
+	gateway: string;
 	id: string;
-	provider?: Record<string, unknown>;
+	baseUrl: string;
+	// The gateway's privacy and host fields for the request body.
+	fields: Record<string, unknown>;
 };
 
-// Roles come from harness/models.json; "private" is the open-weight model on the allowlisted hosts.
+// Roles come from harness/models.json; "private" is the first open-weight model on the allowlisted hosts.
 export function roleNames(): string[] {
 	return [...Object.keys(models.roles).filter((r) => r !== "judge"), "private"];
 }
 
-export function resolveModel(role: string): ModelChoice {
-	const { roles, openRouter } = models;
-	const routing = { ...openRouter.routing };
-	if (role === "private") {
-		const id = openRouter.openWeightModels[0];
-		if (!id) throw new Error("harness/models.json lists no open-weight model");
-		return {
-			role,
-			id,
-			provider: {
-				...routing,
-				only: openRouter.openWeightHosts,
-				allow_fallbacks: false,
-			},
-		};
+// The gateway-neutral ID, sent under the active gateway's name for it, with that gateway's request fields
+// (the one place that knows how each gateway takes routing; see GATEWAY_API in harness/config.mjs).
+export function resolveModel(
+	role: string,
+	gateway: string = models.gateway,
+): ModelChoice {
+	const gw = gateways[gateway];
+	if (!gw) throw new Error(`unknown gateway: ${gateway}`);
+	const openWeight = role === "private";
+	const canonical = openWeight
+		? models.openWeightModels[0]
+		: models.roles[role as keyof typeof models.roles];
+	if (!canonical) throw new Error(`unknown model role: ${role}`);
+	const routing: Record<string, unknown> = { ...gw.routing };
+	let fields: Record<string, unknown>;
+	if (gateway === "openrouter") {
+		if (openWeight) {
+			routing.only = gw.openWeightHosts;
+			routing.allow_fallbacks = false;
+		}
+		fields = { provider: routing };
+	} else if (gateway === "vercel") {
+		if (openWeight) routing.only = gw.openWeightHosts;
+		fields = { providerOptions: { gateway: routing } };
+	} else {
+		throw new Error(`no request format for gateway ${gateway}`);
 	}
-	const configured = roles[role as keyof typeof roles];
-	if (!configured) throw new Error(`unknown model role: ${role}`);
 	return {
 		role,
-		id: configured.replace(/^openrouter\//, ""),
-		provider: routing,
+		gateway,
+		id: gw.modelIds?.[canonical] ?? canonical,
+		baseUrl: gw.openaiBaseUrl,
+		fields,
 	};
 }
 
-export class OpenRouterAnswer implements AnswerProvider {
+export class GatewayAnswer implements AnswerProvider {
 	readonly label: string;
 	private choice: ModelChoice;
 	constructor(
@@ -132,27 +154,24 @@ export class OpenRouterAnswer implements AnswerProvider {
 		this.label = `${role} (${this.choice.id})`;
 	}
 	async answer(question: string, sources: Source[]): Promise<string> {
-		const res = await this.fetcher(
-			"https://openrouter.ai/api/v1/chat/completions",
-			{
-				method: "POST",
-				headers: {
-					"content-type": "application/json",
-					authorization: `Bearer ${this.apiKey}`,
-				},
-				body: JSON.stringify({
-					model: this.choice.id,
-					provider: this.choice.provider,
-					messages: [
-						{ role: "system", content: SYSTEM_PROMPT },
-						{
-							role: "user",
-							content: `Question: ${question}\n\nSources:\n${sourcesBlock(sources)}`,
-						},
-					],
-				}),
+		const res = await this.fetcher(`${this.choice.baseUrl}/chat/completions`, {
+			method: "POST",
+			headers: {
+				"content-type": "application/json",
+				authorization: `Bearer ${this.apiKey}`,
 			},
-		);
+			body: JSON.stringify({
+				model: this.choice.id,
+				...this.choice.fields,
+				messages: [
+					{ role: "system", content: SYSTEM_PROMPT },
+					{
+						role: "user",
+						content: `Question: ${question}\n\nSources:\n${sourcesBlock(sources)}`,
+					},
+				],
+			}),
+		});
 		if (!res.ok) throw new Error(`model answered ${res.status}`);
 		const body = (await res.json()) as {
 			choices?: { message?: { content?: string } }[];

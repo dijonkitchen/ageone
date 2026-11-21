@@ -4,8 +4,8 @@ import {
 	type AnswerProvider,
 	FakeAnswer,
 	FakeSearch,
+	GatewayAnswer,
 	KagiProxySearch,
-	OpenRouterAnswer,
 	PastedSearch,
 	roleNames,
 	type SearchProvider,
@@ -42,7 +42,7 @@ function providers(s: Settings): {
 			: s.pasted.trim()
 				? new PastedSearch(s.pasted)
 				: new FakeSearch(),
-		model: s.key ? new OpenRouterAnswer(s.role, s.key) : new FakeAnswer(),
+		model: s.key ? new GatewayAnswer(s.role, s.key) : new FakeAnswer(),
 	};
 }
 
