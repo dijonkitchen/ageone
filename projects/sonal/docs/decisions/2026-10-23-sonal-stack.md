@@ -4,6 +4,8 @@
 
 2026-10-23: Proposed by Claude, implementing [SPEC-2026-09-30-sonal-rebuild](../../specs/SPEC-2026-09-30-sonal-rebuild.md)
 
+2026-11-21: Amended by Claude: call the model through the configured gateway instead of OpenRouter only, after `main` moved the roles to the Vercel gateway.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -43,7 +45,7 @@ Started from the bun project template (see [Project template](../../../../docs/d
 The old repo's stack (Ruby on Rails, Hotwire, Faraday, the `yt` gem, a word-list scorer) does not hold: the work is now one HTTP API plus model calls plus one page, which TypeScript on Bun covers with `fetch` and `Bun.serve` and no runtime dependencies, and it matches the repo's other model-calling projects.
 The word list survives only as `src/baseline.ts`, the bar the classifier must beat.
 - **Sources**: `CommentSource` (`parse`, `fetchVideo`, `fetchComments`); `src/youtube.ts` uses the YouTube Data API `videos` and `commentThreads` endpoints with `YOUTUBE_API_KEY`.
-- **Model**: `src/model.ts` reads the role's model from the root [`harness/models.json`](../../../../harness/models.json) and calls OpenRouter with its routing settings; classification and the summary use `cheap` unless `SONAL_ROLE` says otherwise.
+- **Model**: `src/model.ts` reads the role's model from the root [`harness/models.json`](../../../../harness/models.json) and calls the active gateway (Vercel AI Gateway or OpenRouter, per [Model gateway](../../../../docs/decisions/2026-11-12-model-gateway.md)) with that gateway's key, base URL, and privacy and host routing; classification and the summary use `cheap` unless `SONAL_ROLE` says otherwise.
 - **Untrusted comments**: the model call is quarantined (`src/quarantine.ts`). It has no tools, sees comments only as JSON string values, and its reply is accepted only if it validates: known comment IDs, enum sentiments, short `[a-z0-9 ]` theme labels, and summary sentences whose citations all exist, with links stripped. Everything is HTML-escaped on the page.
   The shared [prompt injection skill](../../../../specs/SPEC-2026-09-30-prompt-injection-skill.md) is not on `main` yet, so this applies its approach by hand (data stays out of control flow; output is structured and checked) and should switch to the library when it lands.
   This does not stop a comment from skewing the labels it is given; it limits the damage to a wrong label.
@@ -54,7 +56,7 @@ The word list survives only as `src/baseline.ts`, the bar the classifier must be
 ```text
 browser ─> Bun.serve (src/cli.ts) ─> analyzeUrl (src/service.ts) ─> cache (.cache/<video>.json)
                                           ├─> CommentSource (src/youtube.ts) ─> YouTube Data API
-                                          └─> classify + summarize (src/analyze.ts) ─> quarantined Chat (src/model.ts) ─> OpenRouter
+                                          └─> classify + summarize (src/analyze.ts) ─> quarantined Chat (src/model.ts) ─> model gateway
 ```
 
 ### Choices and Tradeoffs/Risks
@@ -71,6 +73,6 @@ None at runtime; Biome, TypeScript, and `@types/bun` for development.
 
 - `bun run src/cli.ts <url>` prints the analysis JSON; `bun run src/cli.ts --serve [port]` serves the page.
 - `bun run src/eval.ts [role ...] [--append]` measures classifier accuracy on `src/fixtures/labeled.json` against the word list.
-- Environment: `YOUTUBE_API_KEY`, `OPENROUTER_API_KEY`, optional `SONAL_ROLE`, `SONAL_CACHE`, `SONAL_MODELS`.
+- Environment: `YOUTUBE_API_KEY`, the active gateway's key (`AI_GATEWAY_API_KEY` for Vercel), optional `SONAL_ROLE`, `SONAL_CACHE`, `SONAL_MODELS`.
 
 ## Key Results and retrospective feedback

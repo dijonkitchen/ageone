@@ -2,7 +2,7 @@
 // bun run src/cli.ts --serve [port]       serves the page at http://localhost:<port>
 import { join } from "node:path";
 import { fileCache } from "./cache.ts";
-import { openRouterChat } from "./model.ts";
+import { gatewayChat } from "./model.ts";
 import { errorPage, formPage, resultPage } from "./page.ts";
 import { analyzeUrl } from "./service.ts";
 import { youtubeSource } from "./youtube.ts";
@@ -11,7 +11,7 @@ import { youtubeSource } from "./youtube.ts";
 const role = process.env.SONAL_ROLE ?? "cheap";
 const deps = () => ({
 	sources: [youtubeSource()],
-	chat: openRouterChat(role),
+	chat: gatewayChat(role),
 	cache: fileCache(process.env.SONAL_CACHE ?? join(process.cwd(), ".cache")),
 });
 

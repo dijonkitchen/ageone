@@ -2,12 +2,21 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Chat } from "./types.ts";
 
-export interface ModelsConfig {
-	readonly roles: Record<string, string>;
-	readonly openRouter?: { readonly routing?: Record<string, unknown> };
+interface Gateway {
+	readonly keyEnv: string;
+	readonly openaiBaseUrl: string;
+	readonly routing?: Record<string, unknown>;
+	readonly openWeightHosts?: readonly string[];
+	/** Gateway-neutral model name to this gateway's name, where they differ. */
+	readonly modelIds?: Record<string, string>;
 }
 
-export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+export interface ModelsConfig {
+	readonly gateway: string;
+	readonly roles: Record<string, string>;
+	readonly openWeightModels?: readonly string[];
+	readonly gateways: Record<string, Gateway>;
+}
 
 /** SONAL_MODELS, else the nearest harness/models.json above `start`. */
 export const findModelsConfig = (start = process.cwd()): string => {
@@ -20,32 +29,58 @@ export const findModelsConfig = (start = process.cwd()): string => {
 	throw new Error("harness/models.json not found; set SONAL_MODELS");
 };
 
-/** The OpenRouter model for a role; a model ID never appears in this project's code. */
+export const loadConfig = (): ModelsConfig =>
+	JSON.parse(readFileSync(findModelsConfig(), "utf8"));
+
+/**
+ * The model for a role on the active gateway, with the request fields that carry its privacy and
+ * host routing. A model ID never appears in this project's code. Mirrors resolveModel in
+ * harness/config.mjs for the two gateways; a `<vendor>:<model>` role is not supported here.
+ */
 export const modelForRole = (role: string, config: ModelsConfig) => {
-	const ref = config.roles[role];
-	if (!ref) throw new Error(`no model role "${role}" in harness/models.json`);
-	const [provider, ...rest] = ref.split("/");
-	if (provider !== "openrouter") {
-		throw new Error(`role ${role} uses ${ref}; only openrouter/ models work`);
-	}
+	const spec = config.roles[role];
+	if (!spec) throw new Error(`no model role "${role}" in harness/models.json`);
+	const routed = spec.match(/^([a-z][a-z0-9-]*):(.+)$/);
+	const route = routed?.[1] ?? config.gateway;
+	const name = routed?.[2] ?? spec;
+	const gateway = config.gateways[route];
+	if (!gateway)
+		throw new Error(
+			`role ${role} uses ${spec}; only gateways in harness/models.json work`,
+		);
+	const openWeight = config.openWeightModels?.includes(name) ?? false;
+	const routing = {
+		...gateway.routing,
+		...(openWeight && gateway.openWeightHosts
+			? route === "openrouter"
+				? { only: gateway.openWeightHosts, allow_fallbacks: false }
+				: { only: gateway.openWeightHosts }
+			: {}),
+	};
 	return {
-		model: rest.join("/"),
-		routing: config.openRouter?.routing ?? {},
+		model: gateway.modelIds?.[name] ?? name,
+		url: `${gateway.openaiBaseUrl}/chat/completions`,
+		keyEnv: gateway.keyEnv,
+		fields:
+			route === "openrouter"
+				? { provider: routing }
+				: { providerOptions: { gateway: routing } },
 	};
 };
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
-export const openRouterChat = (
+export const gatewayChat = (
 	role: string,
-	config: ModelsConfig = JSON.parse(readFileSync(findModelsConfig(), "utf8")),
-	apiKey: string | undefined = process.env.OPENROUTER_API_KEY,
+	config: ModelsConfig = loadConfig(),
+	env: Record<string, string | undefined> = process.env,
 	fetcher: Fetch = fetch,
 ): Chat => {
 	const target = modelForRole(role, config);
 	return async (messages) => {
-		if (!apiKey) throw new Error("OPENROUTER_API_KEY is not set");
-		const response = await fetcher(OPENROUTER_URL, {
+		const apiKey = env[target.keyEnv];
+		if (!apiKey) throw new Error(`${target.keyEnv} is not set`);
+		const response = await fetcher(target.url, {
 			method: "POST",
 			headers: {
 				Authorization: `Bearer ${apiKey}`,
@@ -55,14 +90,12 @@ export const openRouterChat = (
 			body: JSON.stringify({
 				model: target.model,
 				messages,
-				provider: target.routing,
 				temperature: 0,
+				...target.fields,
 			}),
 		});
 		if (!response.ok) {
-			throw new Error(
-				`OpenRouter ${response.status}: ${await response.text()}`,
-			);
+			throw new Error(`gateway ${response.status}: ${await response.text()}`);
 		}
 		const data = (await response.json()) as {
 			choices?: { message?: { content?: string | null } }[];

@@ -4,7 +4,7 @@ Paste a YouTube video URL; get the comments' sentiment split, main themes with e
 
 ```sh
 export YOUTUBE_API_KEY=...      # YouTube Data API v3
-export OPENROUTER_API_KEY=...
+export AI_GATEWAY_API_KEY=...   # the key for the gateway in harness/models.json
 bun run src/cli.ts --serve      # http://localhost:3000
 bun run src/cli.ts <url>        # the analysis as JSON
 bun run src/eval.ts --append    # classifier accuracy vs the old word list
