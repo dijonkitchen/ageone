@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Summarize committed results: evals/report [--failures] [--split train|test] [results files...]
+// Summarize committed results: evals/report [--failures] [--split train|test] [--pool-routes] [results files...]
 // (default: every evals/results/*.jsonl). --failures lists failed runs by case and harness with transcript paths.
+// Each gateway gets its own rows; --pool-routes combines one model's runs across gateways.
 import { readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -13,11 +14,12 @@ const { values: opt, positionals } = parseArgs({
   options: {
     failures: { type: "boolean", default: false },
     split: { type: "string" },
+    "pool-routes": { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
 });
 if (opt.help) {
-  console.log("usage: evals/report [--failures] [--split train|test] [results files...]");
+  console.log("usage: evals/report [--failures] [--split train|test] [--pool-routes] [results files...]");
   process.exit(0);
 }
 if (opt.split && !SPLITS.includes(opt.split)) throw new Error(`--split must be ${SPLITS.join(" or ")}`);
@@ -33,4 +35,4 @@ const load = (fs) => fs.flatMap((f) => readRecords([f]).map((r) => ({
 }))).filter((r) => !opt.split || r.split === opt.split);
 const ok = load(files.filter((f) => !f.endsWith(".infra.jsonl")));
 const infra = load(files.filter((f) => f.endsWith(".infra.jsonl")));
-console.log(opt.failures ? failuresText(failures(ok)) : table(summarize(ok, infra)));
+console.log(opt.failures ? failuresText(failures(ok)) : table(summarize(ok, infra, { poolRoutes: opt["pool-routes"] })));
