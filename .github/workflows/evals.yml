@@ -14,15 +14,15 @@ jobs:
   offline:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: pi settings match the roles file
         run: harness/sync --check
       - name: Graders pass the reference solutions and fail the null baseline
         run: evals/run --self-check
-      - name: Runner records metrics through pi and direct mode against a mock model
+      - name: Both gateways' settings, and the runner through pi and direct mode against a mock model
         run: evals/test/run
       - name: Format experiment cases match their generator
         run: experiments/formats/generate && git diff --exit-code -- experiments/formats
