@@ -4,6 +4,8 @@
 
 2026-10-23: Proposed by Claude, implementing [SPEC-2026-09-30-aiprofile-mvp](../../specs/SPEC-2026-09-30-aiprofile-mvp.md)
 
+2026-11-21: Amended by Claude: the model call goes through the gateway in `harness/models.json`, after the repo moved to Vercel AI Gateway with OpenRouter one setting away ([model gateway decision](../../../../docs/decisions/2026-11-12-model-gateway.md)).
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -47,7 +49,7 @@ The old repo's stack (Django, allauth, htmx, Celery, Redis, Postgres with pgvect
 - **Drops** Celery and Redis for a `Job` table drained by `manage.py runworker`: one process, no broker, and the queue is inspectable in the same database. Revisit at a second worker.
 - **Drops** Postgres and pgvector for SQLite, since no embeddings exist until the recruiter-matching spec; the ORM keeps the move cheap.
 - **Drops** htmx and Pydantic AI: server-rendered forms are enough for accept, reject, and refresh, and the model call is one HTTP request whose reply is checked by plain code.
-- **Model**: `synth.py` reads the `default` role from the root [`harness/models.json`](../../../../harness/models.json) and calls OpenRouter with its routing settings; no model ID is in code.
+- **Model**: `synth.py` reads the `default` role from the root [`harness/models.json`](../../../../harness/models.json) and calls it through the gateway that file names (Vercel AI Gateway by default, OpenRouter with one setting) with that gateway's privacy settings; no model ID is in code.
 - **Honesty rule**: `synth.parse_claims` drops any claim that is malformed, over 300 characters, or cites no evidence or an id that is not in this user's evidence. Only a pending patch the worker accepts shows on the profile. A worker can decide only on their own patches.
 - **Untrusted evidence**: repo descriptions are written by anyone. The model call has no tools, evidence is length-capped and fenced as data, and the reply is accepted only as the narrow claims shape. The shared [prompt injection skill](../../../../specs/SPEC-2026-09-30-prompt-injection-skill.md) is not on `main` yet, so this applies its approach by hand and should switch to the library when it lands. A hostile description can still skew a claim's wording; the worker reads every claim and its evidence before accepting.
 
@@ -57,7 +59,7 @@ The old repo's stack (Django, allauth, htmx, Celery, Redis, Postgres with pgvect
 worker ─> Django (urls, views) ─> SQLite: Profile, Evidence, Patch, Claim, Job
 GitHub ─> allauth sign-in ─> User ─(signal)─> hidden Profile
 runworker ─> jobs.run_job ─> github.ingest ─> GitHub public REST API
-                          └─> synth.synthesize ─> OpenRouter ─> parse_claims (drops uncited) ─> pending Patch
+                          └─> synth.synthesize ─> gateway ─> parse_claims (drops uncited) ─> pending Patch
 ```
 
 ### Choices and Tradeoffs/Risks
@@ -75,7 +77,7 @@ Django, django-allauth, requests; Ruff, mypy, django-stubs, pytest, and pytest-d
 
 - `make run` migrates, starts the worker, and serves on `localhost:8000`.
 - `uv run python manage.py runworker [--once]` drains the queue.
-- Environment: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` (a GitHub OAuth app whose callback is `/accounts/github/login/callback/`), `OPENROUTER_API_KEY`, `AIPROFILE_SECRET_KEY` and `AIPROFILE_DEBUG=0` outside development, optional `AIPROFILE_DB`, `AIPROFILE_MODELS`.
+- Environment: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` (a GitHub OAuth app whose callback is `/accounts/github/login/callback/`), the gateway's key (`AI_GATEWAY_API_KEY` by default), `AIPROFILE_SECRET_KEY` and `AIPROFILE_DEBUG=0` outside development, optional `AIPROFILE_DB`, `AIPROFILE_MODELS`.
 - Eval: [`evals/cases/aiprofile-synthesize`](../../../../evals/cases/aiprofile-synthesize/case.json) sends the app's own prompt on fixed evidence through the harness runner; a test keeps the two identical.
 
 ## Key Results and retrospective feedback

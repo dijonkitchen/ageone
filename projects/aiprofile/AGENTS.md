@@ -14,7 +14,7 @@ Run from this folder, inside the root `make shell` environment.
 
 - `make check`: lint, format check, typecheck, and tests; CI runs it whenever this folder changes.
 - `make fix`: apply lint and format fixes.
-- `make run`: migrate, then run the worker and the app at `localhost:8000` (needs `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `OPENROUTER_API_KEY`).
+- `make run`: migrate, then run the worker and the app at `localhost:8000` (needs `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and the key of the gateway in `harness/models.json`, `AI_GATEWAY_API_KEY` by default).
 
 ## Rules
 

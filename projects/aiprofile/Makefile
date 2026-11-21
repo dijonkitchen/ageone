@@ -35,7 +35,7 @@ ifneq ($(UV),)
 	uv run ruff format .
 endif
 
-run: ## Run the app, its SQLite database, and its job worker locally (needs GITHUB_CLIENT_ID/SECRET to sign in, OPENROUTER_API_KEY for patches).
+run: ## Run the app, its SQLite database, and its job worker locally (needs GITHUB_CLIENT_ID/SECRET to sign in, the gateway's key, AI_GATEWAY_API_KEY by default, for patches).
 	uv sync --locked
 	uv run python manage.py migrate
 	uv run python manage.py runworker & worker=$$!; trap "kill $$worker" EXIT; uv run python manage.py runserver

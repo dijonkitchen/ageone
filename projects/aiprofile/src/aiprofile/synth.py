@@ -8,6 +8,7 @@ if it cites evidence ids that exist in this user's evidence.
 
 import json
 import os
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,7 +19,11 @@ import requests
 MAX_CLAIM_CHARS = 300
 MAX_EVIDENCE_CHARS = 400
 ROLE = "default"
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+# How each gateway in harness/models.json reads its privacy and host settings (as in harness/config.mjs).
+GATEWAY_FIELDS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "openrouter": lambda routing: {"provider": routing},
+    "vercel": lambda routing: {"providerOptions": {"gateway": routing}},
+}
 
 Chat = Callable[[list[dict[str, str]]], str]
 
@@ -102,34 +107,62 @@ def find_models_config() -> Path:
     raise FileNotFoundError("harness/models.json not found; set AIPROFILE_MODELS")
 
 
-def model_for_role(role: str, config: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    """The OpenRouter model and routing for a role; no model ID appears in this project's code."""
-    ref = config["roles"].get(role)
-    if not ref:
+@dataclass(frozen=True)
+class Route:
+    """Where a role's requests go: the gateway's chat URL, its key's variable, the model, and privacy fields."""
+
+    url: str
+    key_env: str
+    model: str
+    fields: dict[str, Any]
+
+
+def model_for_role(role: str, config: dict[str, Any]) -> Route:
+    """The route for a role on the gateway harness/models.json names, or the one the role's
+    `<gateway>:` prefix names; no model ID appears in this project's code."""
+    spec = config["roles"].get(role)
+    if not spec:
         raise KeyError(f"no model role {role!r} in harness/models.json")
-    provider, _, model = ref.partition("/")
-    if provider != "openrouter":
-        raise ValueError(f"role {role} uses {ref}; only openrouter/ models work")
-    return model, config.get("openRouter", {}).get("routing", {})
+    routed = re.match(r"^([a-z][a-z0-9-]*):(.+)$", spec)
+    name, model = (
+        (routed.group(1), routed.group(2)) if routed else (config.get("gateway"), spec)
+    )
+    gateway = config.get("gateways", {}).get(name)
+    if gateway is None or name not in GATEWAY_FIELDS:
+        raise ValueError(
+            f"role {role} uses {spec}; aiprofile calls models through a gateway: {', '.join(GATEWAY_FIELDS)}"
+        )
+    routing = dict(gateway.get("routing", {}))
+    # Open-weight models only on the listed US/EU hosts, with no fallback to others.
+    if model in config.get("openWeightModels", []):
+        routing["only"] = gateway["openWeightHosts"]
+        if name == "openrouter":
+            routing["allow_fallbacks"] = False
+    return Route(
+        url=f"{gateway['openaiBaseUrl']}/chat/completions",
+        key_env=gateway["keyEnv"],
+        model=gateway.get("modelIds", {}).get(model, model),
+        fields=GATEWAY_FIELDS[name](routing),
+    )
 
 
-def openrouter_chat(role: str = ROLE, config: dict[str, Any] | None = None) -> Chat:
+def gateway_chat(role: str = ROLE, config: dict[str, Any] | None = None) -> Chat:
     loaded = (
         config if config is not None else json.loads(find_models_config().read_text())
     )
-    model, routing = model_for_role(role, loaded)
+    route = model_for_role(role, loaded)
 
     def chat(messages: list[dict[str, str]]) -> str:
-        key = os.environ.get("OPENROUTER_API_KEY")
+        key = os.environ.get(route.key_env)
         if not key:
-            raise RuntimeError("OPENROUTER_API_KEY is not set")
+            raise RuntimeError(f"{route.key_env} is not set")
         response = requests.post(
-            OPENROUTER_URL,
+            route.url,
             headers={"Authorization": f"Bearer {key}", "X-Title": "aiprofile"},
             json={
-                "model": model,
+                "model": route.model,
                 "messages": messages,
-                "provider": routing,
+                **route.fields,
                 "temperature": 0,
             },
             timeout=120,

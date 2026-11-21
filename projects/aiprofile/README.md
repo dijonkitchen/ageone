@@ -5,7 +5,7 @@ You accept or reject each patch, and only accepted claims show on your profile, 
 
 ```sh
 export GITHUB_CLIENT_ID=... GITHUB_CLIENT_SECRET=...   # GitHub OAuth app, callback /accounts/github/login/callback/
-export OPENROUTER_API_KEY=...
+export AI_GATEWAY_API_KEY=...                          # the key of the gateway in harness/models.json
 make run                                                # http://localhost:8000
 ```
 

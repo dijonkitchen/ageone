@@ -171,15 +171,45 @@ def test_injected_evidence_cannot_add_uncited_claims() -> None:
 
 
 def test_model_role_comes_from_config_not_code() -> None:
-    config = {
-        "roles": {"default": "openrouter/some/model"},
-        "openRouter": {"routing": {"zdr": True}},
+    gateways = {
+        "vercel": {
+            "keyEnv": "AI_GATEWAY_API_KEY",
+            "openaiBaseUrl": "https://vercel.example/v1",
+            "routing": {"zeroDataRetention": True},
+            "openWeightHosts": ["fireworks"],
+        },
+        "openrouter": {
+            "keyEnv": "OPENROUTER_API_KEY",
+            "openaiBaseUrl": "https://openrouter.example/v1",
+            "routing": {"zdr": True},
+            "openWeightHosts": ["deepinfra"],
+            "modelIds": {"z/open": "z-ai/open"},
+        },
     }
-    assert synth.model_for_role("default", config) == ("some/model", {"zdr": True})
+    config = {
+        "gateway": "vercel",
+        "roles": {"default": "some/model", "cheap": "openrouter:z/open"},
+        "openWeightModels": ["z/open"],
+        "gateways": gateways,
+    }
+    assert synth.model_for_role("default", config) == synth.Route(
+        url="https://vercel.example/v1/chat/completions",
+        key_env="AI_GATEWAY_API_KEY",
+        model="some/model",
+        fields={"providerOptions": {"gateway": {"zeroDataRetention": True}}},
+    )
+    assert synth.model_for_role("cheap", config) == synth.Route(
+        url="https://openrouter.example/v1/chat/completions",
+        key_env="OPENROUTER_API_KEY",
+        model="z-ai/open",
+        fields={
+            "provider": {"zdr": True, "only": ["deepinfra"], "allow_fallbacks": False}
+        },
+    )
     with pytest.raises(KeyError):
         synth.model_for_role("missing", config)
     with pytest.raises(ValueError):
-        synth.model_for_role("default", {"roles": {"default": "anthropic/x"}})
+        synth.model_for_role("default", {**config, "roles": {"default": "anthropic:x"}})
     assert synth.model_for_role(
         "default", json.loads(synth.find_models_config().read_text())
     )

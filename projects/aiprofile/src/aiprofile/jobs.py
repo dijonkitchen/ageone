@@ -19,7 +19,7 @@ def github_login(user: AbstractBaseUser) -> str:
 def run_job(
     job: Job,
     fetch: github.Fetch = github.fetch_json,
-    chat: ChatFactory = synth.openrouter_chat,
+    chat: ChatFactory = synth.gateway_chat,
 ) -> None:
     job.status = JobStatus.RUNNING
     job.save(update_fields=["status"])
