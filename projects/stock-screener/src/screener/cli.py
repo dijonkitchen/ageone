@@ -111,7 +111,7 @@ def cmd_ratios(args: argparse.Namespace) -> None:
 
     con, cfg = _connect(args)
     cik = find_company(con, args.ticker)
-    ticker = con.execute("select upper(ticker) from companies where cik = ?", [cik]).fetchone()[0]
+    ticker = con.execute("select upper(ticker) from companies where cik = ?", [cik]).fetchall()[0][0]
     cache = price_cache(args, cfg)
     quotes = cache.refresh_quotes([ticker])
     end = prices.today()
