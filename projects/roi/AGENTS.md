@@ -15,9 +15,9 @@ Run from this folder, inside the root `make shell` environment.
 - `make check`: lint, format check, typecheck, and tests; CI runs it whenever this folder changes.
 - `make fix`: apply lint and format fixes.
 - `uv run roi`: screen a sample universe and backtest it, offline.
-- `uv run roi research`: cited summaries of a sample shortlist, by the `default` model role (`--role cheap` for another); needs `OPENROUTER_API_KEY`. `--prompt` prints the prompt without one.
+- `uv run roi research`: cited summaries of a sample shortlist, by the `default` model role (`--role cheap` for another); needs the key of the gateway in `harness/models.json` (`AI_GATEWAY_API_KEY` by default). `--prompt` prints the prompt without one.
 - `uv sync --extra openbb`: install OpenBB for `OpenBBMarketData` live prices.
-- From the repo root, `evals/run --harness direct --model default --case roi-cited-research`: the assistant's eval (needs `OPENROUTER_API_KEY`).
+- From the repo root, `evals/run --harness direct --model default --case roi-cited-research`: the assistant's eval (needs the same key).
 
 ## Rules
 

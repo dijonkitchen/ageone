@@ -24,7 +24,12 @@ from importlib import resources
 from pathlib import Path
 from typing import Any, Protocol
 
-ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+# How each gateway in harness/models.json reads its privacy and host settings
+# (as in harness/config.mjs).
+GATEWAY_FIELDS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "openrouter": lambda routing: {"provider": routing},
+    "vercel": lambda routing: {"providerOptions": {"gateway": routing}},
+}
 MAX_SOURCE_CHARS = 6_000
 
 
@@ -58,9 +63,13 @@ class Sentence:
 
 @dataclass(frozen=True, slots=True)
 class ModelChoice:
-    provider: str  # e.g. "openrouter"
-    model: str  # the provider's own model ID, "vendor/model"
-    routing: dict[str, Any]
+    gateway: str  # e.g. "vercel" or "openrouter"
+    model: str  # the gateway's own model ID, "vendor/model"
+    url: str  # the gateway's OpenAI-compatible chat completions URL
+    key_env: str  # the environment variable that holds the gateway's key
+    fields: dict[
+        str, Any
+    ]  # privacy and host routing, in the gateway's own request fields
 
 
 def models_file() -> Path:
@@ -76,18 +85,35 @@ def models_file() -> Path:
 
 
 def model_for(role: str, path: Path | None = None) -> ModelChoice:
-    """The model a role maps to in ``harness/models.json``."""
+    """The model a role maps to in ``harness/models.json``, on the gateway that file names
+    or the one a ``<gateway>:`` prefix names."""
     config = json.loads((path or models_file()).read_text())
     roles: dict[str, str] = config["roles"]
     if role not in roles:
         raise KeyError(f'no model role "{role}" (have {", ".join(roles)})')
-    provider, _, model = roles[role].partition("/")
-    routing = (
-        config.get("openRouter", {}).get("routing", {})
-        if provider == "openrouter"
-        else {}
+    spec = roles[role]
+    routed = re.match(r"^([a-z][a-z0-9-]*):(.+)$", spec)
+    name, model = (
+        (routed.group(1), routed.group(2)) if routed else (config.get("gateway"), spec)
     )
-    return ModelChoice(provider, model, dict(routing))
+    gateway = config.get("gateways", {}).get(name)
+    if gateway is None or name not in GATEWAY_FIELDS:
+        raise ValueError(
+            f"role {role} uses {spec}; the assistant needs a gateway: {', '.join(GATEWAY_FIELDS)}"
+        )
+    routing = dict(gateway.get("routing", {}))
+    # Open-weight models only on the listed US/EU hosts, with no fallback to others.
+    if model in config.get("openWeightModels", []):
+        routing["only"] = gateway["openWeightHosts"]
+        if name == "openrouter":
+            routing["allow_fallbacks"] = False
+    return ModelChoice(
+        gateway=name,
+        model=gateway.get("modelIds", {}).get(model, model),
+        url=f"{gateway['openaiBaseUrl']}/chat/completions",
+        key_env=gateway["keyEnv"],
+        fields=GATEWAY_FIELDS[name](routing),
+    )
 
 
 class Model(Protocol):
@@ -109,18 +135,13 @@ def _post(
 
 
 @dataclass
-class OpenRouterModel:
-    """Calls OpenRouter with the repo's routing (zero data retention, no data collection)."""
+class GatewayModel:
+    """Calls the role's gateway with the repo's privacy settings (zero data retention, and
+    open-weight models only on the listed hosts)."""
 
     choice: ModelChoice
     api_key: str
     post: Post = _post
-
-    def __post_init__(self) -> None:
-        if self.choice.provider != "openrouter":
-            raise ValueError(
-                f"OpenRouterModel needs an openrouter role, not {self.choice.provider}"
-            )
 
     def complete(self, system: str, user: str) -> str:
         body = {
@@ -130,15 +151,19 @@ class OpenRouterModel:
                 {"role": "user", "content": user},
             ],
             "max_tokens": 1_500,
-            "provider": self.choice.routing,
+            **self.choice.fields,
         }
         headers = {
             "content-type": "application/json",
             "authorization": f"Bearer {self.api_key}",
         }
-        reply = json.loads(self.post(ENDPOINT, headers, json.dumps(body).encode()))
+        reply = json.loads(
+            self.post(self.choice.url, headers, json.dumps(body).encode())
+        )
         if "error" in reply:
-            raise RuntimeError(reply["error"].get("message", "OpenRouter error"))
+            raise RuntimeError(
+                reply["error"].get("message", f"{self.choice.gateway} error")
+            )
         content: str = reply["choices"][0]["message"]["content"]
         return content.strip()
 
@@ -321,14 +346,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         for p in problems:
             print(f"FAIL: {p}")
         return 1 if problems else 0
-    key = os.environ.get("OPENROUTER_API_KEY")
+    choice = model_for(args.role)
+    key = os.environ.get(choice.key_env)
     if not key:
         print(
-            "Set OPENROUTER_API_KEY to run the research assistant; --prompt shows what it would send."
+            f"Set {choice.key_env} to run the research assistant; --prompt shows what it would send."
         )
         return 2
     try:
-        result = research(shortlist, OpenRouterModel(model_for(args.role), key))
+        result = research(shortlist, GatewayModel(choice, key))
     except InvalidSummary as e:
         print(e.answer, file=sys.stderr)
         for p in e.problems:

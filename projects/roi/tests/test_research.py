@@ -9,9 +9,9 @@ import pytest
 from roi import research
 from roi.research import (
     Company,
+    GatewayModel,
     InvalidSummary,
     ModelChoice,
-    OpenRouterModel,
     Source,
     check_summaries,
     flat_prompt,
@@ -46,22 +46,58 @@ def test_model_is_chosen_by_role(tmp_path: Path) -> None:
     models.write_text(
         json.dumps(
             {
+                "gateway": "vercel",
                 "roles": {
-                    "default": "openrouter/vendor/model-a",
-                    "direct": "anthropic/model-b",
+                    "default": "vendor/model-a",
+                    "cheap": "openrouter:open/model-c",
+                    "direct": "anthropic:model-b",
                 },
-                "openRouter": {"routing": {"zdr": True, "data_collection": "deny"}},
+                "openWeightModels": ["open/model-c"],
+                "gateways": {
+                    "vercel": {
+                        "keyEnv": "AI_GATEWAY_API_KEY",
+                        "openaiBaseUrl": "https://vercel.example/v1",
+                        "routing": {"zeroDataRetention": True},
+                        "openWeightHosts": ["fireworks"],
+                    },
+                    "openrouter": {
+                        "keyEnv": "OPENROUTER_API_KEY",
+                        "openaiBaseUrl": "https://openrouter.example/v1",
+                        "routing": {"zdr": True, "data_collection": "deny"},
+                        "openWeightHosts": ["deepinfra"],
+                        "modelIds": {"open/model-c": "open-ai/model-c"},
+                    },
+                },
             }
         )
     )
     assert model_for("default", models) == ModelChoice(
-        "openrouter", "vendor/model-a", {"zdr": True, "data_collection": "deny"}
+        "vercel",
+        "vendor/model-a",
+        "https://vercel.example/v1/chat/completions",
+        "AI_GATEWAY_API_KEY",
+        {"providerOptions": {"gateway": {"zeroDataRetention": True}}},
     )
-    assert model_for("direct", models) == ModelChoice("anthropic", "model-b", {})
+    assert model_for("cheap", models) == ModelChoice(
+        "openrouter",
+        "open-ai/model-c",
+        "https://openrouter.example/v1/chat/completions",
+        "OPENROUTER_API_KEY",
+        {
+            "provider": {
+                "zdr": True,
+                "data_collection": "deny",
+                "only": ["deepinfra"],
+                "allow_fallbacks": False,
+            }
+        },
+    )
+    with pytest.raises(ValueError, match="gateway"):
+        model_for("direct", models)
     with pytest.raises(KeyError, match="no model role"):
         model_for("missing", models)
     # The repo's own file resolves too.
-    assert model_for("default").provider
+    assert model_for("default").gateway
 
 
 @pytest.mark.criteria("RES-1")
@@ -77,25 +113,31 @@ def test_no_model_id_in_code() -> None:
 
 
 @pytest.mark.criteria("RES-1")
-def test_openrouter_request_uses_the_role_and_routing() -> None:
+def test_gateway_request_uses_the_role_and_routing() -> None:
     sent: list[tuple[str, dict[str, str], dict[str, object]]] = []
 
     def post(url: str, headers: dict[str, str], body: bytes) -> bytes:
         sent.append((url, headers, json.loads(body)))
         return json.dumps({"choices": [{"message": {"content": " ok "}}]}).encode()
 
-    choice = ModelChoice("openrouter", "vendor/model-a", {"zdr": True})
-    assert OpenRouterModel(choice, "key", post).complete("sys", "user") == "ok"
+    fields = {"providerOptions": {"gateway": {"zeroDataRetention": True}}}
+    choice = ModelChoice(
+        "vercel",
+        "vendor/model-a",
+        "https://gw.example/v1/chat/completions",
+        "K",
+        fields,
+    )
+    assert GatewayModel(choice, "key", post).complete("sys", "user") == "ok"
     url, headers, body = sent[0]
-    assert url == research.ENDPOINT
+    assert url == "https://gw.example/v1/chat/completions"
     assert headers["authorization"] == "Bearer key"
-    assert body["model"] == "vendor/model-a" and body["provider"] == {"zdr": True}
+    assert body["model"] == "vendor/model-a"
+    assert body["providerOptions"] == fields["providerOptions"]
     assert body["messages"] == [
         {"role": "system", "content": "sys"},
         {"role": "user", "content": "user"},
     ]
-    with pytest.raises(ValueError):
-        OpenRouterModel(ModelChoice("anthropic", "m", {}), "key")
 
 
 @pytest.mark.criteria("RES-2")
@@ -213,5 +255,8 @@ def test_grader_command_passes_reference_and_fails_empty(tmp_path: Path) -> None
 
 
 def test_cli_without_a_key_makes_no_request(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    for gateway in json.loads((REPO / "harness" / "models.json").read_text())[
+        "gateways"
+    ].values():
+        monkeypatch.delenv(gateway["keyEnv"], raising=False)
     assert research.main([]) == 2
