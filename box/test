@@ -5,7 +5,7 @@
 #
 #   box/test [--image debian:13] [--skip-env] [--with <harness>] [--keep]
 #
-# --skip-env and --with pass through to box/bootstrap (--skip-env takes minutes instead of most of an hour);
+# --skip-env and --with pass through to box/bootstrap (--skip-env saves the two or so minutes Nix and make take);
 # --keep leaves the container running.
 # BOX_TEST_ENV=KEY=VALUE,... adds lines to the box user's service.env before box/check (for example a gateway key).
 # BOX_TEST_CA=<file> trusts an extra certificate authority in the container, for networks that intercept TLS.

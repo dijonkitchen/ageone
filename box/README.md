@@ -5,7 +5,7 @@ One small always-on VM that runs T3 Code for the phone, pi for every thread, and
 - [`bootstrap`](bootstrap) turns a fresh Debian or Ubuntu VM into the box; rerunning it changes nothing.
 - [`check`](check) reports what is installed against the pins, the service, Tailscale, the gateway, and public ports, with the command for each step left to do.
 - [`versions`](versions) pins Node.js, fj, Tailscale, and gh; pi and T3 Code are pinned in [`harness/models.json`](../harness/models.json).
-- [`test`](test) runs `bootstrap` twice and then `check` in a fresh container (`box/test --skip-env` takes a few minutes, the full run most of an hour).
+- [`test`](test) runs `bootstrap` twice and then `check` in a fresh container (`box/test --skip-env` takes about a minute, the full run with Nix about three minutes on a fast network).
 
 Everything runs as one unprivileged user, `agent`, which owns nothing of yours beyond the box's own tokens.
 The box is the sandbox: worker threads run in full-access mode inside it, each in its own git worktree.
