@@ -4,6 +4,8 @@
 
 2026-10-04: Proposed by Claude, implementing [SPEC-2026-09-30-og-trail-rebuild](../../specs/SPEC-2026-09-30-og-trail-rebuild.md)
 
+2026-11-21: Amended by Claude: the LLM player goes through the gateway in `harness/models.json`, after the repo moved to Vercel AI Gateway with OpenRouter one setting away ([model gateway decision](../../../../docs/decisions/2026-11-12-model-gateway.md)).
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -46,7 +48,7 @@ The old repo's stack still holds: Python 3.11+, uv, ruff, pytest, and the standa
 - **Frontends**: `cli.py` for the terminal and `web.py` plus `static/index.html` for the browser, both over `Game.view()`/`Game.submit()`.
 - **Players**: `players.py`, new here.
   A player sees only a `View` and answers with a string, as a frontend would.
-  The LLM player reads its model by role from the root [`harness/models.json`](../../../../harness/models.json) (default `cheap`) and posts to OpenRouter with `urllib` and the config's routing settings, so it adds no dependency.
+  The LLM player reads its model by role from the root [`harness/models.json`](../../../../harness/models.json) (default `cheap`) and posts to the gateway that file sets with `urllib` and that gateway's privacy settings, so it adds no dependency.
 - **Batch**: `og-trail batch` runs a player over seeded games per profession and writes one NDJSON line per game (`player`, `seed`, `profession`, `outcome`, `score`, `weeks`, `tokens`, `cost`, `fallbacks`, and `model` for the LLM player).
 
 ### High-level C4(context/container/component/code) diagram
@@ -55,7 +57,7 @@ The old repo's stack still holds: Python 3.11+, uv, ruff, pytest, and the standa
 terminal (cli.py) ─┐
 browser (index.html → web.py JSON API) ─┼─> Game.view() / Game.submit() (engine.py) ─> content, events, landmarks
 players (random, rules, llm) ─┘
-llm player ─> harness/models.json role ─> OpenRouter chat completions
+llm player ─> harness/models.json role ─> gateway chat completions
 og-trail batch ─> players over seeded games ─> NDJSON lines ─> eval pages
 ```
 

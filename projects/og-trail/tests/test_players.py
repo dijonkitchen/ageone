@@ -25,8 +25,28 @@ def models_file(tmp_path: Path) -> Path:
     path.write_text(
         json.dumps(
             {
-                "roles": {"cheap": "openrouter/acme/tiny", "local": "ollama/llama"},
-                "openRouter": {"routing": {"zdr": True, "data_collection": "deny"}},
+                "gateway": "openrouter",
+                "roles": {
+                    "cheap": "acme/tiny",
+                    "open": "vercel:open/weights",
+                    "local": "ollama:llama",
+                },
+                "openWeightModels": ["open/weights"],
+                "gateways": {
+                    "openrouter": {
+                        "keyEnv": "OPENROUTER_API_KEY",
+                        "openaiBaseUrl": "https://openrouter.example/v1",
+                        "routing": {"zdr": True, "data_collection": "deny"},
+                        "openWeightHosts": ["deepinfra"],
+                        "modelIds": {"acme/tiny": "acme/tiny-v2"},
+                    },
+                    "vercel": {
+                        "keyEnv": "AI_GATEWAY_API_KEY",
+                        "openaiBaseUrl": "https://vercel.example/v1",
+                        "routing": {"zeroDataRetention": True},
+                        "openWeightHosts": ["fireworks"],
+                    },
+                },
             }
         )
     )
@@ -93,13 +113,23 @@ def test_llm_player_uses_the_role_and_routing(tmp_path: Path) -> None:
     view = View("travel", "Week 1", "Go?", "choice", [Choice("continue", "Continue")])
     assert player.choose(view) == "continue"
     body = post.requests[0]
-    assert body["model"] == "acme/tiny"
+    assert player.url == "https://openrouter.example/v1/chat/completions"
+    assert body["model"] == "acme/tiny-v2"
     assert body["provider"] == {"zdr": True, "data_collection": "deny"}
     assert (player.tokens, player.cost) == (10, 0.001)
 
 
-def test_llm_player_only_runs_openrouter_roles(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="openrouter"):
+def test_llm_player_routes_open_weight_roles_to_listed_hosts(tmp_path: Path) -> None:
+    player = LLMPlayer("open", models_path=models_file(tmp_path), post=Scripted([]))
+    assert player.url == "https://vercel.example/v1/chat/completions"
+    assert player.model == "open/weights"
+    assert player.fields == {
+        "providerOptions": {"gateway": {"zeroDataRetention": True, "only": ["fireworks"]}}
+    }
+
+
+def test_llm_player_only_runs_gateway_roles(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="gateway"):
         LLMPlayer("local", models_path=models_file(tmp_path), post=Scripted([]))
 
 

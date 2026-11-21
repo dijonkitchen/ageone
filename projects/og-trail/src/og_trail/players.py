@@ -199,7 +199,12 @@ def _label(view: View, choice_id: str) -> str:
 
 
 # ---------------------------------------------------------------------- LLM
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+# How each gateway in harness/models.json reads its privacy and host settings
+# (as in harness/config.mjs).
+GATEWAY_FIELDS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "openrouter": lambda routing: {"provider": routing, "usage": {"include": True}},
+    "vercel": lambda routing: {"providerOptions": {"gateway": routing}},
+}
 SYSTEM = (
     "You are playing OG Trail, the Oregon Trail for modern life. "
     "Reach Stability at 2,000 miles with your party alive, rent paid, and money left. "
@@ -267,8 +272,31 @@ def parse_answer(view: View, text: str) -> str:
     return answer
 
 
+def gateway_route(role: str, config: dict[str, Any]) -> tuple[str, str, str, dict[str, Any]]:
+    """A role's chat URL, key variable, model ID, and privacy fields on the gateway that
+    harness/models.json names, or the one a `<gateway>:` prefix names."""
+    spec = config["roles"][role]
+    routed = re.match(r"^([a-z][a-z0-9-]*):(.+)$", spec)
+    name, model = (routed.group(1), routed.group(2)) if routed else (config.get("gateway"), spec)
+    gateway = config.get("gateways", {}).get(name)
+    if gateway is None or name not in GATEWAY_FIELDS:
+        raise ValueError(
+            f"role {role} uses {spec}; "
+            f"only roles on a gateway ({', '.join(GATEWAY_FIELDS)}) are supported"
+        )
+    routing = dict(gateway.get("routing", {}))
+    # Open-weight models only on the listed US/EU hosts, with no fallback to others.
+    if model in config.get("openWeightModels", []):
+        routing["only"] = gateway["openWeightHosts"]
+        if name == "openrouter":
+            routing["allow_fallbacks"] = False
+    url = f"{gateway['openaiBaseUrl']}/chat/completions"
+    model_id = gateway.get("modelIds", {}).get(model, model)
+    return url, gateway["keyEnv"], model_id, GATEWAY_FIELDS[name](routing)
+
+
 class LLMPlayer:
-    """Asks a model chosen by role in harness/models.json, through OpenRouter."""
+    """Asks a model chosen by role in harness/models.json, through the gateway that file sets."""
 
     def __init__(
         self,
@@ -278,18 +306,13 @@ class LLMPlayer:
         api_key: str | None = None,
     ) -> None:
         config = json.loads((models_path or find_models()).read_text())
-        model = config["roles"][role]
-        provider, _, model_id = model.partition("/")
-        if provider != "openrouter":
-            raise ValueError(f"role {role} uses {model}; only openrouter/ models are supported")
+        self.url, key_env, self.model, self.fields = gateway_route(role, config)
         self.name = "llm"
         self.role = role
-        self.model = model_id
-        self.routing: dict[str, Any] = config.get("openRouter", {}).get("routing", {})
         self.post = post or _post
-        self.api_key = api_key if api_key is not None else os.environ.get("OPENROUTER_API_KEY")
+        self.api_key = api_key if api_key is not None else os.environ.get(key_env)
         if not self.api_key and post is None:
-            raise RuntimeError("OPENROUTER_API_KEY is not set")
+            raise RuntimeError(f"{key_env} is not set")
         self.tokens = 0
         self.cost = 0.0
 
@@ -300,15 +323,14 @@ class LLMPlayer:
                 {"role": "system", "content": SYSTEM},
                 {"role": "user", "content": prompt(view, error)},
             ],
-            "provider": self.routing,
-            "usage": {"include": True},
+            **self.fields,
         }
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
             "X-Title": "OG Trail",
         }
-        data = self.post(OPENROUTER_URL, body, headers)
+        data = self.post(self.url, body, headers)
         usage = data.get("usage") or {}
         self.tokens += int(usage.get("total_tokens", 0))
         self.cost += float(usage.get("cost", 0.0))

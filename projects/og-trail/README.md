@@ -24,14 +24,14 @@ The browser talks to the same engine over a small JSON API (`POST /api/games`, `
 ```sh
 uv run og-trail batch --player random --games 20
 uv run og-trail batch --player rules --games 20 --out results.ndjson
-OPENROUTER_API_KEY=... uv run og-trail batch --player llm --role cheap --games 3
+AI_GATEWAY_API_KEY=... uv run og-trail batch --player llm --role cheap --games 3
 ```
 
-Each line has `player`, `seed`, `profession`, `outcome` (`won`, `died`, `evicted`, or `timeout`), `score` (0 unless won), `weeks`, `tokens`, `cost` (USD as reported by OpenRouter), `fallbacks`, and `model` for the LLM player.
+Each line has `player`, `seed`, `profession`, `outcome` (`won`, `died`, `evicted`, or `timeout`), `score` (0 unless won), `weeks`, `tokens`, `cost` (USD from the response's usage: OpenRouter reports it there, Vercel AI Gateway doesn't, so it reads 0 on Vercel), `fallbacks`, and `model` for the LLM player.
 
 - **random** picks any valid-looking answer.
 - **rules** stocks up, keeps a steady pace and normal budget, rests when hurt, fixes the car, and takes side gigs when cash is short.
-- **llm** asks the model for a role in the root [`harness/models.json`](../../harness/models.json) (default `cheap`) through OpenRouter with its routing settings, one screen per request.
+- **llm** asks the model for a role in the root [`harness/models.json`](../../harness/models.json) (default `cheap`) through the gateway that file sets (Vercel AI Gateway by default, OpenRouter with one setting) with its privacy settings, one screen per request.
 
 The runner fills in setup (name, profession, default party) so results compare by profession.
 An invalid answer is shown back to the player once; a second invalid answer takes a fallback that moves the game on (`continue`, `leave`, `back`, else the first choice, `0`, or blank) and counts it in `fallbacks`.
