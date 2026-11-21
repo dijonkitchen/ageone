@@ -4,6 +4,8 @@
 
 2026-10-04: Proposed by Claude, implementing [SPEC-2026-09-30-connect6-rebuild](../../specs/SPEC-2026-09-30-connect6-rebuild.md)
 
+2026-11-21: Amended by Claude: the LLM player goes through the gateway in `harness/models.json` (`src/cli/gateway.ts`, was `openrouter.ts`), after the repo moved to Vercel AI Gateway with OpenRouter one setting away ([model gateway decision](../../../../docs/decisions/2026-11-12-model-gateway.md)).
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -48,14 +50,14 @@ The old repo's stack (TypeScript, Bun, Biome, Vite, vanilla UI) mostly holds; Vi
 - **Players**: `src/core/agents/`. Random and heuristic carry over; MCTS and LLM are new.
   MCTS searches whole turns on a private flat board that keeps per-window stone counts, so wins, threats, and cell scores are cheap.
   The LLM player takes its model call as an injected `Chat` function, so the core stays free of network code.
-- **Edges**: `src/cli/openrouter.ts` reads the model for a role from the root [`harness/models.json`](../../../../harness/models.json) and calls OpenRouter with `fetch` and the config's routing settings; `src/cli/server.ts` serves the UI and proxies the browser LLM player's calls; `src/cli/tournament.ts` runs games headless.
+- **Edges**: `src/cli/gateway.ts` reads the model for a role from the root [`harness/models.json`](../../../../harness/models.json) and calls the gateway that file sets with `fetch` and that gateway's privacy settings; `src/cli/server.ts` serves the UI and proxies the browser LLM player's calls; `src/cli/tournament.ts` runs games headless.
 - **UI**: the old vanilla TypeScript UI, with MCTS and LLM options, forfeits shown, and a stale-loop guard so changing players mid-game can't interleave two games.
 
 ### High-level C4(context/container/component/code) diagram
 
 ```text
 browser (index.html, src/ui) ─> GameClient (in memory) ─> engine (src/core)
-browser LLM player ─> POST /api/chat (src/cli/server.ts) ─> OpenRouter (role from harness/models.json)
+browser LLM player ─> POST /api/chat (src/cli/server.ts) ─> gateway (role from harness/models.json)
 bun run tournament (src/cli/tournament.ts) ─> players (random, heuristic, mcts, llm) ─> engine ─> NDJSON lines ─> eval pages
 ```
 

@@ -1,6 +1,6 @@
 /**
  * Local web server: serves the UI (bundled by Bun from index.html) and
- * forwards the browser LLM player's turns to OpenRouter, so the API key and
+ * forwards the browser LLM player's turns to the model gateway, so the API key and
  * the model choice stay on this machine's server, never in the page.
  *
  *   bun run dev            # http://localhost:3000
@@ -8,7 +8,7 @@
 
 import index from "../../index.html";
 import type { ChatMessage } from "../core/index.js";
-import { modelForRole, openRouterChat } from "./openrouter.js";
+import { gatewayChat, modelForRole } from "./gateway.js";
 
 export const chatHandler = async (request: Request): Promise<Response> => {
 	try {
@@ -16,7 +16,7 @@ export const chatHandler = async (request: Request): Promise<Response> => {
 			role?: string;
 			messages?: ChatMessage[];
 		};
-		const chat = openRouterChat(modelForRole(body.role ?? "cheap"));
+		const chat = gatewayChat(modelForRole(body.role ?? "cheap"));
 		return Response.json(await chat(body.messages ?? []));
 	} catch (error) {
 		return Response.json({ error: (error as Error).message }, { status: 503 });

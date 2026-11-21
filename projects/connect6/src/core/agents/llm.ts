@@ -1,7 +1,7 @@
 /**
  * A player that asks a language model for each turn. The model call itself is
  * injected as a `Chat` function, so this file stays free of network code: the
- * tournament passes an OpenRouter client and the browser passes one that goes
+ * tournament passes a gateway client and the browser passes one that goes
  * through the local server, which picks the model by role.
  *
  * An illegal or unparseable reply is shown back to the model with the reason,

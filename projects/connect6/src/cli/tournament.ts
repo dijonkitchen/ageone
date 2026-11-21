@@ -19,11 +19,11 @@ import {
 import { playMatch } from "../match.js";
 import {
 	estimateCost,
+	gatewayChat,
 	modelForRole,
-	openRouterChat,
 	type RoleModel,
 	TURNS_PER_GAME,
-} from "./openrouter.js";
+} from "./gateway.js";
 
 export const PLAYER_KINDS = ["random", "heuristic", "mcts", "llm"] as const;
 export type PlayerKind = (typeof PLAYER_KINDS)[number];
@@ -161,7 +161,7 @@ const main = async (): Promise<void> => {
 			0,
 		);
 		const turns = llmSides * TURNS_PER_GAME;
-		const cost = await estimateCost(target.model, turns);
+		const cost = await estimateCost(target, turns);
 		console.error(
 			`${games.length} games; LLM ${target.model} (role ${options.role}) plays about ${turns} turns, ` +
 				(cost === null
@@ -174,7 +174,7 @@ const main = async (): Promise<void> => {
 	const chosen = target;
 	const llm = () => {
 		if (!chosen) throw new Error("no LLM role loaded");
-		return new LlmAgent(openRouterChat(chosen), { name: "llm" });
+		return new LlmAgent(gatewayChat(chosen), { name: "llm" });
 	};
 	for await (const record of runTournament(options, llm, target?.model)) {
 		const line = JSON.stringify(record);

@@ -2,12 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-	estimateCost,
-	modelForRole,
-	OPENROUTER_URL,
-	openRouterChat,
-} from "../src/cli/openrouter.js";
+import { estimateCost, gatewayChat, modelForRole } from "../src/cli/gateway.js";
 import {
 	type GameRecord,
 	runTournament,
@@ -93,10 +88,31 @@ describe("tournament (REQ-TOURNAMENT)", () => {
 	});
 });
 
-describe("OpenRouter access", () => {
+describe("Gateway access", () => {
 	const config = {
-		roles: { cheap: "openrouter/acme/tiny", local: "ollama/llama" },
-		openRouter: { routing: { zdr: true, data_collection: "deny" } },
+		gateway: "openrouter",
+		roles: {
+			cheap: "acme/tiny",
+			open: "vercel:open/weights",
+			local: "ollama:llama",
+		},
+		openWeightModels: ["open/weights"],
+		gateways: {
+			openrouter: {
+				keyEnv: "OPENROUTER_API_KEY",
+				openaiBaseUrl: "https://openrouter.example/v1",
+				modelsUrl: "https://openrouter.example/v1/models",
+				routing: { zdr: true, data_collection: "deny" },
+				openWeightHosts: ["deepinfra"],
+				modelIds: { "acme/tiny": "acme/tiny-v2" },
+			},
+			vercel: {
+				keyEnv: "AI_GATEWAY_API_KEY",
+				openaiBaseUrl: "https://vercel.example/v1",
+				routing: { zeroDataRetention: true },
+				openWeightHosts: ["fireworks"],
+			},
+		},
 	};
 
 	it("picks the model by role from the models config", () => {
@@ -106,19 +122,35 @@ describe("OpenRouter access", () => {
 		try {
 			expect(modelForRole("cheap")).toEqual({
 				role: "cheap",
-				model: "acme/tiny",
-				routing: { zdr: true, data_collection: "deny" },
+				model: "acme/tiny-v2",
+				url: "https://openrouter.example/v1/chat/completions",
+				keyEnv: "OPENROUTER_API_KEY",
+				modelsUrl: "https://openrouter.example/v1/models",
+				fields: {
+					provider: { zdr: true, data_collection: "deny" },
+					usage: { include: true },
+				},
 			});
 		} finally {
 			delete process.env.CONNECT6_MODELS;
 		}
-		expect(() => modelForRole("local", config)).toThrow("openrouter");
+		expect(modelForRole("open", config)).toMatchObject({
+			model: "open/weights",
+			url: "https://vercel.example/v1/chat/completions",
+			keyEnv: "AI_GATEWAY_API_KEY",
+			fields: {
+				providerOptions: {
+					gateway: { zeroDataRetention: true, only: ["fireworks"] },
+				},
+			},
+		});
+		expect(() => modelForRole("local", config)).toThrow("gateway");
 		expect(() => modelForRole("missing", config)).toThrow("no model role");
 	});
 
 	it("sends the model and routing, and reads usage", async () => {
 		let sent: { url: string; body: Record<string, unknown> } | undefined;
-		const chat = openRouterChat(
+		const chat = gatewayChat(
 			modelForRole("cheap", config),
 			"key",
 			async (url, init) => {
@@ -131,9 +163,9 @@ describe("OpenRouter access", () => {
 		);
 		const reply = await chat([{ role: "user", content: "hi" }]);
 		expect(reply).toEqual({ content: "MOVE: J10", tokens: 42, cost: 0.0001 });
-		expect(sent?.url).toBe(OPENROUTER_URL);
+		expect(sent?.url).toBe("https://openrouter.example/v1/chat/completions");
 		expect(sent?.body).toMatchObject({
-			model: "acme/tiny",
+			model: "acme/tiny-v2",
 			provider: { zdr: true, data_collection: "deny" },
 		});
 	});
@@ -148,11 +180,26 @@ describe("OpenRouter access", () => {
 					},
 				],
 			});
-		const cost = await estimateCost("acme/tiny", 10, prices);
+		const target = {
+			model: "acme/tiny",
+			modelsUrl: "https://gw.example/models",
+		};
+		const cost = await estimateCost(target, 10, prices);
 		expect(cost).toBeCloseTo(10 * 1200 * (0.85e-6 + 0.15 * 2e-6));
+		const vercelPrices = async () =>
+			Response.json({
+				data: [
+					{
+						id: "acme/tiny",
+						pricing: { input: "0.000001", output: "0.000002" },
+					},
+				],
+			});
+		expect(await estimateCost(target, 10, vercelPrices)).toBeCloseTo(cost ?? 0);
 		const down = async (): Promise<Response> => {
 			throw new Error("offline");
 		};
-		expect(await estimateCost("acme/tiny", 10, down)).toBeNull();
+		expect(await estimateCost(target, 10, down)).toBeNull();
+		expect(await estimateCost({ model: "acme/tiny" }, 10, prices)).toBeNull();
 	});
 });
