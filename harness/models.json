@@ -46,6 +46,7 @@
   },
   "harnesses": {
     "pi": { "package": "@earendil-works/pi-coding-agent", "version": "1.5.2", "bin": "pi" },
-    "claude-code": { "package": "@anthropic-ai/claude-code", "version": "2.1.283", "bin": "claude" }
+    "claude-code": { "package": "@anthropic-ai/claude-code", "version": "2.1.283", "bin": "claude" },
+    "t3code": { "package": "t3", "version": "0.1.11", "bin": "t3" }
   }
 }

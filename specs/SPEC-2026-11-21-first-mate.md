@@ -21,9 +21,10 @@ So this spec adds no service: it is a bootstrap script for the box, a role promp
 
 ### Models and harnesses
 
-- pi on the box uses this repository's harness settings (`harness/sync --agent-dir` for the agent user), so every request goes through the active gateway with zero data retention, and the gateway extension loads once the repository folder is trusted in pi.
+- pi on the box uses this repository's harness settings (`harness/sync --agent-dir` for the agent user), and the agent user's pi settings load the gateway extension for every project, so every request goes through the active gateway with zero data retention.
+  The repository's checkout and T3 Code's worktrees of it are trusted in pi, so its project settings load too.
 - The first mate runs on the `cheap` role at low effort; worker threads default to the `default` role, and use `frontier` when JC or the first mate asks for it.
-- Other harnesses (OpenCode, Codex, Claude Code) can be installed by the same script behind a flag and picked per thread; none is required.
+- Other harnesses pinned in `harness/models.json` (Claude Code today; OpenCode and Codex once pinned) can be installed by the same script behind a flag (`--with <name>`) and picked per thread; none is required.
 
 ### The first mate
 

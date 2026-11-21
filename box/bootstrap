@@ -1,0 +1,316 @@
+#!/usr/bin/env bash
+# Turn a fresh Debian or Ubuntu VM (x86_64 or arm64) into the box: T3 Code as a background service, pi, gh, fj,
+# Tailscale, and this repository's environment, all for one unprivileged user. Rerunning it changes nothing.
+#
+#   sudo box/bootstrap              install or repair everything, then print what changed
+#   sudo box/bootstrap --skip-env   leave out Nix, devenv, and `make` (quick checks of the rest)
+#   sudo box/bootstrap --with claude-code   also install another harness pinned in harness/models.json
+#
+# BOX_USER names the user (default: agent). TS_AUTHKEY, if set, joins the tailnet without a browser.
+# Secrets never go here: they go in ~/.t3/service.env on the box (see box/README.md).
+# Spec: specs/SPEC-2026-11-21-first-mate.md.
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo=$(cd "$here/.." && pwd)
+# shellcheck source=box/versions
+. "$here/versions"
+
+box_user=${BOX_USER:-agent}
+skip_env=false
+extra=()
+args=("$@")
+while [ $# -gt 0 ]; do
+  case $1 in
+    --skip-env) skip_env=true ;;
+    --with) [ -n "${2:-}" ] || { echo "box/bootstrap: --with needs a harness name" >&2; exit 2; }; extra+=("$2"); shift ;;
+    -h | --help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "box/bootstrap: unknown option $1 (try --help)" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+changes=${BOX_CHANGES:-0}
+changed() { changes=$((changes + 1)); echo "changed: $*"; }
+warn() { echo "warning: $*" >&2; }
+die() { echo "box/bootstrap: $*" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] || die "run it as root: sudo $0"
+# shellcheck source=/dev/null
+. /etc/os-release
+case "${ID:-}" in debian | ubuntu) ;; *) die "needs Debian or Ubuntu, not ${ID:-an unknown system}" ;; esac
+codename=${VERSION_CODENAME:?/etc/os-release has no VERSION_CODENAME}
+case "$(uname -m)" in
+  x86_64) node_arch=x64 fj_arch=x86_64 ;;
+  aarch64) node_arch=arm64 fj_arch=aarch64 ;;
+  *) die "needs x86_64 or arm64, not $(uname -m)" ;;
+esac
+# Containers have no systemd: there the service, linger, and tailscaled steps are skipped and box/check says so.
+systemd=false
+[ -d /run/systemd/system ] && systemd=true
+
+tmp=$(mktemp -d)
+cleanup() { [ -z "${nix_daemon_pid:-}" ] || kill "$nix_daemon_pid" 2>/dev/null || true; rm -rf "$tmp"; }
+trap cleanup EXIT
+export DEBIAN_FRONTEND=noninteractive
+
+digest() { { cat "$@" 2>/dev/null || true; } | sha256sum | cut -d' ' -f1; } # of whichever of these files exist
+
+fetch_verified() { # <url> <sha256> <file>
+  curl -fsSL --retry 3 "$1" -o "$3"
+  echo "$2  $3" | sha256sum -c --quiet - || die "checksum mismatch for $1"
+}
+
+# --- Debian packages --------------------------------------------------------------------------------
+
+installed_version() { dpkg-query -W -f='${db:Status-Status} ${Version}' "$1" 2>/dev/null | sed -n 's/^installed //p'; }
+
+apt_updated=false
+apt_update() { $apt_updated || { apt-get update -qq; apt_updated=true; }; }
+
+base=(ca-certificates curl git gnupg jq make procps iproute2 tar xz-utils)
+missing=()
+for pkg in "${base[@]}"; do [ -n "$(installed_version "$pkg")" ] || missing+=("$pkg"); done
+if [ ${#missing[@]} -gt 0 ]; then
+  apt_update
+  apt-get install -y -qq --no-install-recommends "${missing[@]}" >/dev/null
+  changed "packages: ${missing[*]}"
+fi
+
+apt_source() { # <name> <keyring url> <keyring path> <sources line>
+  local name=$1 key_url=$2 key=$3 line=$4 list=/etc/apt/sources.list.d/$1.list
+  if [ ! -s "$key" ]; then
+    mkdir -p "$(dirname "$key")"
+    curl -fsSL --retry 3 "$key_url" -o "$tmp/key"
+    install -m 644 "$tmp/key" "$key"
+    changed "$name signing key"
+  fi
+  if [ "$(cat "$list" 2>/dev/null)" != "$line" ]; then
+    echo "$line" >"$list"
+    apt_updated=false
+    changed "$name apt source"
+  fi
+}
+
+apt_pin() { # <package> <version>: install exactly this version and hold it there
+  [ "$(installed_version "$1")" = "$2" ] && return 0
+  apt_update
+  apt-get install -y -qq --no-install-recommends --allow-downgrades --allow-change-held-packages "$1=$2" >/dev/null
+  apt-mark hold "$1" >/dev/null
+  changed "$1 $2"
+}
+
+apt_source tailscale "https://pkgs.tailscale.com/stable/$ID/$codename.noarmor.gpg" \
+  /usr/share/keyrings/tailscale-archive-keyring.gpg \
+  "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/$ID $codename main"
+apt_source github-cli https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+  /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main"
+apt_pin tailscale "$TAILSCALE_VERSION"
+apt_pin gh "$GH_VERSION"
+
+# --- The box user and its checkout --------------------------------------------------------------------
+
+if ! id "$box_user" >/dev/null 2>&1; then
+  useradd --create-home --shell /bin/bash "$box_user"
+  changed "user $box_user"
+fi
+home=$(getent passwd "$box_user" | cut -d: -f6)
+uid=$(id -u "$box_user")
+as_user() { (cd "$home" && runuser -u "$box_user" -- env HOME="$home" USER="$box_user" PATH="$home/.local/bin:/usr/local/bin:/usr/bin:/bin" "$@"); }
+
+checkout=$home/code/ageone
+if [ ! -d "$checkout/.git" ]; then
+  # The user gets its own clone, which it owns and works in; the origin URL loses any token it was cloned with.
+  git -c safe.directory='*' clone -q "$repo" "$checkout"
+  origin=$(git -c safe.directory='*' -C "$repo" remote get-url origin 2>/dev/null | sed -E 's#://[^/@]+@#://#' || true)
+  [ -z "$origin" ] || git -c safe.directory='*' -C "$checkout" remote set-url origin "$origin"
+  chown -R "$box_user:$box_user" "$home/code"
+  changed "checkout $checkout"
+fi
+# From here on the user's checkout is the one source of pins and settings: to update the box, pull there and rerun.
+if [ "$repo" != "$checkout" ]; then
+  echo "box: continuing from $checkout ($(git -c safe.directory='*' -C "$checkout" log -1 --format='%h %s'))"
+  rm -rf "$tmp" # exec skips the EXIT trap
+  exec env BOX_CHANGES="$changes" "$checkout/box/bootstrap" "${args[@]}"
+fi
+
+# --- Node.js and fj -----------------------------------------------------------------------------------
+
+node_dir=/opt/node-v$NODE_VERSION-linux-$node_arch
+if [ "$(readlink /usr/local/bin/node || true)" != "$node_dir/bin/node" ] || ! [ -x "$node_dir/bin/node" ]; then
+  sha=NODE_SHA256_$node_arch
+  fetch_verified "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-$node_arch.tar.xz" "${!sha}" "$tmp/node.tar.xz"
+  rm -rf "$node_dir"
+  tar -xJf "$tmp/node.tar.xz" -C /opt
+  for bin in node npm npx corepack; do ln -sfn "$node_dir/bin/$bin" "/usr/local/bin/$bin"; done
+  changed "Node.js $NODE_VERSION"
+fi
+
+if [ "$(/usr/local/bin/fj version 2>/dev/null | head -n 1)" != "fj v$FJ_VERSION" ]; then
+  sha=FJ_SHA256_$fj_arch
+  fetch_verified "https://codeberg.org/forgejo-contrib/forgejo-cli/releases/download/v$FJ_VERSION/forgejo-cli-$fj_arch-linux.tar.gz" "${!sha}" "$tmp/fj.tar.gz"
+  tar -xzf "$tmp/fj.tar.gz" -C "$tmp" fj
+  install -m 755 "$tmp/fj" /usr/local/bin/fj
+  changed "fj $FJ_VERSION"
+fi
+
+as_user mkdir -p "$home/.local/bin" "$home/.pi/agent" "$home/.agents/skills" "$home/.t3"
+
+# --- pi --------------------------------------------------------------------------------------------------
+
+harness() { # <name>: install the version pinned in harness/models.json and put it on the box user's PATH
+  local name=$1 bin link
+  jq -e --arg n "$name" '.harnesses[$n].package' "$checkout/harness/models.json" >/dev/null || die "harness/models.json pins no harness named $name"
+  bin=$(as_user env HARNESS="$name" node --input-type=module -e "
+    import { join } from 'node:path';
+    import { ensurePackage, loadConfig } from '$checkout/harness/config.mjs';
+    const tool = loadConfig().harnesses[process.env.HARNESS];
+    console.log(join(ensurePackage(tool), 'node_modules', '.bin', tool.bin));
+  " 2>"$tmp/$name.log") || { cat "$tmp/$name.log" >&2; die "could not install $name"; }
+  grep -q '^installing' "$tmp/$name.log" && changed "$name $(jq -r --arg n "$name" '.harnesses[$n].version' "$checkout/harness/models.json")"
+  link=$home/.local/bin/$(basename "$bin")
+  if [ "$(readlink "$link" || true)" != "$bin" ]; then
+    as_user ln -sfn "$bin" "$link"
+    changed "$name on the box user's PATH"
+  fi
+}
+harness pi
+for name in "${extra[@]}"; do
+  case $name in pi | t3code) ;; *) harness "$name" ;; esac
+done
+
+# The gateway's options for every pi on the box, not only in this repository: the default role and the extension
+# that sends zero data retention and the host allowlist with each request (harness/gateway-options.ts).
+synced=("$home/.pi/agent/models.json" "$home/.pi/agent/web-search.json" "$checkout/.pi/settings.json")
+before=$(digest "${synced[@]}")
+sync_out=$(as_user "$checkout/harness/sync" --agent-dir "$home/.pi/agent" 2>&1) || { echo "$sync_out" >&2; die "harness/sync failed"; }
+[ "$(digest "${synced[@]}")" = "$before" ] || changed "pi agent settings from harness/models.json"
+settings=$home/.pi/agent/settings.json
+want=$(as_user node --input-type=module -e "
+  import { existsSync, readFileSync } from 'node:fs';
+  import { loadConfig, piProjectSettings } from '$checkout/harness/config.mjs';
+  const current = existsSync('$settings') ? JSON.parse(readFileSync('$settings', 'utf8')) : {};
+  const out = piProjectSettings(loadConfig(), current);
+  // piProjectSettings names the extension relative to a project's .pi; here it needs the checkout's absolute path.
+  out.extensions = [...new Set([...(current.extensions ?? []), '$checkout/harness/gateway-options.ts'])];
+  console.log(JSON.stringify(out, null, 2));
+")
+if [ "$(cat "$settings" 2>/dev/null)" != "$want" ]; then
+  as_user tee "$settings" >/dev/null <<<"$want"
+  changed "pi user settings"
+fi
+
+# Project trust lets pi load this repository's .pi settings in the checkout and in T3 Code's worktrees of it.
+trust=$home/.pi/agent/trust.json
+want=$(jq -S --arg a "$checkout" --arg b "$home/.t3/worktrees/ageone" '. + {($a): true, ($b): true}' "$trust" 2>/dev/null || jq -nS --arg a "$checkout" --arg b "$home/.t3/worktrees/ageone" '{($a): true, ($b): true}')
+if [ "$(jq -S . "$trust" 2>/dev/null)" != "$want" ]; then
+  as_user tee "$trust" >/dev/null <<<"$want"
+  changed "pi project trust for $checkout"
+fi
+
+# The first mate's role prompt, as a user skill every project's pi threads can start from.
+if [ "$(readlink "$home/.agents/skills/first-mate" || true)" != "$checkout/skills/first-mate" ]; then
+  as_user ln -sfn "$checkout/skills/first-mate" "$home/.agents/skills/first-mate"
+  changed "first mate skill"
+fi
+
+# --- git and gh ----------------------------------------------------------------------------------------
+
+# Threads push over HTTPS with the GitHub token from ~/.t3/service.env, through gh.
+if [ "$(as_user git config --global --get credential.https://github.com.helper || true)" != "!gh auth git-credential" ]; then
+  as_user git config --global --replace-all credential.https://github.com.helper '!gh auth git-credential'
+  changed "git uses gh for github.com"
+fi
+
+# --- T3 Code ---------------------------------------------------------------------------------------------
+
+t3_version=$(jq -r .harnesses.t3code.version "$repo/harness/models.json")
+t3=$home/.local/bin/t3
+t3_have=$(as_user "$t3" --version 2>/dev/null || true)
+if [ "$t3_have" != "t3 v$t3_version" ]; then
+  if [ -z "$t3_have" ]; then
+    # T3 Code's own installer, from the release's tag: it checks the archive against the release's SHA256SUMS.
+    curl -fsSL --retry 3 "https://raw.githubusercontent.com/pingdotgg/t3code/v$t3_version/scripts/install.sh" -o "$tmp/t3-install.sh"
+    as_user env T3CODE_VERSION="$t3_version" sh <"$tmp/t3-install.sh" >"$tmp/t3.log" 2>&1 || { cat "$tmp/t3.log" >&2; die "T3 Code's installer failed"; }
+  else
+    as_user "$t3" update "$t3_version" --allow-downgrade --yes >"$tmp/t3.log" 2>&1 || { cat "$tmp/t3.log" >&2; die "t3 update failed"; }
+  fi
+  changed "T3 Code $t3_version"
+fi
+
+# Loopback only, so the one way in is Tailscale HTTPS (`t3 pair --tailscale`); no product telemetry.
+service_env=$home/.t3/service.env
+if [ ! -e "$service_env" ]; then
+  # shellcheck disable=SC2016 # $1 expands in the inner shell, as the box user
+  as_user sh -c 'umask 077 && cat >"$1"' sh "$service_env" <<'EOF'
+# T3 Code's service environment on the box: KEY=VALUE, values taken literally. Keep this file mode 600.
+# After editing, run: t3 service restart
+T3CODE_HOST=127.0.0.1
+T3CODE_TELEMETRY_ENABLED=false
+# AI_GATEWAY_API_KEY=
+# GH_TOKEN=
+# EXA_API_KEY=
+EOF
+  changed "$service_env"
+fi
+if [ "$(stat -c %a "$service_env")" != 600 ]; then
+  chmod 600 "$service_env"
+  changed "$service_env mode 600"
+fi
+
+if $systemd; then
+  if [ "$(loginctl show-user "$box_user" --property=Linger --value 2>/dev/null || true)" != yes ]; then
+    loginctl enable-linger "$box_user"
+    changed "linger for $box_user, so T3 Code runs without a login"
+  fi
+  for _ in $(seq 30); do [ -S "/run/user/$uid/bus" ] && break; sleep 1; done
+  user_bus=(XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus")
+  if ! as_user env "${user_bus[@]}" systemctl --user is-active --quiet t3code.service; then
+    as_user env "${user_bus[@]}" "$t3" service install >/dev/null
+    changed "T3 Code background service"
+  fi
+
+  systemctl is-active --quiet tailscaled || { systemctl enable --now tailscaled; changed "tailscaled running"; }
+  if [ -n "${TS_AUTHKEY:-}" ] && [ "$(tailscale status --json 2>/dev/null | jq -r .BackendState)" != Running ]; then
+    tailscale up --auth-key="$TS_AUTHKEY"
+    changed "joined the tailnet"
+  fi
+  # T3 Code adds its Tailscale HTTPS route itself, which needs the box user as Tailscale's operator.
+  if [ "$(tailscale debug prefs 2>/dev/null | jq -r '.OperatorUser // ""')" != "$box_user" ]; then
+    if tailscale set --operator="$box_user"; then changed "Tailscale operator $box_user"; else warn "could not make $box_user Tailscale's operator; rerun after tailscale up"; fi
+  fi
+else
+  warn "no systemd here, so the T3 Code service and tailscaled were not started (fine in a container)"
+fi
+
+# --- This repository's environment (Nix, devenv, make) ------------------------------------------------
+
+if ! $skip_env; then
+  nix=/nix/var/nix/profiles/default/bin/nix
+  if [ ! -x "$nix" ]; then
+    installer=$(sed -n 's/^NIX_INSTALLER ?= //p' "$repo/Makefile")
+    curl -sSfL --retry 3 "$installer" -o "$tmp/nix-installer"
+    # Without systemd there is no daemon yet, so the installer's self test fails; the daemon starts below.
+    if $systemd; then nix_args=(install --enable-flakes --no-confirm); else nix_args=(install linux --init none --enable-flakes --no-confirm); fi
+    sh "$tmp/nix-installer" "${nix_args[@]}" >"$tmp/nix.log" 2>&1 || { tail -n 40 "$tmp/nix.log" >&2; die "the Nix installer failed"; }
+    changed "Nix"
+  fi
+  if ! $systemd && [ ! -S /nix/var/nix/daemon-socket/socket ]; then
+    /nix/var/nix/profiles/default/bin/nix-daemon >/dev/null 2>&1 &
+    nix_daemon_pid=$!
+    for _ in $(seq 30); do [ -S /nix/var/nix/daemon-socket/socket ] && break; sleep 1; done
+  fi
+  # `make` is safe to rerun but slow, so it runs again only when the environment's pins change.
+  stamp=$home/.cache/ageone/box-env
+  want=$(digest "$checkout/devenv.lock" "$checkout/devenv.nix" "$checkout/devenv.yaml")
+  if [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
+    as_user make -C "$checkout" >"$tmp/make.log" 2>&1 || { tail -n 40 "$tmp/make.log" >&2; die "make failed in $checkout"; }
+    as_user mkdir -p "$(dirname "$stamp")"
+    as_user tee "$stamp" >/dev/null <<<"$want"
+    changed "this repository's environment (make)"
+  fi
+fi
+
+if [ "$changes" = 0 ]; then echo "box: nothing to change"; else echo "box: $changes changes"; fi
+echo "Next: sudo $here/check"

@@ -10,6 +10,9 @@ GitHub access starts with a fine-grained token per box; GitHub App tokens wait u
 
 2026-11-21: Accepted by JC, who keeps using Claude Pro meanwhile, so building the first mate never blocks other specs.
 
+2026-11-21: Amended by Claude, while building the box: pi there loads the gateway extension for every project, not only this repository, so every thread asks for zero data retention.
+T3 Code ignores pull request comments from the box's own GitHub account, so with JC's token JC's review comments don't wake the first mate (failed checks and conflicts still do); a machine account or GitHub App fixes that when it matters.
+
 ## Objective Context
 
 JC asked for open options to recreate cloud agents driven from a native phone app: sandboxed agents, the most cost-effective harness and models, agnostic to both, on GitHub or personal git repositories, without lock-in.

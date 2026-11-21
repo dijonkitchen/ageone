@@ -1,0 +1,17 @@
+# Pins for box/bootstrap and box/check, sourced by both.
+# pi and T3 Code are pinned in harness/models.json under `harnesses`, next to the other harnesses.
+# To move a pin, change it here (with the new checksums), run box/test, then rerun box/bootstrap on the box.
+
+# Node.js for pi: https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt
+NODE_VERSION=24.22.3
+NODE_SHA256_x64=4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
+NODE_SHA256_arm64=6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c
+
+# Forgejo's CLI, fj: https://codeberg.org/forgejo-contrib/forgejo-cli/releases (no published checksums; these are of the release files)
+FJ_VERSION=0.7.0
+FJ_SHA256_x86_64=6803c12eed17bfadb40ba95da2a6ab58f9b4a7dc10eabfe3512fce7e2fe6216f
+FJ_SHA256_aarch64=198987908e194704b4a350119596547bc95cd9b6518024d6d02c26f061cfce83
+
+# Debian packages from each vendor's signed apt repository, held at these versions.
+TAILSCALE_VERSION=1.104.7
+GH_VERSION=2.105.0
