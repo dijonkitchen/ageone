@@ -1,6 +1,6 @@
 # Priorities
 
-updated_at: 2026-11-21
+updated_at: 2026-11-22
 
 Table of specs, listing their ID, dependency (if any), priority, description, difficulty, and status.
 Priority 1 is the highest.
@@ -19,7 +19,7 @@ Project specs live in `projects/<slug>/specs/` and use the template and per-proj
 | [SPEC-2026-09-26-vendor-neutral-ai-harness](SPEC-2026-09-26-vendor-neutral-ai-harness.md) | SPEC-2026-09-25-agent-todo-repo | 2 | Vendor-neutral AI harness: pi + model roles config + web search + private open-weight models + evals on our own tasks, with a runner that swaps harnesses or calls models directly | Medium | Blocked (needs one vendor API key, such as ANTHROPIC_API_KEY, for definition of done item 2; AI_GATEWAY_API_KEY is in the cloud environment for the rest) |
 | [SPEC-2026-11-21-first-mate](SPEC-2026-11-21-first-mate.md) | None | 2 | First mate per project: a bootstrapped always-on box running T3 Code, steered from the phone over Tailscale, with a pi coordinating thread per project that delegates worker threads, watches their pull requests, schedules work, and keeps project memory in git, checked on GitHub and Forgejo and compared for a week with Claude Code Projects | Medium | Open |
 | [SPEC-2026-09-30-prompt-injection-skill](SPEC-2026-09-30-prompt-injection-skill.md) | SPEC-2026-09-30-projects-scaffold | 3 | Prompt injection skill: shared CaMeL-style skill and library for projects that feed untrusted text to models, restarted from the skills repo | Low | Open |
-| [SPEC-2026-09-27-eval-benchmark-pages](SPEC-2026-09-27-eval-benchmark-pages.md) | SPEC-2026-09-26-vendor-neutral-ai-harness | 3 | Eval and benchmark pages: static site of our experiments comparing ways to do things (output formats like TOON vs CSV vs JSON, tool interfaces, harnesses) across models | Medium | Open |
+| [SPEC-2026-09-27-eval-benchmark-pages](SPEC-2026-09-27-eval-benchmark-pages.md) | SPEC-2026-09-26-vendor-neutral-ai-harness | 3 | Eval and benchmark pages: static site of our experiments comparing ways to do things (output formats like TOON vs CSV vs JSON, tool interfaces, harnesses) across models | Medium | In progress (claude) |
 | [SPEC-2026-10-05-eval-hillclimbing](SPEC-2026-10-05-eval-hillclimbing.md) | None | 3 | Eval hill-climbing: held-out test cases, transcripts kept for every run, and a failures view, so prompts and harnesses can be tuned without overfitting | Medium | Done |
 | [SPEC-2026-10-03-stock-screener](../projects/stock-screener/specs/SPEC-2026-10-03-stock-screener.md) | SPEC-2026-09-26-make-setup | 3 | Stock screener: pulls the latest SEC EDGAR XBRL filings into 10+ years of split-adjusted per-share history (BVPS, EPS, FCF, dividends) and ratios, then filters, sorts, and ranks companies interactively by growth, consistency, and a composite score | Medium | Done |
 | [SPEC-2026-10-16-mle-lab](../projects/mle-lab/specs/SPEC-2026-10-16-mle-lab.md) | SPEC-2026-09-30-projects-scaffold | 4 | ML engineering lab: forecast tomorrow's hourly ERCOT grid demand from real EIA-930 data against naive and the operator's forecast, with DuckDB features, MLflow tracking, registry, and serving, and a daily feedback loop that retrains behind an eval gate, replayable over years in minutes | Low | Done |
