@@ -9,7 +9,7 @@
 // "infra_error", "timeout", "truncated", "refused", "model_mismatch", which never count as model failures.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { GATEWAY_EXTENSION_PATH, WEB_SEARCH_PATH, claudeCodeEnv, directRequest, ensureTool, generationUrl, piAgentModels } from "../../harness/config.mjs";
+import { GATEWAY_EXTENSION_PATH, PI_OTEL_EXTENSION_PATH, WEB_SEARCH_PATH, claudeCodeEnv, directRequest, ensureTool, generationUrl, piAgentModels } from "../../harness/config.mjs";
 import { runProcess, scriptEnv } from "./sandbox.mjs";
 
 // Only these variables reach a harness: no cloud credentials, tokens, or the caller's own model settings.
@@ -73,7 +73,7 @@ export async function billedCost(config, model, ids, env = process.env) {
 const pi = {
   name: "pi",
   version: (config) => config.harnesses.pi.version,
-  async run({ caseDef, box, model, config, runDir, timeoutMs }) {
+  async run({ caseDef, box, model, config, runDir, timeoutMs, telemetry }) {
     const bin = ensureTool(config.harnesses.pi);
     const agentDir = join(runDir, "pi-agent");
     if (!existsSync(join(agentDir, "models.json"))) {
@@ -96,9 +96,12 @@ const pi = {
       "--session-dir", sessionDir, "--extension", GATEWAY_EXTENSION_PATH];
     if (model.effort) args.push("--thinking", model.effort);
     // --no-extensions keeps the explicit --extension above.
+    // The OpenTelemetry extension only with telemetry on; it nests its spans under the case through TRACEPARENT.
+    if (telemetry) args.push("--extension", PI_OTEL_EXTENSION_PATH);
     if (caseDef.mode === "direct") args.push("--no-tools", "--no-context-files", "--no-extensions", "--no-skills");
     args.push("--", caseDef.prompt);
-    const env = cleanEnv(join(runDir, "home"), { PI_CODING_AGENT_DIR: agentDir, PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0" });
+    // PI_TELEMETRY is pi's own usage reporting, unrelated to OpenTelemetry, and stays off.
+    const env = cleanEnv(join(runDir, "home"), { PI_CODING_AGENT_DIR: agentDir, PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0", ...telemetry?.env });
 
     const r = { ...empty(), cost_source: "pi" };
     let lastAssistant = null;
@@ -151,12 +154,12 @@ const pi = {
 const claudeCode = {
   name: "claude-code",
   version: (config) => config.harnesses["claude-code"].version,
-  async run({ caseDef, box, model, config, runDir, timeoutMs }) {
+  async run({ caseDef, box, model, config, runDir, timeoutMs, telemetry }) {
     const bin = ensureTool(config.harnesses["claude-code"]);
     const home = join(runDir, "home");
     const route = claudeCodeEnv(config, model);
     if (!route) return { ...empty(), status: "infra_error", error: `claude-code runs through a gateway or anthropic:<model>, not ${model.full}` };
-    const extra = { CLAUDE_CONFIG_DIR: join(home, ".claude"), IS_SANDBOX: "1", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", ...route };
+    const extra = { CLAUDE_CONFIG_DIR: join(home, ".claude"), IS_SANDBOX: "1", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", ...route, ...claudeCodeTelemetryEnv(telemetry) };
     const args = ["-p", caseDef.prompt, "--output-format", "json", "--model", model.id,
       "--max-turns", String(caseDef.maxTurns), "--dangerously-skip-permissions"];
     if (caseDef.mode === "direct") args.push("--tools", "");
@@ -185,15 +188,37 @@ const claudeCode = {
   },
 };
 
+// Claude Code's own OpenTelemetry export (traces are beta), only with telemetry on. It reads TRACEPARENT in print
+// mode, so its spans nest under the case. Content only with EVALS_OTEL_CAPTURE_CONTENT=1.
+export function claudeCodeTelemetryEnv(telemetry) {
+  if (!telemetry) return {};
+  const out = {
+    ...telemetry.env,
+    CLAUDE_CODE_ENABLE_TELEMETRY: "1", CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: "1",
+    OTEL_TRACES_EXPORTER: "otlp", OTEL_METRICS_EXPORTER: "otlp", OTEL_LOGS_EXPORTER: "otlp",
+    OTEL_EXPORTER_OTLP_PROTOCOL: telemetry.env.OTEL_EXPORTER_OTLP_PROTOCOL ?? "http/json",
+  };
+  if (telemetry.capture) Object.assign(out, { OTEL_LOG_USER_PROMPTS: "1", OTEL_LOG_ASSISTANT_RESPONSES: "1", OTEL_LOG_TOOL_DETAILS: "1", OTEL_LOG_TOOL_CONTENT: "1" });
+  return out;
+}
+
 // One model call with no harness and no tools, for single-call cases such as reading or writing a data format.
 const direct = {
   name: "direct",
   version: () => "1",
-  async run({ caseDef, model, config, timeoutMs }) {
-    const r = { ...empty(), turns: 1, transcript_ext: "json" };
+  async run({ caseDef, model, config, timeoutMs, telemetry }) {
+    const r = await this.call({ caseDef, model, config, timeoutMs });
+    // No harness process to emit spans, so the runner records the one model call itself.
+    if (r.request) telemetry?.modelCall({ model, start: r.started, end: r.ended, request: r.request, output: r.output, error: r.status === "infra_error" ? r.error : null, response: { ...r, id: r.response_id } });
+    const { started, ended, request, response_id, ...out } = r;
+    return out;
+  },
+  async call({ caseDef, model, config, timeoutMs }) {
+    const r = { ...empty(), turns: 1, transcript_ext: "json", started: Date.now(), ended: null, request: null, response_id: null };
     if (caseDef.mode !== "direct") return { ...r, status: "skip" };
     const req = directRequest(config, model, caseDef.prompt);
     if (!req) return { ...r, status: "infra_error", error: `direct mode needs an OpenAI-compatible API: a gateway or openai:<model>, not ${model.full}` };
+    r.request = req.body;
     let res, json;
     // The request body only: its headers hold the key.
     const record = (response) => JSON.stringify({ request: req.body, response }, null, 2);
@@ -201,8 +226,10 @@ const direct = {
       res = await fetch(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body), signal: AbortSignal.timeout(timeoutMs) });
       json = await res.json();
     } catch (err) {
-      return { ...r, status: err.name === "TimeoutError" ? "timeout" : "infra_error", error: String(err), transcript: record({ error: String(err) }) };
+      return { ...r, ended: Date.now(), status: err.name === "TimeoutError" ? "timeout" : "infra_error", error: String(err), transcript: record({ error: String(err) }) };
     }
+    r.ended = Date.now();
+    r.response_id = json?.id ?? null;
     r.transcript = record(json);
     if (!res.ok || json.error) return { ...r, status: "infra_error", error: JSON.stringify(json.error ?? json).slice(0, 2000) };
     const choice = json.choices?.[0];

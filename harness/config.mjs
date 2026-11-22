@@ -15,6 +15,9 @@ export const WEB_SEARCH_PATH = join(ROOT, "harness", "web-search.json");
 // The pi extension that adds gateway options pi can't send itself; .pi/settings.json lists it relative to .pi.
 export const GATEWAY_EXTENSION_PATH = join(ROOT, "harness", "gateway-options.ts");
 const GATEWAY_EXTENSION_SETTING = "../harness/gateway-options.ts";
+// OpenTelemetry for pi, a no-op unless an OTLP endpoint is set (docs/decisions/2026-11-22-harness-opentelemetry.md).
+export const PI_OTEL_EXTENSION_PATH = join(ROOT, "harness", "pi-otel.ts");
+const PI_OTEL_EXTENSION_SETTING = "../harness/pi-otel.ts";
 
 export function loadConfig(path = CONFIG_PATH) {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -165,7 +168,7 @@ export function piProjectSettings(config, current = {}) {
   const out = { ...current, defaultProvider: model.provider, defaultModel: model.id };
   if (model.effort) out.defaultThinkingLevel = model.effort;
   else delete out.defaultThinkingLevel;
-  out.extensions = [...new Set([...(current.extensions ?? []), GATEWAY_EXTENSION_SETTING])];
+  out.extensions = [...new Set([...(current.extensions ?? []), GATEWAY_EXTENSION_SETTING, PI_OTEL_EXTENSION_SETTING])];
   return out;
 }
 

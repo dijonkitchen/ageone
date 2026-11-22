@@ -60,6 +60,12 @@ if (opt.help) {
 }
 
 const config = loadConfig();
+// Telemetry is opt-in: with no OTLP endpoint set, no telemetry code is loaded (harness/otel.mjs).
+const env = process.env;
+const telemetry = (env.OTEL_EXPORTER_OTLP_ENDPOINT || env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT)
+  && (await import("../harness/otel.mjs")).telemetryEnabled(env)
+  ? (await import("./lib/telemetry.mjs")).startRunTelemetry({ harness: opt["self-check"] ? "self-check" : opt.harness, models: opt.model ?? ["default"], commit: repoCommit().commit })
+  : null;
 let cases = loadCases(resolve(opt.cases));
 if (opt.case) {
   const want = opt.case.split(",");
@@ -109,8 +115,9 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
       const first = (done.get(caseDef.id) ?? 0) + 1;
       for (let rep = first; rep < first + reps; rep++) {
         const box = { ...makeSandbox(runDir, caseDef, rep), rep };
+        const caseTelemetry = telemetry?.startCase({ caseDef, rep, harness, harnessVersion: adapter.version(config), model });
         const started = Date.now();
-        const r = await adapter.run({ caseDef, box, model, config, runDir, timeoutMs: caseDef.timeoutSec * 1000 });
+        const r = await adapter.run({ caseDef, box, model, config, runDir, timeoutMs: caseDef.timeoutSec * 1000, telemetry: caseTelemetry });
         const wall_ms = Date.now() - started;
         writeFileSync(box.output, r.output ?? "");
         let pass = null;
@@ -141,7 +148,10 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
           case: caseDef.id, split: caseDef.split, harness, harness_version: adapter.version(config), model: model.full, route: model.route, role: model.role, effort: model.effort, rep,
           ...metrics, pass, score: pass === null ? null : pass ? 1 : 0, wall_ms, grader_note,
           transcript: transcriptPath,
+          // Only with telemetry on, so results lines are unchanged without it.
+          ...(caseTelemetry ? { trace_id: caseTelemetry.traceId } : {}),
         };
+        await caseTelemetry?.end(record);
         (r.status === "ok" ? all.ok : all.infra).push(record);
         if (resultsDir) append(file, record);
         if (!quiet) console.error(`${harness} ${model.full} ${caseDef.id} #${rep}: ${r.status === "ok" ? (pass ? "pass" : "FAIL") : r.status}${r.error ? " " + String(r.error).slice(0, 200) : ""}`);
@@ -161,8 +171,11 @@ if (opt["self-check"]) {
   for (const r of [...ref.ok, ...ref.infra]) if (!r.pass) { bad++; console.error(`reference fails ${r.case}: ${r.grader_note ?? r.error ?? r.status}`); }
   for (const r of [...nul.ok, ...nul.infra]) if (r.pass) { bad++; console.error(`null baseline passes ${r.case}: the grader accepts doing nothing`); }
   console.log(`${cases.length} cases: reference passes ${ref.ok.filter((r) => r.pass).length}, null baseline passes ${nul.ok.filter((r) => r.pass).length}`);
+  await telemetry?.end();
   process.exit(bad ? 1 : 0);
 }
 
 const all = await runAll({ harness: opt.harness, models: opt.model ?? ["default"], reps: Number(opt.reps), resultsDir: resolve(opt.results) });
+await telemetry?.end();
 console.log(table(summarize(all.ok, all.infra)));
+if (telemetry) console.error(`trace ${telemetry.traceId}`);
