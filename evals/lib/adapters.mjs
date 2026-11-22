@@ -157,14 +157,14 @@ const claudeCode = {
     const route = claudeCodeEnv(config, model);
     if (!route) return { ...empty(), status: "infra_error", error: `claude-code runs through a gateway or anthropic:<model>, not ${model.full}` };
     const extra = { CLAUDE_CONFIG_DIR: join(home, ".claude"), IS_SANDBOX: "1", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", ...route };
-    const args = ["-p", caseDef.prompt, "--output-format", "json", "--model", model.id,
+    // stream-json (which needs --verbose) is the whole conversation, one event a line, ending with the same result
+    // object as --output-format json; its assistant messages carry each response's ID.
+    const args = ["-p", caseDef.prompt, "--output-format", "stream-json", "--verbose", "--model", model.id,
       "--max-turns", String(caseDef.maxTurns), "--dangerously-skip-permissions"];
     if (caseDef.mode === "direct") args.push("--tools", "");
     const proc = await runProcess(bin, args, { cwd: box.work, env: cleanEnv(home, extra), timeoutMs });
-    // Claude Code reports no request IDs, so its cost is its own estimate from list prices.
-    const r = { ...empty(), cost_source: "claude-code", transcript: proc.stdout + (proc.stderr ? `\n${proc.stderr}` : ""), transcript_ext: "json" };
-    let out;
-    try { out = JSON.parse(proc.stdout.trim().split("\n").pop()); } catch { out = null; }
+    const r = { ...empty(), cost_source: "claude-code", transcript: proc.stdout + (proc.stderr ? `\n${proc.stderr}` : ""), transcript_ext: "jsonl" };
+    const { out, ids } = parseClaudeCode(proc.stdout);
     if (proc.killedFor === "timeout") return { ...r, status: "timeout", stop_reason: "timeout" };
     if (!out || (out.is_error && out.subtype !== "error_max_turns")) {
       return { ...r, status: "infra_error", error: (out?.result ?? proc.stderr ?? "").slice(-2000) };
@@ -181,9 +181,28 @@ const claudeCode = {
     const served = Object.keys(out.modelUsage ?? {});
     r.served_model = served.find((s) => sameModel(model.id, s)) ?? served.join(",");
     if (!served.some((s) => sameModel(model.id, s))) r.status = "model_mismatch";
+    // Through a gateway those IDs are generation IDs, so the run records what was billed. Only when the requested model
+    // made every call: another model's calls (housekeeping, or WebFetch's page summaries) aren't in the stream, so
+    // those runs keep Claude Code's own figure, which prices models it doesn't know at Claude rates.
+    if (served.length && served.every((s) => sameModel(model.id, s))) {
+      const billed = await billedCost(config, model, ids);
+      if (billed) Object.assign(r, { cost_usd: billed.cost, cost_source: "gateway", served_hosts: billed.hosts });
+    }
     return r;
   },
 };
+
+// Claude Code's stream-json output: the final result object and the IDs of the responses its assistant messages
+// came from, once each (a response with several content blocks streams as several messages with one ID).
+export function parseClaudeCode(stdout) {
+  const events = [];
+  for (const line of stdout.split("\n")) {
+    try { events.push(JSON.parse(line)); } catch { /* not an event */ }
+  }
+  const out = events.findLast((e) => e?.type === "result") ?? null;
+  const ids = [...new Set(events.filter((e) => e?.type === "assistant" && e.message?.id).map((e) => e.message.id))];
+  return { out, ids };
+}
 
 // One model call with no harness and no tools, for single-call cases such as reading or writing a data format.
 const direct = {

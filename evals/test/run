@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Offline test of the gateway settings and the eval runner. No API keys needed.
 // 1. For each gateway in harness/models.json: the generated pi settings and models.json, the key evals/run
-//    requires, a direct request's URL and privacy fields, and the Claude Code environment.
+//    requires, a direct request's URL and privacy fields, and the Claude Code environment; and the response IDs
+//    and result read from Claude Code's output.
 // 2. The pi and direct adapters against a local mock model, on a vendor route and on each gateway's route
 //    (the mock stands in for the gateway), checking each run is graded, records its metrics, billed cost, and
 //    split, and saves a transcript; that the gateway's privacy and host fields reach the request; that a gateway
@@ -15,6 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeCodeEnv, directRequest, gatewayRouting, loadConfig, piAgentModels, piProjectSettings, piRequestFields, resolveModel } from "../../harness/config.mjs";
+import { parseClaudeCode } from "../lib/adapters.mjs";
 import { readRecords } from "../lib/results.mjs";
 import { MOCK_BILLED, MOCK_HOST, startMock } from "./mock-provider.mjs";
 
@@ -84,6 +86,19 @@ for (const name of rest) {
     same(piAgentModels({ ...base, gateway: name }), piAgentModels({ ...base, gateway: first }), "pi models.json"),
     ...Object.keys(base.roles).map((role) => same(resolveModel({ ...base, gateway: name }, role).canonical, resolveModel({ ...base, gateway: first }, role).canonical, `role ${role}`)),
   ]);
+}
+
+// Claude Code's stream-json output (a real run through Vercel, trimmed): the result, and each response ID once,
+// though the first response streamed as two messages, one per content block.
+{
+  const { out, ids } = parseClaudeCode(readFileSync(join(here, "claude-code-stream.jsonl"), "utf8") + "not an event\n");
+  report("Claude Code's stream gives its result and response IDs", [
+    same(out?.subtype, "success", "result subtype"),
+    same(out?.num_turns, 2, "turns"),
+    same(Object.keys(out?.modelUsage ?? {}), ["openai/gpt-6-luna"], "models used"),
+    same(ids, ["gen_01M82TYC1GYHKZ175A9C7R0113", "gen_01M82TYCZAFVYV41027RBZZ6E1"], "response IDs"),
+  ]);
+  report("Claude Code output with no result is no result", [same(parseClaudeCode("oops\n").out, null, "result")]);
 }
 
 // 2. The runner against a mock model, on a vendor route and on each gateway's route.

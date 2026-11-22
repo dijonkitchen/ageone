@@ -50,11 +50,12 @@ Add a case for every task a model fails, and turn completed tasks into regressio
 `model` includes its route (`vercel:anthropic/claude-sonnet-5`), and `route`, `role`, and `effort` are recorded too.
 A later run on the same day appends to the same file and numbers its repetitions after the ones already there, so `--reps 2` after a one-repetition run adds repetitions 2 and 3.
 
-Every run also saves its transcript (the pi session JSONL, Claude Code's JSON output, the direct request and response, or the reference script's output) to `results/transcripts/<start time>-<harness>-<model>/<case>-<rep>.<ext>`, which is git-ignored; `transcript` is that path relative to the results folder.
+Every run also saves its transcript (the pi session JSONL, Claude Code's stream-json output, the direct request and response, or the reference script's output) to `results/transcripts/<start time>-<harness>-<model>/<case>-<rep>.<ext>`, which is git-ignored; `transcript` is that path relative to the results folder.
 
 `cost_source` says where `cost_usd` came from.
 `gateway` is what the gateway billed, looked up by each response's generation ID, including surcharges such as Vercel's team-wide zero data retention; `served_hosts` then lists the hosts that served the run.
 Otherwise it's the harness's own estimate from list prices (`pi` or `claude-code`), or the API's own figure (`provider`).
+Claude Code runs are billed this way too, from the response IDs in its stream, unless a model other than the requested one made some of the calls (such as WebFetch summarizing a page with a small model), whose IDs the stream doesn't show; those runs keep Claude Code's own figure, which prices models it doesn't know at Claude rates, 25 to 50 times too high.
 OpenRouter's billed cost doesn't include its 5.5% fee on buying credits.
 
 Runs that could not be graded go to the matching `.infra.jsonl` with a `status` of `infra_error`, `timeout`, `truncated`, `refused`, or `model_mismatch` (the served model differs from the requested one), and never count as model failures.
