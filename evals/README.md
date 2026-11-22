@@ -63,7 +63,7 @@ A turn that ends in an API error doesn't count toward the limit, so pi can retry
 
 `evals/report` prints pass rate with its range across repetitions, train and test pass rates apart, cost per completed task (total cost over passes), mean tokens, turns, and time.
 Each route gets its own rows, and a cost marked `*` includes a harness's estimate; `evals/report --pool-routes` combines one model's runs across gateways.
-A difference smaller than the range is noise.
+A difference smaller than the range is noise, and a larger one counts only when it is significant case by case (step 5 of [Tuning](#tuning)).
 Commit results so trends stay visible.
 
 ## Tuning
@@ -75,7 +75,12 @@ To improve a prompt, skill, or harness setting against the evals without overfit
    Read only `train` transcripts and graders; never look at why a `test` case failed, or it stops measuring generalization.
 3. Change one thing, rerun on `cheap`, and repeat from step 2 while the train score improves.
 4. Report the test score before and after, then confirm the winning change once on `default` (frontier models only by opt-in, as in [experiments](../experiments/README.md)).
-5. Call a change real only when it clears the noise: the 95% interval half-width is about `1/sqrt(cases × reps)`, about ±16 points for 13 cases at 3 repetitions, so grow the case set before judging small changes.
+5. Call a change real only when it is significant case by case, the same test used to compare models.
+   Pair the before and after runs by case, take each case's pass rate across its repetitions, and run an exact two-sided sign-flip test over the per-case differences; the change counts at p < 0.05.
+   That takes at least 6 cases moving the same way and none the other (5 give p = 0.0625), however many repetitions each has; one case moving the other way raises that to about 8.
+   A change in cost per completed task counts when the 95% case-bootstrap interval of the ratio (cases resampled together for both runs) excludes 1.
+   `evals/report` doesn't run these tests yet, so compute them from the results lines.
+   `test` has 3 cases today, so no change can be significant on it alone (the smallest p is 0.25); treat its score as a check for regressions until it has at least 6 cases.
 
 `test` holds out whole kinds of task, not random cases: today every spec and priority-table editing case (`write-spec`, `claim-next-spec`, `sort-priority-table`).
 New cases default to `train`; put a new case in `test` only before anyone has read its transcripts, and never move a case out of `test` once its results have been read.
