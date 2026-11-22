@@ -13,6 +13,14 @@
       "source": "CaMeL (Debenedetti et al., 2025)",
       "url": "https://arxiv.org/abs/2503.18813",
       "rows": [["CaMeL on AgentDojo", "77% of tasks solved with provable security, against 84% for an undefended system"]]
+    },
+    {
+      "source": "CapLite (Xu, Liu, and Nakayama, 2026 preprint)",
+      "url": "https://arxiv.org/abs/2611.17115",
+      "rows": [
+        ["CapLite on AgentDojo, 15 open-weight models", "No attack got through in 13,935 attacked episodes; 29.0% of tasks completed under attack, against 27.2% for CaMeL and 50.2% undefended"],
+        ["Model-written defenses on the same models", "Progent, IPIGuard, and DRIFT let attacks through on 14, 13, and 11 of 15 models"]
+      ]
     }
   ]
 }
