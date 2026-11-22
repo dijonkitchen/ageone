@@ -3,13 +3,14 @@
 // 1. For each gateway in harness/models.json: the generated pi settings and models.json, the key evals/run
 //    requires, a direct request's URL and privacy fields, and the Claude Code environment.
 // 2. The pi and direct adapters against a local mock model, on a vendor route and on each gateway's route
-//    (the mock stands in for the gateway), checking each run is graded, records its metrics and billed cost,
-//    and that the gateway's privacy and host fields reach the request; and that a gateway refusing a request
-//    is an infra error, never a model failure, while pi retries a passing outage within the turn limit; and that
+//    (the mock stands in for the gateway), checking each run is graded, records its metrics, billed cost, and
+//    split, and saves a transcript; that the gateway's privacy and host fields reach the request; that a gateway
+//    refusing a request is an infra error, never a model failure, while pi retries a passing outage within the
+//    turn limit; that evals/report shows train and test apart and lists failures with their transcripts; and that
 //    a second run on the same day continues the repetition numbers.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -107,20 +108,30 @@ try {
     const code = await new Promise((resolve) => child.on("close", resolve));
     if (code !== 0) throw new Error(`evals/run --harness ${harness} exited ${code}`);
   }
-  const files = readdirSync(results).map((f) => join(results, f));
+  const files = readdirSync(results).filter((f) => f.endsWith(".jsonl")).map((f) => join(results, f));
   const infra = readRecords(files.filter((f) => f.endsWith(".infra.jsonl")));
   const unexpected = infra.filter((r) => r.case !== "mock-error" && !(r.case === "mock-retry" && r.harness === "direct"));
   if (unexpected.length) { failed++; console.error(`infra failures:\n${unexpected.map((r) => `${r.harness} ${r.model} ${r.case}: ${r.status} ${r.error}`).join("\n")}`); }
   const records = readRecords(files.filter((f) => !f.endsWith(".infra.jsonl")));
   // pi retries a failed request within the case's one allowed turn, so mock-retry passes in one turn.
-  const want = [["pi", "mock-agent", 2], ["pi", "mock-direct", 1], ["direct", "mock-direct", 1], ["pi", "mock-retry", 1]];
+  // Each: harness, case, turns, split, whether it passes, and text its transcript must hold.
+  const want = [
+    ["pi", "mock-agent", 2, "train", true, "MOCK-BASH"], ["pi", "mock-direct", 1, "test", true, "MOCK-REPLY: 42"],
+    ["direct", "mock-direct", 1, "test", true, "MOCK-REPLY: 42"], ["pi", "mock-retry", 1, "train", true, "MOCK-REPLY: 42"],
+    ["pi", "mock-fail", 1, "train", false, "MOCK-REPLY: 41"], ["direct", "mock-fail", 1, "train", false, "MOCK-REPLY: 41"],
+  ];
   for (const model of models) {
     const m = resolveModel(base, model);
-    for (const [harness, id, turns] of want) {
+    for (const [harness, id, turns, split, pass, said] of want) {
       const r = records.find((x) => x.harness === harness && x.case === id && x.model === m.full);
       const billed = Boolean(m.gateway);
+      const transcript = r?.transcript && join(results, r.transcript);
       report(`${harness} ${m.full} ${id}`, !r ? ["no record"] : [
-        !r.pass && `not passed (${r.grader_note})`,
+        r.pass !== pass && (pass ? `not passed (${r.grader_note})` : "passed, want a failure"),
+        same(r.split, split, "split"),
+        !transcript && "no transcript path",
+        transcript && !existsSync(transcript) && `transcript ${r.transcript} missing`,
+        transcript && existsSync(transcript) && !readFileSync(transcript, "utf8").includes(said) && `transcript lacks the prompt "${said}"`,
         r.turns !== turns && `turns ${r.turns}, want ${turns}`,
         !(r.tokens_in > 0 && r.tokens_out > 0) && "no tokens",
         !(r.cost_usd > 0) && "no cost",
@@ -155,11 +166,32 @@ try {
       ...sent.map((b, i) => (routing ? !fields(b).includes(JSON.stringify(routing)) : fields(b) !== "[null,null]") && `request ${i + 1}: ${fields(b)}`),
     ]);
   }
+
+  // evals/report: train and test pass rates apart, and failures by case and harness with transcript paths.
+  const evalsReport = (...args) => execFileSync(join(here, "..", "report"), [...args, ...files], { encoding: "utf8", cwd: tmp });
+  const scripted = resolveModel(base, "mock:scripted").full;
+  const rows = evalsReport().split("\n").filter((l) => /^\| (pi|direct) /.test(l)).map((l) => l.split("|").map((c) => c.trim()));
+  const row = (h) => rows.find((c) => c[1] === h && c[2] === scripted) ?? [];
+  // Columns: harness, model, variant, pass rate, train, test, ... pi passes mock-agent and mock-retry and fails mock-fail;
+  // direct fails mock-fail and its mock-retry is an infra error; both pass mock-direct, the one test case.
+  report("report train/test for pi", [same(row("pi").slice(5, 7), ["67%", "100%"], "train and test")]);
+  report("report train/test for direct", [same(row("direct").slice(5, 7), ["0%", "100%"], "train and test")]);
+  const fails = evalsReport("--failures");
+  const fullNames = models.map((m) => resolveModel(base, m).full);
+  const paths = [...fails.matchAll(/^  #\d+ \S+ (\S+)$/gm)].map((m) => m[1]);
+  report("failures list mock-fail for pi and direct on every route", ["pi", "direct"].flatMap((h) => fullNames.map((m) =>
+    !fails.includes(`mock-fail (train) ${h} ${m}: 1 of 1 failed`) && `no mock-fail for ${h} ${m}`)));
+  report("failures list only failed cases", [/mock-agent|mock-direct|mock-retry|mock-error/.test(fails) && fails]);
+  report("failures link existing transcripts", [
+    same(paths.length, 2 * fullNames.length, "transcript paths"),
+    ...paths.map((p) => !existsSync(join(tmp, p)) && `missing ${p}`),
+  ]);
+  report("failures --split test has none", [same(evalsReport("--failures", "--split", "test").trim(), "No failures.", "failures")]);
+
   // A second run on the same day appends to the same file and continues each case's repetition numbers.
   const again = spawn(join(here, "..", "run"), ["--harness", "direct", "--model", "mock:scripted", "--cases", join(here, "cases"), "--case", "mock-direct", "--results", results, "--reps", "2"], { env, stdio: "inherit" });
   const againCode = await new Promise((resolve) => again.on("close", resolve));
-  const scripted = resolveModel(base, "mock:scripted").full;
-  const reps = readRecords(readdirSync(results).filter((f) => !f.endsWith(".infra.jsonl")).map((f) => join(results, f)))
+  const reps = readRecords(readdirSync(results).filter((f) => f.endsWith(".jsonl") && !f.endsWith(".infra.jsonl")).map((f) => join(results, f)))
     .filter((r) => r.harness === "direct" && r.case === "mock-direct" && r.model === scripted).map((r) => r.rep);
   report("a second run continues the repetition numbers", [againCode !== 0 && `evals/run exited ${againCode}`, same(reps, [1, 2, 3], "reps")]);
 } finally {

@@ -1,10 +1,13 @@
 // One adapter per harness. Each runs one case in its sandbox and returns the same fields:
-//   { status, served_model, served_hosts, tokens_in, tokens_out, cache_read, cost_usd, cost_source, turns, stop_reason, output, error }
+//   { status, served_model, served_hosts, tokens_in, tokens_out, cache_read, cost_usd, cost_source, turns, stop_reason, output, error,
+//     transcript, transcript_ext }
 // cost_source says where cost_usd came from: "gateway" (what the gateway billed, looked up per generation),
 // "provider" (the API's own figure in its response), or the harness's estimate from list prices ("pi", "claude-code").
+// transcript is the run's full record (pi session, Claude Code output, or the direct request and response),
+// which the runner saves outside the results lines.
 // status is "ok" when the run finished and can be graded, else one of
 // "infra_error", "timeout", "truncated", "refused", "model_mismatch", which never count as model failures.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { GATEWAY_EXTENSION_PATH, WEB_SEARCH_PATH, claudeCodeEnv, directRequest, ensureTool, generationUrl, piAgentModels } from "../../harness/config.mjs";
 import { runProcess, scriptEnv } from "./sandbox.mjs";
@@ -34,7 +37,7 @@ export function sameModel(requested, served) {
 }
 
 function empty() {
-  return { status: "ok", served_model: null, served_hosts: null, tokens_in: 0, tokens_out: 0, cache_read: 0, cost_usd: 0, cost_source: null, turns: 0, stop_reason: null, output: "", error: null };
+  return { status: "ok", served_model: null, served_hosts: null, tokens_in: 0, tokens_out: 0, cache_read: 0, cost_usd: 0, cost_source: null, turns: 0, stop_reason: null, output: "", error: null, transcript: "", transcript_ext: "txt" };
 }
 
 // What the gateway billed for these generations, summed, with the hosts that served them.
@@ -88,8 +91,9 @@ const pi = {
       if (process.env.HTTPS_PROXY) web.ssrf = { trustEnvProxy: true };
       writeFileSync(join(agentDir, "web-search.json"), JSON.stringify(web, null, 2));
     }
+    const sessionDir = join(runDir, "sessions", `${model.full.replace(/[^a-zA-Z0-9.-]+/g, "_")}-${caseDef.id}-${box.rep}`);
     const args = ["--mode", "json", "--print", "--approve", "--provider", model.provider, "--model", model.id,
-      "--session-dir", join(runDir, "sessions", `${caseDef.id}-${box.rep}`), "--extension", GATEWAY_EXTENSION_PATH];
+      "--session-dir", sessionDir, "--extension", GATEWAY_EXTENSION_PATH];
     if (model.effort) args.push("--thinking", model.effort);
     // --no-extensions keeps the explicit --extension above.
     if (caseDef.mode === "direct") args.push("--no-tools", "--no-context-files", "--no-extensions", "--no-skills");
@@ -122,6 +126,10 @@ const pi = {
         }
       },
     });
+    // The pi session file is the transcript; fall back to the JSON event stream if pi wrote none.
+    const sessions = existsSync(sessionDir) ? readdirSync(sessionDir).filter((f) => f.endsWith(".jsonl")).sort() : [];
+    r.transcript = sessions.length ? sessions.map((f) => readFileSync(join(sessionDir, f), "utf8")).join("") : proc.stdout;
+    r.transcript_ext = "jsonl";
     const m = lastAssistant;
     r.output = (m?.content ?? []).filter((c) => c.type === "text").map((c) => c.text).join("");
     r.stop_reason = proc.killedFor ?? m?.stopReason ?? null;
@@ -154,7 +162,7 @@ const claudeCode = {
     if (caseDef.mode === "direct") args.push("--tools", "");
     const proc = await runProcess(bin, args, { cwd: box.work, env: cleanEnv(home, extra), timeoutMs });
     // Claude Code reports no request IDs, so its cost is its own estimate from list prices.
-    const r = { ...empty(), cost_source: "claude-code" };
+    const r = { ...empty(), cost_source: "claude-code", transcript: proc.stdout + (proc.stderr ? `\n${proc.stderr}` : ""), transcript_ext: "json" };
     let out;
     try { out = JSON.parse(proc.stdout.trim().split("\n").pop()); } catch { out = null; }
     if (proc.killedFor === "timeout") return { ...r, status: "timeout", stop_reason: "timeout" };
@@ -182,17 +190,20 @@ const direct = {
   name: "direct",
   version: () => "1",
   async run({ caseDef, model, config, timeoutMs }) {
-    const r = { ...empty(), turns: 1 };
+    const r = { ...empty(), turns: 1, transcript_ext: "json" };
     if (caseDef.mode !== "direct") return { ...r, status: "skip" };
     const req = directRequest(config, model, caseDef.prompt);
     if (!req) return { ...r, status: "infra_error", error: `direct mode needs an OpenAI-compatible API: a gateway or openai:<model>, not ${model.full}` };
     let res, json;
+    // The request body only: its headers hold the key.
+    const record = (response) => JSON.stringify({ request: req.body, response }, null, 2);
     try {
       res = await fetch(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body), signal: AbortSignal.timeout(timeoutMs) });
       json = await res.json();
     } catch (err) {
-      return { ...r, status: err.name === "TimeoutError" ? "timeout" : "infra_error", error: String(err) };
+      return { ...r, status: err.name === "TimeoutError" ? "timeout" : "infra_error", error: String(err), transcript: record({ error: String(err) }) };
     }
+    r.transcript = record(json);
     if (!res.ok || json.error) return { ...r, status: "infra_error", error: JSON.stringify(json.error ?? json).slice(0, 2000) };
     const choice = json.choices?.[0];
     r.output = choice?.message?.content ?? "";
@@ -220,8 +231,9 @@ const reference = {
   version: () => "1",
   async run({ caseDef, box, timeoutMs }) {
     const proc = await runProcess("bash", [join(caseDef.dir, "reference.sh")], { cwd: box.work, env: scriptEnv(caseDef), timeoutMs });
-    if (proc.code !== 0) return { ...empty(), status: "infra_error", error: proc.stderr.slice(-2000) };
-    return { ...empty(), served_model: "reference", output: proc.stdout };
+    const transcript = proc.stdout + proc.stderr;
+    if (proc.code !== 0) return { ...empty(), status: "infra_error", error: proc.stderr.slice(-2000), transcript };
+    return { ...empty(), served_model: "reference", output: proc.stdout, transcript };
   },
 };
 
