@@ -2,7 +2,7 @@
   "question": "Which harness completes this repo's own tasks best for the cost: pi or Claude Code?",
   "answer": null,
   "decision": "docs/decisions/2026-09-26-vendor-neutral-ai-harness.md",
-  "models": ["default", "cheap"],
+  "models": ["cheap", "anthropic/claude-haiku-5.5"],
   "reps": 3,
   "variants": [
     { "id": "pi", "label": "pi", "harness": "pi", "cases": "evals/cases" },

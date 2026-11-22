@@ -2,7 +2,7 @@
   "question": "Which format should our tools use for data a model reads, and for data a model writes?",
   "answer": null,
   "decision": "docs/decisions/2026-09-27-agent-tool-interfaces.md",
-  "models": ["cheap", "openai/gpt-6-luna", "deepseek/deepseek-v4.1-flash"],
+  "models": ["cheap", "deepseek/deepseek-v4.1-flash", "anthropic/claude-haiku-5.5"],
   "reps": 3,
   "variants": [
     { "id": "csv", "label": "CSV", "harness": "direct", "cases": "variants/csv" },
