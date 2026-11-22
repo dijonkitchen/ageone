@@ -6,6 +6,8 @@
 
 2026-10-23: Amended by Claude, implementing [SPEC-2026-10-05-eval-hillclimbing](../../specs/SPEC-2026-10-05-eval-hillclimbing.md): the held-out kind is spec and priority-table editing; transcripts go to `results/transcripts/<start time>-<harness>-<model>/`, with paths relative to the results folder; `evals/report --split` filters either view.
 
+2026-11-22: Amended by Claude, at JC's request: live rounds use the configured gateway's key (Vercel AI Gateway by default since [Model Gateway](2026-11-12-model-gateway.md)), not only OpenRouter's.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -60,7 +62,7 @@ train transcripts ──> proposed change ──> evals/run ──> test score b
 
 ### Dependencies
 
-The runner and cases from [SPEC-2026-09-26-vendor-neutral-ai-harness](../../specs/SPEC-2026-09-26-vendor-neutral-ai-harness.md); live rounds need an `OPENROUTER_API_KEY`.
+The runner and cases from [SPEC-2026-09-26-vendor-neutral-ai-harness](../../specs/SPEC-2026-09-26-vendor-neutral-ai-harness.md); live rounds need the configured gateway's key, `AI_GATEWAY_API_KEY` for Vercel AI Gateway by default ([Model Gateway](2026-11-12-model-gateway.md)), or `OPENROUTER_API_KEY` with `--gateway openrouter`.
 
 ### Interfaces
 
