@@ -89,3 +89,38 @@ To improve a prompt, skill, or harness setting against the evals without overfit
 
 `test` holds out whole kinds of task, not random cases: today every spec and priority-table editing case (`write-spec`, `claim-next-spec`, `sort-priority-table`, `resolve-priorities-conflict`, `block-and-claim-next`, `drop-spec-by-decision`, `spec-from-decision`, `finish-and-claim-next`, `rename-clashing-spec`, and `spec-before-code`).
 New cases default to `train`; put a new case in `test` only before anyone has read its transcripts, and never move a case out of `test` once its results have been read.
+
+## Telemetry
+
+`evals/run` and pi send OpenTelemetry traces and metrics over OTLP when asked, to show where a run's time, tokens, and cost go per case, turn, model call, and tool call ([Harness OpenTelemetry](../docs/decisions/2026-11-22-harness-opentelemetry.md)).
+Transcripts stay the record for grading and tuning; traces add timing and nesting.
+
+Telemetry is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`) is set, and `OTEL_SDK_DISABLED=true` turns it off again.
+With it off, no telemetry code is loaded and results lines are unchanged.
+
+```sh
+make traces                                                        # local OTLP backend on 127.0.0.1:4318 (or evals/traces)
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 evals/run --model cheap --case read-csv-total --reps 1
+```
+
+`make traces` prints each trace as a tree as it arrives, and http://127.0.0.1:4318/ shows every trace so far; nothing leaves the machine and no account is needed.
+Any other OTLP/HTTP backend works too (Jaeger, Grafana, Honeycomb), with `OTEL_EXPORTER_OTLP_HEADERS` for its credentials.
+The runner and the pi extension send OTLP as `http/json` only, so point them at an OTLP/HTTP endpoint (port 4318), not gRPC.
+
+Each invocation is one trace:
+
+- `evals.run`, the root, with the harness and models.
+- `evals.case <case>` per case and repetition, with the fields of its results line: `evals.case.id`, `evals.case.split`, `evals.harness`, `evals.harness.version`, `gen_ai.request.model`, `gen_ai.response.model`, `evals.pass`, `evals.score`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `evals.cost_usd`, and `evals.turns`.
+- Beneath it, the harness's own spans, which join the trace through the W3C `TRACEPARENT` variable:
+  - pi: `invoke_agent pi`, then `pi.turn` per turn, each holding `chat <model>` per model request and `execute_tool <tool>` per tool call, from [`harness/pi-otel.ts`](../harness/pi-otel.ts).
+  - Claude Code: its own beta traces (`claude_code.interaction`, `claude_code.llm_request`, `claude_code.tool`), turned on with `CLAUDE_CODE_ENABLE_TELEMETRY` and `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA`.
+  - direct: one `chat <model>` span the runner emits itself.
+
+Spans and attributes follow the GenAI semantic conventions pinned in [`harness/otel.mjs`](../harness/otel.mjs) (`SEMCONV_VERSION`).
+Metrics are the counters `evals.tokens` (by `gen_ai.token.type`) and `evals.cost` (USD), and the histogram `evals.case.duration` (seconds), each labelled by `evals.harness`, `gen_ai.request.model`, and `evals.case.id`.
+Each results line gets a `trace_id`, and `evals/report --failures` prints it under the failed run's transcript.
+
+Telemetry is private by default: it holds names, IDs, counts, durations, and outcomes, but no prompt, completion, or tool content unless `EVALS_OTEL_CAPTURE_CONTENT=1` is set.
+Keys, `Authorization` headers, and environment values never become attributes, and any attribute that holds the value of a key-like variable is redacted.
+Harnesses get only the `OTEL_*` variables you set, `EVALS_OTEL_CAPTURE_CONTENT`, and `TRACEPARENT` added to their allowlist.
+A collector that can't be reached logs one warning and the run goes on.
