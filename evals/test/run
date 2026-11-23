@@ -12,6 +12,9 @@
 // 3. OpenTelemetry against an in-process OTLP receiver: nothing exported and no trace_id when off; when on, the
 //    span tree (run, case, pi session, turn, model call, tool call) and its attributes, metrics, trace_id in results
 //    lines, no content unless asked for, no secrets, and a run that goes on when the collector is down.
+// 4. evals/report --compare on fixture results lines: the sign-flip p-values at 6 and 5 cases, a cost ratio
+//    whose interval excludes 1, unpaired cases listed and left out, the warning under 6 differing cases, and
+//    --gate's exit codes.
 import { execFileSync, spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -22,6 +25,7 @@ import { claudeCodeEnv, directRequest, gatewayRouting, loadConfig, piAgentModels
 import { claudeCodeCost, parseClaudeCode } from "../lib/adapters.mjs";
 import { sandboxFiles } from "../lib/sandbox.mjs";
 import { readRecords } from "../lib/results.mjs";
+import { signFlipP } from "../lib/compare.mjs";
 import { MOCK_BILLED, MOCK_HOST, startMock } from "./mock-provider.mjs";
 import { attrs as attrsOf, startReceiver } from "../lib/otlp-receiver.mjs";
 import { SEMCONV_VERSION, createTelemetry } from "../../harness/otel.mjs";
@@ -146,6 +150,9 @@ for (const name of rest) {
     same(sandboxFiles(files), files.slice(0, 6), "sandbox files"),
   ]);
 }
+
+// 4. evals/report --compare, on fixture results lines (no model calls; numbered as in the header).
+compareTests();
 
 // 2. The runner against a mock model, on a vendor route and on each gateway's route.
 const { server, requests, url } = await startMock();
@@ -434,5 +441,79 @@ async function telemetryTests({ env: baseEnv, results, models }) {
     report("telemetry: attributes holding an environment credential are redacted", [
       same(tel.redact(`Bearer ${GATEWAY_SECRET}`), "Bearer [REDACTED]", "redacted value"),
     ]);
+  }
+}
+
+function compareTests() {
+  const dir = mkdtempSync(join(tmpdir(), "evals-compare-"));
+  try {
+    // One line per case and repetition, in the results format evals/run writes.
+    const rec = (model, kase, rep, pass, cost, split = "train") => JSON.stringify({ case: kase, split, harness: "pi", model, route: "mock", rep, status: "ok", pass, score: pass ? 1 : 0, cost_usd: cost });
+    const write = (name, lines) => {
+      writeFileSync(join(dir, name), lines.join("\n") + "\n");
+      return join(dir, name);
+    };
+    // B passes every case; A fails the first `wins` of them and passes the rest, at a tenth of B's cost unless `cheapB`.
+    const fixture = (name, { cases = 6, wins = cases, cheapB = false, extraA = false } = {}) => {
+      const ids = Array.from({ length: cases }, (_, i) => `case-${i + 1}`);
+      return write(name, [
+        ...ids.flatMap((c, i) => [1, 2].map((rep) => rec("mock:a", c, rep, i >= wins, 0.01, i === 0 ? "test" : "train"))),
+        ...ids.flatMap((c, i) => [1, 2].map((rep) => rec("mock:b", c, rep, true, cheapB ? 0.001 : 0.01, i === 0 ? "test" : "train"))),
+        ...(extraA ? [rec("mock:a", "only-a", 1, true, 0.01)] : []),
+      ]);
+    };
+    const run = (file, ...args) => {
+      try {
+        return { code: 0, out: execFileSync(join(here, "..", "report"), ["--compare", ...args, file], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) };
+      } catch (err) {
+        return { code: err.status, out: String(err.stdout) };
+      }
+    };
+    const allRow = (out) => out.split("\n").find((l) => l.startsWith("| all |"))?.split("|").map((c) => c.trim()) ?? [];
+
+    report("sign-flip p is 0.03125 for 6 cases one way and 0.0625 for 5", [
+      same(signFlipP([1, 1, 1, 1, 1, 1]).p, 0.03125, "6 cases"),
+      same(signFlipP([0.5, 1, 1, 1, 1, 0, 0]).p, 0.0625, "5 non-zero of 7"),
+    ]);
+    const many = signFlipP(Array.from({ length: 25 }, () => 1));
+    report("sign-flip uses a seeded Monte Carlo above 20 differing cases", [many.exact && "exact", many.p >= 0.001 && `p ${many.p}`, same(signFlipP(Array.from({ length: 25 }, () => 1)).p, many.p, "same p twice")]);
+
+    const better = run(fixture("better.jsonl", { extraA: true }), "mock:a", "mock:b", "--gate");
+    report("6 cases all better: p = 0.0313, B better, and the gate passes", [
+      same(allRow(better.out).slice(2, 8), ["6", "0.0%", "100.0%", "+100.0 pts", "0.0313", "B better"], "all row"),
+      same(better.code, 0, "exit"),
+    ]);
+    report("unpaired cases are listed and left out", [
+      !better.out.includes("Only A ran (left out): only-a") && "only-a not listed",
+      same(allRow(better.out)[2], "6", "paired cases"),
+    ]);
+    report("train and test get their own rows", [
+      !/^\| train \| 5 \|/m.test(better.out) && "no train row with 5 cases",
+      !/^\| test \| 1 \|/m.test(better.out) && "no test row with 1 case",
+    ]);
+
+    const five = run(fixture("five.jsonl", { cases: 5 }), "mock:a", "mock:b", "--gate");
+    report("under 6 differing cases: a warning instead of a verdict, and the gate fails without a cost gap", [
+      !allRow(five.out)[7]?.startsWith("too few cases differ") && `verdict ${allRow(five.out)[7]}`,
+      same(five.code, 1, "exit"),
+      !five.out.includes("Gate failed: neither better nor cheaper") && five.out,
+    ]);
+
+    const cheap = run(fixture("cheap.jsonl", { cases: 8, wins: 0, cheapB: true }), "mock:a", "mock:b", "--gate");
+    const ratio = allRow(cheap.out)[10] ?? "";
+    report("a clear cost gap: the ratio's interval excludes 1, and the gate passes on cost", [
+      same(ratio, "0.10 [0.10, 0.10]", "ratio"),
+      same(allRow(cheap.out)[11], "B cheaper", "cost verdict"),
+      same(cheap.code, 0, "exit"),
+    ]);
+
+    const worse = run(fixture("worse.jsonl"), "mock:b", "mock:a", "--gate");
+    report("a significantly worse candidate fails the gate", [
+      same(allRow(worse.out)[7], "A better", "verdict"),
+      same(worse.code, 1, "exit"),
+      !worse.out.includes("significantly worse") && worse.out,
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 }

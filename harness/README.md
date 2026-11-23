@@ -51,7 +51,9 @@ The span tree, metrics, and privacy rules are in [evals/README.md](../evals/READ
 1. Edit the role in `models.json`, using a gateway-neutral ID from Vercel's [model list](https://vercel.com/ai-gateway/models).
    If OpenRouter names it differently, add the pair to `gateways.openrouter.modelIds`.
 2. Run `harness/sync`, which mirrors `default` into `.pi/settings.json`; CI fails when they disagree.
-3. Run the evals on the new model before relying on it ([evals](../evals/README.md)).
+3. Run the evals on the new model before relying on it ([evals](../evals/README.md)), then gate the change against the current model with `evals/report --compare <current> <new> --gate` and put its output in the pull request.
+   It passes only when the new model's pass rate isn't significantly worse and it is significantly better or significantly cheaper per passed task ([Compare](../evals/README.md#compare)).
+   A role may change without passing only when the pull request says why, as for `frontier` and `judge`, which follow outside benchmarks when our cases tie.
 
 An open-weight model gets the host allowlist only when its ID is in `openWeightModels`.
 The allowlist is a hard filter on both gateways: if no listed host can serve the model, the request fails instead of falling back.
