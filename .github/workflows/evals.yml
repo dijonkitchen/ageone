@@ -28,3 +28,19 @@ jobs:
         run: experiments/formats/generate && git diff --exit-code -- experiments/formats
       - name: Experiment graders pass reference solutions and fail null baselines
         run: for d in experiments/formats/variants/*/; do evals/run --self-check --cases "$d" || exit 1; done
+
+  # The MLflow view of committed results (specs/SPEC-2026-11-23-mlflow-eval-viewer.md): the import's tests on
+  # fixture lines, including agreement with evals/report, then a rebuild from every committed result.
+  mlflow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v7
+      - name: Import tests on fixture results
+        working-directory: evals/mlflow
+        run: uv run --locked pytest
+      - name: Rebuild from the committed results
+        run: uv run --locked --project evals/mlflow python evals/mlflow/import_results.py

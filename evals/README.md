@@ -16,6 +16,7 @@ evals/run --model default --gateway openrouter # the same role through OpenRoute
 evals/report                                   # summarize everything in evals/results/
 evals/report --failures --split train          # failed train runs by case and harness, with transcript paths
 evals/report --compare cheap openai/gpt-6.2-sol --gate   # paired significance test; exit 1 unless B may replace A
+make mlflow                                    # every committed result in MLflow's UI on 127.0.0.1:5000, rebuilt from git
 ```
 
 `--model` takes a role from [`harness/models.json`](../harness/models.json), a `creator/model` ID on the active gateway, or a `<route>:<model>` ID such as `openrouter:deepseek/deepseek-v4.1-flash` or `anthropic:claude-sonnet-5` (a vendor's own API), and repeats.
@@ -101,6 +102,23 @@ A fixed seed means the same results always print the same numbers.
 `--gate` treats A as the current model and B as the candidate, and exits 0 only when B's pass rate isn't significantly worse and B is either significantly better on pass rate or significantly cheaper per passed task, on all cases.
 A role change runs it and puts the output in the pull request ([harness](../harness/README.md#change-a-model)).
 On the results behind PR #71, `--compare google/gemini-3.8-flash openai/gpt-6-luna --gate` passes on pass rate (p = 0.0078), and `--compare anthropic/claude-sonnet-5 openai/gpt-6.1-terra --gate` passes on cost alone (ratio 0.36 [0.22, 0.55]; only 5 cases differ in pass rate).
+
+## MLflow
+
+`make mlflow` rebuilds a local MLflow store from the committed results and opens MLflow's UI on http://127.0.0.1:5000, to browse and chart runs and models side by side without a server ([SPEC-2026-11-23-mlflow-eval-viewer](../specs/SPEC-2026-11-23-mlflow-eval-viewer.md)).
+`make mlflow-import` only rebuilds, and `PORT=5001 make mlflow` serves on another port; rerun `make mlflow` to see new results.
+The committed JSONL stays the record ([Eval Results Stay in Git](../docs/decisions/2026-11-23-eval-results-and-mlflow.md)): `.mlflow/` is git-ignored, deleted, and rebuilt from it every time, in about 5 seconds for the 86 results files of 2026-11-23, so keep nothing there.
+
+- Experiments: `evals`, and `experiments/<id>` for each experiment folder.
+- Runs: one per results file, named after it (`2026-11-15-pi-vercel_openai_gpt-6-luna`) and dated by it.
+- Params: `model`, `route`, `role`, `effort`, `harness`, `harness_version`, `experiment`, `variant`, the most common `commit` and how many `commits` the file spans, and the `file`.
+- Metrics, defined as `evals/report` defines them: `pass_rate`, `train_pass_rate`, `test_pass_rate`, `cost_per_pass`, `cost_total`, `runs`, `cases`, `infra_runs` (from the matching `.infra.jsonl`, never in pass rate), and the means `tokens_in_mean`, `tokens_out_mean`, `turns_mean`, and `wall_s_mean`.
+- Per case: `case/<id>/pass`, `cost_usd`, `tokens_in`, `tokens_out`, `turns`, and `wall_s`, with the repetition as the step.
+
+To compare models, tick their runs in the `evals` experiment and choose Compare, or open the chart view and search the charts for `^(pass_rate|cost_per_pass)$`.
+Run IDs change with every rebuild, so refer to a run by its name, not its URL.
+MLflow shows the numbers, not whether a difference is significant; that's [`evals/report --compare`](#compare).
+The import ([`mlflow/import_results.py`](mlflow/import_results.py)) uses MLflow's Python client from [`evals/mlflow`](mlflow/pyproject.toml), a uv project locked apart from the root environment and updated by Dependabot, with MLflow's usage telemetry off; its tests run in CI.
 
 ## Telemetry
 
