@@ -7,13 +7,15 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { ROOT, loadConfig, resolveModel } from "../harness/config.mjs";
+import { readRecords } from "../evals/lib/results.mjs";
 import { loadCases } from "../evals/lib/sandbox.mjs";
 
 const USAGE = `usage: experiments/run <experiment> [options]
 
   --model <m>      a role, a creator/model ID, or a <route>:<model> ID; repeatable (default: the experiment's models)
   --gateway <name> route roles and plain model IDs through this gateway instead of the one in harness/models.json
-  --reps <n>       repetitions (default: the experiment's reps)
+  --reps <n>       graded runs per case, variant, and model (default: the experiment's reps); a run adds only
+                   the ones still missing from results/, so a run that stopped part way picks up where it stopped
   --variant <ids>  comma-separated variants (default: all)
   --estimate       print the estimated cost and exit
   --yes            run after printing the estimate (without it, a run stops at the estimate)
@@ -105,6 +107,27 @@ if (opt["self-check"]) {
 
 const resolved = models.map((m) => resolveModel(config, m, { gateway: opt.gateway }));
 
+// What's left to run: for each variant, model, and case, the graded runs it still lacks to reach `reps`.
+// Runs that couldn't be graded (in .infra.jsonl) don't count, so they run again.
+const graded = new Map();
+if (existsSync(results)) {
+  const files = readdirSync(results).filter((f) => f.endsWith(".jsonl") && !f.endsWith(".infra.jsonl")).map((f) => join(results, f));
+  for (const r of readRecords(files)) {
+    const k = `${r.variant}|${r.model}|${r.case}`;
+    graded.set(k, (graded.get(k) ?? 0) + 1);
+  }
+}
+const plan = [];
+for (const v of variants) {
+  const cases = loadCases(casesDir(v)).filter((c) => v.harness !== "direct" || c.mode === "direct");
+  resolved.forEach((model, i) => {
+    for (const c of cases) {
+      const missing = Math.max(0, reps - (graded.get(`${v.id}|${model.full}|${c.id}`) ?? 0));
+      if (missing) plan.push({ variant: v, model, modelArg: models[i], caseDef: c, missing });
+    }
+  });
+}
+
 // Estimate: priced from each route's public model list, counting cache reads and writes.
 const lists = new Map();
 for (const route of new Set(resolved.map((m) => m.gateway).filter(Boolean))) {
@@ -119,12 +142,10 @@ let total = 0;
 const lines = ["model,runs,est_tokens_in,est_cache_read,est_cache_write,est_tokens_out,est_cost_usd,est_cost_per_run"];
 for (const model of resolved) {
   const sum = { runs: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
-  for (const v of variants) {
-    for (const c of loadCases(casesDir(v))) {
-      const t = estimateTokens(c);
-      sum.runs += reps;
-      for (const k of ["input", "cacheRead", "cacheWrite", "output"]) sum[k] += reps * t[k];
-    }
+  for (const { caseDef, missing } of plan.filter((p) => p.model === model)) {
+    const t = estimateTokens(caseDef);
+    sum.runs += missing;
+    for (const k of ["input", "cacheRead", "cacheWrite", "output"]) sum[k] += missing * t[k];
   }
   const p = prices(lists.get(model.gateway)?.get(model.id));
   const cost = p ? sum.input * p.input + sum.cacheRead * p.cacheRead + sum.cacheWrite * p.cacheWrite + sum.output * p.output : null;
@@ -133,17 +154,29 @@ for (const model of resolved) {
   lines.push(`${model.full},${sum.runs},${tokensIn},${sum.cacheRead},${sum.cacheWrite},${sum.output},${cost === null ? "unknown" : cost.toFixed(4)},${cost === null ? "unknown" : (cost / sum.runs).toFixed(4)}`);
 }
 console.log(lines.join("\n"));
-console.log(`# estimated total: $${total.toFixed(2)} for ${variants.length} variants x ${models.length} models x ${reps} reps, at list prices before any gateway fee or surcharge`);
+const runs = plan.reduce((a, p) => a + p.missing, 0);
+console.log(`# estimated total: $${total.toFixed(2)} for the ${runs} runs still missing of ${variants.length} variants x ${models.length} models x ${reps} reps, at list prices before any gateway fee or surcharge`);
+if (!runs) {
+  console.log(`# nothing to run: every case already has ${reps} graded runs (--reps asks for more)`);
+  process.exit(0);
+}
 if (opt.estimate) process.exit(0);
 if (!opt.yes) {
   console.log("# not run: add --yes to run it");
   process.exit(0);
 }
 
+// One evals/run per variant, model, and number of missing runs, naming just those cases.
+const batches = new Map();
+for (const p of plan) {
+  const k = `${p.variant.id}|${p.modelArg}|${p.missing}`;
+  if (!batches.has(k)) batches.set(k, { variant: p.variant, model: p.modelArg, missing: p.missing, cases: [] });
+  batches.get(k).cases.push(p.caseDef.id);
+}
 let failed = 0;
-for (const v of variants) {
-  failed += evalsRun(["--harness", v.harness, "--cases", casesDir(v), "--results", results, "--experiment", id, "--variant", v.id, "--reps", String(reps),
-    ...(opt.gateway ? ["--gateway", opt.gateway] : []), ...models.flatMap((m) => ["--model", m])]) ? 1 : 0;
+for (const b of batches.values()) {
+  failed += evalsRun(["--harness", b.variant.harness, "--cases", casesDir(b.variant), "--results", results, "--experiment", id, "--variant", b.variant.id,
+    "--reps", String(b.missing), "--case", b.cases.join(","), ...(opt.gateway ? ["--gateway", opt.gateway] : []), "--model", b.model]) ? 1 : 0;
 }
 console.log(`# next: site/build, then open _site/${id}/index.html`);
 process.exit(failed ? 1 : 0);

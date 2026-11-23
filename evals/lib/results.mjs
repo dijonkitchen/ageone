@@ -1,8 +1,8 @@
 // Results are NDJSON, one line per case, variant, model, and repetition.
 // Graded runs go to <name>.jsonl; infra failures, timeouts, truncation, refusals, and
 // model mismatches go to <name>.infra.jsonl and never count as model failures.
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 const slug = (s) => s.replace(/[^a-zA-Z0-9.-]+/g, "_");
 
@@ -22,11 +22,17 @@ export function append(file, record) {
   appendFileSync(target, JSON.stringify(record) + "\n");
 }
 
-// The highest repetition each case already has in a results file (graded or infra), so a later run on the same
-// day continues the numbering instead of reusing rep 1, which would merge two runs in the pass-rate range.
+// The highest repetition each case already has (graded or infra) in this results file or the same harness, model,
+// and variant's file from any other day, so a later run continues the numbering instead of reusing rep 1,
+// which would merge two runs in the pass-rate range.
 export function lastReps(file) {
   const last = new Map();
-  const files = [file, file.replace(/\.jsonl$/, ".infra.jsonl")].filter((f) => existsSync(f));
+  const dir = dirname(file);
+  const dated = /^\d{4}-\d{2}-\d{2}-/;
+  const stem = (f) => f.replace(dated, "").replace(/(\.infra)?\.jsonl$/, "");
+  const files = existsSync(dir)
+    ? readdirSync(dir).filter((f) => dated.test(f) && f.endsWith(".jsonl") && stem(f) === stem(basename(file))).map((f) => join(dir, f))
+    : [];
   for (const r of readRecords(files)) last.set(r.case, Math.max(last.get(r.case) ?? 0, r.rep ?? 0));
   return last;
 }
