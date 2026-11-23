@@ -8,7 +8,7 @@
 //    split, and saves a transcript; that the gateway's privacy and host fields reach the request; that a gateway
 //    refusing a request is an infra error, never a model failure, while pi retries a passing outage within the
 //    turn limit; that evals/report shows train and test apart and lists failures with their transcripts; and that
-//    a second run, on the same day or a later one, continues the repetition numbers.
+//    a second run, on the same day or a later one, continues the repetition numbers and fills any gap.
 import { execFileSync, spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeCodeEnv, directRequest, gatewayRouting, loadConfig, piAgentModels, piProjectSettings, piRequestFields, resolveModel } from "../../harness/config.mjs";
-import { parseClaudeCode } from "../lib/adapters.mjs";
+import { claudeCodeCost, parseClaudeCode } from "../lib/adapters.mjs";
 import { sandboxFiles } from "../lib/sandbox.mjs";
 import { readRecords } from "../lib/results.mjs";
 import { MOCK_BILLED, MOCK_HOST, startMock } from "./mock-provider.mjs";
@@ -100,6 +100,32 @@ for (const name of rest) {
     same(ids, ["gen_01M82TYC1GYHKZ175A9C7R0113", "gen_01M82TYCZAFVYV41027RBZZ6E1"], "response IDs"),
   ]);
   report("Claude Code output with no result is no result", [same(parseClaudeCode("oops\n").out, null, "result")]);
+
+  // Cost: what was billed when the billed responses account for all of Claude Code's usage (a real GPT-6 Luna run
+  // whose Explore subagent ran on Opus 5.5); plus the requested model's list price for usage they don't account
+  // for (a page summary); else Claude Code's own figure.
+  const modelUsage = {
+    "openai/gpt-6-luna": { inputTokens: 5087, outputTokens: 25333, cacheReadInputTokens: 526075, cacheCreationInputTokens: 58406, costUSD: 0.924 },
+    "claude-opus-5-5[1m]": { inputTokens: 2410, outputTokens: 10731, cacheReadInputTokens: 270117, cacheCreationInputTokens: 29693, costUSD: 0.427 },
+  };
+  const billed = { cost: 0.4551, tokens: { input: 7497, output: 36064, cacheRead: 796192, cacheWrite: 88099 } };
+  const prices = { input: 1e-7, output: 5e-7, cacheRead: 1e-8, cacheWrite: 1.25e-7 };
+  const luna = { "openai/gpt-6-luna": modelUsage["openai/gpt-6-luna"] };
+  const lunaBilled = { cost: 0.03, tokens: { input: 5087 - 2000, output: 25333 - 100, cacheRead: 526075, cacheWrite: 58406 } };
+  const cost = (args) => claudeCodeCost({ ownCost: 1.351, requested: "openai/gpt-6-luna", prices, ...args });
+  report("Claude Code cost is billed when the stream accounts for every call", [
+    same(cost({ modelUsage, billed }), { cost_usd: 0.4551, cost_source: "gateway" }, "both models streamed"),
+  ]);
+  const plusList = cost({ modelUsage: luna, billed: lunaBilled });
+  report("Claude Code cost adds list price for calls the stream doesn't show", [
+    same(plusList.cost_source, "gateway+list", "source"),
+    Math.abs(plusList.cost_usd - (0.03 + 2000 * 1e-7 + 100 * 5e-7)) > 1e-12 && `cost ${plusList.cost_usd}`,
+  ]);
+  report("Claude Code cost falls back to its own figure", [
+    same(cost({ modelUsage, billed: { ...billed, tokens: { ...billed.tokens, input: 7000 } } }), { cost_usd: 1.351, cost_source: "claude-code" }, "another model unaccounted for"),
+    same(cost({ modelUsage: luna, billed: null }), { cost_usd: 1.351, cost_source: "claude-code" }, "no billed lookup"),
+    same(cost({ modelUsage: luna, billed: lunaBilled, prices: null }), { cost_usd: 1.351, cost_source: "claude-code" }, "no list price"),
+  ]);
 }
 
 // An agent's sandbox holds no grader, reference solution, earlier result, or transcript, wherever they live.
@@ -232,6 +258,14 @@ try {
   const laterCode = await new Promise((resolve) => later.on("close", resolve));
   const laterReps = readRecords([join(results, today)]).filter((r) => r.case === "mock-direct").map((r) => r.rep);
   report("a run on a later day continues the repetition numbers", [laterCode !== 0 && `evals/run exited ${laterCode}`, same(laterReps, [4], "reps")]);
+
+  // A repetition with no graded result (here removed, as if it couldn't be graded) is the first one a run fills.
+  const earlier = join(results, "2026-01-01-direct-mock_scripted.jsonl");
+  writeFileSync(earlier, readFileSync(earlier, "utf8").split("\n").filter((l) => !l || JSON.parse(l).rep !== 2 || JSON.parse(l).case !== "mock-direct").join("\n"));
+  const gap = spawn(join(here, "..", "run"), ["--harness", "direct", "--model", "mock:scripted", "--cases", join(here, "cases"), "--case", "mock-direct", "--results", results, "--reps", "1"], { env, stdio: "inherit" });
+  const gapCode = await new Promise((resolve) => gap.on("close", resolve));
+  const gapReps = readRecords([join(results, today)]).filter((r) => r.case === "mock-direct").map((r) => r.rep);
+  report("a run fills a repetition that has no graded result", [gapCode !== 0 && `evals/run exited ${gapCode}`, same(gapReps, [4, 2], "reps")]);
 } finally {
   server.close();
   rmSync(tmp, { recursive: true, force: true });

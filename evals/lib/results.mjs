@@ -22,19 +22,27 @@ export function append(file, record) {
   appendFileSync(target, JSON.stringify(record) + "\n");
 }
 
-// The highest repetition each case already has (graded or infra) in this results file or the same harness, model,
-// and variant's file from any other day, so a later run continues the numbering instead of reusing rep 1,
-// which would merge two runs in the pass-rate range.
-export function lastReps(file) {
-  const last = new Map();
+// The repetition numbers each case already has graded in this results file or the same harness, model, and
+// variant's file from any other day. A later run takes the lowest numbers not in use, so it continues the
+// numbering instead of reusing rep 1 (which would merge two runs in the pass-rate range), and a rerun of a
+// repetition that couldn't be graded keeps its number.
+export function gradedReps(file) {
+  const used = new Map();
   const dir = dirname(file);
   const dated = /^\d{4}-\d{2}-\d{2}-/;
   const stem = (f) => f.replace(dated, "").replace(/(\.infra)?\.jsonl$/, "");
   const files = existsSync(dir)
-    ? readdirSync(dir).filter((f) => dated.test(f) && f.endsWith(".jsonl") && stem(f) === stem(basename(file))).map((f) => join(dir, f))
+    ? readdirSync(dir).filter((f) => dated.test(f) && f.endsWith(".jsonl") && !f.endsWith(".infra.jsonl") && stem(f) === stem(basename(file))).map((f) => join(dir, f))
     : [];
-  for (const r of readRecords(files)) last.set(r.case, Math.max(last.get(r.case) ?? 0, r.rep ?? 0));
-  return last;
+  for (const r of readRecords(files)) used.set(r.case, (used.get(r.case) ?? new Set()).add(r.rep));
+  return used;
+}
+
+// The `count` lowest repetition numbers, from 1, that aren't in `used`.
+export function freeReps(used = new Set(), count) {
+  const out = [];
+  for (let rep = 1; out.length < count; rep++) if (!used.has(rep)) out.push(rep);
+  return out;
 }
 
 export function readRecords(files) {

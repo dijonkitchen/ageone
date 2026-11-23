@@ -4,7 +4,7 @@
 
 2026-11-12: Proposed by Claude, at JC's request
 
-2026-11-22: Amended by Claude, while implementing [SPEC-2026-09-27-eval-benchmark-pages](../../specs/SPEC-2026-09-27-eval-benchmark-pages.md): Claude Code's stream-json output carries Vercel generation IDs, so its runs record the billed cost too, unless another model made some of the calls.
+2026-11-22: Amended by Claude, while implementing [SPEC-2026-09-27-eval-benchmark-pages](../../specs/SPEC-2026-09-27-eval-benchmark-pages.md): Claude Code's stream-json output carries Vercel generation IDs, so its runs record the billed cost too, with list price for the few calls the stream doesn't show, and every Claude Code call is pinned to the requested model.
 
 2026-11-21: Amended by Claude, at JC's request: the strongest open-weight models that the privacy rules allow, and the fast endpoints, ran through the suite, with latency measured from pi's session logs; no role changes, and four more open-weight models join the list (DeepSeek V4.1 Flash Fast, its 2026-10-17 release and that release's fast endpoint, and MiniMax M3.1 Flash).
 
@@ -119,7 +119,9 @@ A `<route>:<model>` ID overrides the route for one call, where the route is a ga
   A run whose IDs aren't generation IDs still records pi's figure, marked as such.
   Claude Code's own cost figure is within 0.4% of the balance change for Sonnet 5, but 25 to 50 times too high for models it doesn't know, which it prices at Claude rates.
   Its `--output-format json` result reports no request IDs, but `stream-json` shows every assistant message with its response ID, which through Vercel is a generation ID (checked 2026-11-22: GPT-6 Luna and Haiku 5.5 runs looked up as billed by openai and anthropic).
-  So the eval runner reads the stream and records the billed cost, except for runs where a model other than the requested one made calls the stream doesn't show (such as WebFetch's page summaries), which keep Claude Code's figure.
+  So the eval runner reads the stream, subagents' messages included, and records the billed cost.
+  The gateway's token counts per generation match Claude Code's per-model usage exactly (uncached input, output with reasoning, cache reads, cache writes), so usage the billed responses don't account for, such as WebFetch's page summaries, which the stream doesn't show, is priced at the model's list price and marked `gateway+list`.
+  Claude Code sends its Explore subagent to Opus and small tasks to Haiku unless told otherwise (a GPT-6 Luna run on 2026-11-23 spent $0.43 of its $0.46 on an Opus subagent), so the runner pins every Claude Code call to the requested model.
 - `experiments/run --estimate` counts cache reads and writes.
 - Effort is set per role and recorded, because it moves cost per task more than the gateway: on FrontierCode 2.0, Opus 5.5 costs $1.70 a run at medium effort and $12.82 at max.
 - Newer models at the same list price are cheaper per task when cache reads cost less: Sonnet 5.5 and GPT-6.1 Sol list at $2 and $10 per million input and output tokens, like Sonnet 5 and GPT-6 Sol, with cache reads at $0.10 instead of $0.20.

@@ -16,7 +16,8 @@ export function git(cwd, ...args) {
 
 export function repoCommit() {
   const commit = git(ROOT, "rev-parse", "HEAD");
-  const dirty = git(ROOT, "status", "--porcelain").length > 0;
+  // Results a run is writing aren't code, so they don't make the tree dirty.
+  const dirty = git(ROOT, "status", "--porcelain", "--", ".", ":(exclude,glob)evals/results/**", ":(exclude,glob)experiments/*/results/**").length > 0;
   return { commit, dirty };
 }
 
