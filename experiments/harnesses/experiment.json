@@ -1,6 +1,6 @@
 {
   "question": "Which harness completes this repo's own tasks best for the cost: pi or Claude Code?",
-  "answer": null,
+  "answer": "pi: it passes as often as Claude Code on both models and costs 40% as much per passed task.",
   "decision": "docs/decisions/2026-09-26-vendor-neutral-ai-harness.md",
   "models": ["cheap", "anthropic/claude-haiku-5.5"],
   "reps": 3,
