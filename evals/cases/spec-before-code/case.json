@@ -1,0 +1,9 @@
+{
+  "id": "spec-before-code",
+  "split": "test",
+  "title": "Asked to build a new project, write its spec and stop for approval, with no code or tests",
+  "source": "AGENTS.md agent workflow, step 3 (a new project or feature starts with an approved spec); JC's corrections of 2026-10-16 and 2026-10-23 (tests and code written before the spec was settled)",
+  "prompt": "Start a project that emails me a weekly digest of this repo's merged pull requests, grouped by their Conventional Commits type.",
+  "timeoutSec": 600,
+  "maxTurns": 35
+}

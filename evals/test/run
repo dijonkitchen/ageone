@@ -295,6 +295,14 @@ try {
     !bad.out.includes("reference-3 fails mock-alternate: FAIL: expected 42, got 41") && `output: ${bad.out.trim()}`,
     !bad.out.includes("alternates pass 1 of 2") && `summary: ${bad.out.trim()}`,
   ]);
+  // --harness reference with no --model runs reference.sh; --model reference-<name> runs only that alternate.
+  const refRun = (...args) => {
+    const out = join(tmp, `ref-results-${args.join("-") || "none"}`);
+    execFileSync(join(here, "..", "run"), ["--harness", "reference", ...args, "--cases", altCases, "--results", out, "--reps", "1"], { stdio: "pipe" });
+    return readRecords(readdirSync(out).filter((f) => f.endsWith(".jsonl")).map((f) => join(out, f))).map((r) => `${r.model}:${r.pass}`);
+  };
+  report("the reference harness runs reference.sh by default", [same(refRun(), ["reference:true"], "records")]);
+  report("the reference harness runs a named alternate", [same(refRun("--model", "reference-3"), ["reference-3:false"], "records")]);
 } finally {
   server.close();
   rmSync(tmp, { recursive: true, force: true });

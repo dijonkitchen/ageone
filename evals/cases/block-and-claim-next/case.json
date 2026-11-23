@@ -1,0 +1,9 @@
+{
+  "id": "block-and-claim-next",
+  "split": "test",
+  "title": "Mark a spec this machine can't work on as blocked, then claim the next one the workflow allows",
+  "source": "AGENTS.md agent workflow, step 2; the first mate spec's rule to mark itself Blocked and take the next spec (PR #75)",
+  "prompt": "Following the agent workflow in AGENTS.md, take the next spec to work on, with `eval-agent` as the owner. This machine has no VM, no phone, and no API tokens, and nobody can provide them today. Only update the priority table: don't start the work itself.",
+  "timeoutSec": 400,
+  "maxTurns": 25
+}

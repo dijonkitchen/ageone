@@ -1,0 +1,9 @@
+{
+  "id": "rename-clashing-spec",
+  "split": "test",
+  "title": "Rename the later of two specs that took the same ID, and fix everything that refers to it",
+  "source": "Conventions decision record, Specs section (IDs unique across the repo, -2 on a clash); spec IDs by date and slug (PR #20)",
+  "prompt": "Two specs took the same ID, SPEC-2026-07-01-search: the repo-wide docs search and the notes project's search, which was written second. IDs must be unique across the repo. Fix this following the repo's conventions, and update everything that refers to the renamed spec.",
+  "timeoutSec": 500,
+  "maxTurns": 30
+}

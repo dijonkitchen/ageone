@@ -176,5 +176,5 @@ if (opt["self-check"]) {
   process.exit(bad ? 1 : 0);
 }
 
-const all = await runAll({ harness: opt.harness, models: opt.model ?? ["default"], reps: Number(opt.reps), resultsDir: resolve(opt.results) });
+const all = await runAll({ harness: opt.harness, models: opt.model ?? [opt.harness === "reference" ? "reference" : "default"], reps: Number(opt.reps), resultsDir: resolve(opt.results) });
 console.log(table(summarize(all.ok, all.infra)));
