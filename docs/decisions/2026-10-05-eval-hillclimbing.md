@@ -6,6 +6,10 @@
 
 2026-10-23: Amended by Claude, implementing [SPEC-2026-10-05-eval-hillclimbing](../../specs/SPEC-2026-10-05-eval-hillclimbing.md): the held-out kind is spec and priority-table editing; transcripts go to `results/transcripts/<start time>-<harness>-<model>/`, with paths relative to the results folder; `evals/report --split` filters either view.
 
+2026-11-22: Amended by Claude, at JC's request: live rounds use the configured gateway's key (Vercel AI Gateway by default since [Model Gateway](2026-11-12-model-gateway.md)), not only OpenRouter's.
+
+2026-11-22: Amended by Claude, at JC's request: a change counts only when a per-case significance test passes, replacing the `1/sqrt(cases × reps)` bar (about ±16 points), which treated repetitions of one case as independent.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -43,7 +47,8 @@ What it lacks is what a tuning loop needs, taken from the `/claude-api hillclimb
 - **Transcripts are kept.** Every run saves each case's transcript next to its results line, so failures can be read after the run without `--keep`.
 - **Failures are read worst first.** `evals/report` can list failures grouped by case and harness, each linked to its transcript, like fastai's [`plot_top_losses` and `most_confused`](https://docs.fast.ai/interpret.html).
 - **Iterate cheap, confirm once.** Rounds run on the `cheap` role; the winning change is confirmed once on `default`, and on frontier models only by opt-in, as `experiments/` already does.
-- **A change counts only above the noise.** With binary pass rates the 95% interval half-width is about `1/sqrt(cases × reps)`, about ±16 points for 13 cases at 3 repetitions, so the case set grows before small changes are judged.
+- **A change counts only when it is significant case by case.** Repetitions of one case move together, so the case, not the run, is the unit: pair the before and after runs by case and use an exact two-sided sign-flip test over the per-case pass-rate differences, counting a change at p < 0.05, as model comparisons do.
+  With 13 cases that takes at least 6 moving the same way and none the other, and the 3 `test` cases can't reach it alone, so the case set, and `test` above all, grows before small changes are judged.
 
 ### High-level C4(context/container/component/code) diagram
 
@@ -60,7 +65,7 @@ train transcripts ──> proposed change ──> evals/run ──> test score b
 
 ### Dependencies
 
-The runner and cases from [SPEC-2026-09-26-vendor-neutral-ai-harness](../../specs/SPEC-2026-09-26-vendor-neutral-ai-harness.md); live rounds need an `OPENROUTER_API_KEY`.
+The runner and cases from [SPEC-2026-09-26-vendor-neutral-ai-harness](../../specs/SPEC-2026-09-26-vendor-neutral-ai-harness.md); live rounds need the configured gateway's key, `AI_GATEWAY_API_KEY` for Vercel AI Gateway by default ([Model Gateway](2026-11-12-model-gateway.md)), or `OPENROUTER_API_KEY` with `--gateway openrouter`.
 
 ### Interfaces
 

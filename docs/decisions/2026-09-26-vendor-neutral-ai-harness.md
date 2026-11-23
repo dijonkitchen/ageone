@@ -25,6 +25,8 @@ Fixed the repo link and where pi reads model config, added web search and open-w
 
 2026-11-13: Amended by Claude, after JC asked whether the latest pi helps: pi moves from 1.0.1 to 1.5.2 for automatic retries on gateway upstream errors, Claude-format tool schemas that keep `$defs`, correct costs on prompt-length price tiers, and security fixes. It still sends Vercel no gateway options, so the gateway extension stays.
 
+2026-11-23: Amended by Claude, while implementing [SPEC-2026-09-27-eval-benchmark-pages](../../specs/SPEC-2026-09-27-eval-benchmark-pages.md): the [harness experiment](../../experiments/harnesses/README.md) backs pi over Claude Code on our tasks (the same pass rate at 40% of the cost per passed task); see Key Results.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -236,4 +238,9 @@ A sandbox (container) for eval runs, built with `devenv container build`.
 
 ## Key Results and retrospective feedback
 
-To be filled after the first eval sweep: default model chosen, cost per completed task, and pass rate per model.
+- First eval sweep, 2026-11-15 to 2026-11-21, on Vercel: the roles, pass rate, and cost per passed task per model are in the [Model Gateway](2026-11-12-model-gateway.md) record's Key Results.
+- Harness experiment, 2026-11-23 ([page](../../experiments/harnesses/README.md)): pi 1.5.2 against Claude Code 2.1.283 on all 13 cases, GPT-6 Luna and Claude Haiku 5.5, three repetitions, 156 runs for $0.78.
+  Pass rates were the same within noise (pi 97% and 92%, Claude Code 95% and 87%; 4 model and case pairs better on pi, 2 worse, p = 0.54).
+  pi cost 0.41 times as much per passed task (95% interval 0.36 to 0.46), the same on both models, because Claude Code reads 3.5 times the input tokens per task.
+  So pi stays the default harness, and the choice in section 1 now rests on measured cost as well as on being small and vendor neutral.
+  Claude Code stays a comparison point; OpenCode is next once it has an adapter.

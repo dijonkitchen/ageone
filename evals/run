@@ -9,7 +9,7 @@ import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ROOT, loadConfig, resolveModel } from "../harness/config.mjs";
 import { ADAPTERS } from "./lib/adapters.mjs";
-import { append, lastReps, resultsFile, summarize, table, transcriptsDir } from "./lib/results.mjs";
+import { append, freeReps, gradedReps, resultsFile, summarize, table, transcriptsDir } from "./lib/results.mjs";
 import { loadCases, makeSandbox, repoCommit, scriptEnv } from "./lib/sandbox.mjs";
 
 const USAGE = `usage: evals/run [options]
@@ -109,11 +109,10 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
   for (const modelArg of models) {
     const model = ["reference", "null"].includes(harness) ? { full: harness, id: harness, provider: "none", route: null, role: null, effort: null } : pickModel(modelArg);
     const file = resultsDir && resultsFile(resultsDir, date, harness, model.full, opt.variant);
-    const done = file ? lastReps(file) : new Map();
+    const done = file ? gradedReps(file) : new Map();
     const transcripts = resultsDir && transcriptsDir(resultsDir, now, harness, model.full, opt.variant);
     for (const caseDef of runnable) {
-      const first = (done.get(caseDef.id) ?? 0) + 1;
-      for (let rep = first; rep < first + reps; rep++) {
+      for (const rep of freeReps(done.get(caseDef.id), reps)) {
         const box = { ...makeSandbox(runDir, caseDef, rep), rep };
         const caseTelemetry = telemetry?.startCase({ caseDef, rep, harness, harnessVersion: adapter.version(config), model });
         const started = Date.now();

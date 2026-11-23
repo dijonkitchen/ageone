@@ -37,7 +37,7 @@ One folder per case in `cases/`, named by its kebab-case ID:
   Direct cases read the model's answer from `$EVAL_OUTPUT`.
 - `reference.sh`: a known-good solution, which `--self-check` runs through the grader alongside a null baseline that does nothing.
 
-Each run gets a fresh sandbox: a copy of the repo's tracked and new files without `evals/cases/` and `evals/results/` (so no model can read the graders or earlier answers), committed to its own Git history so graders can diff against the start.
+Each run gets a fresh sandbox: a copy of the repo's tracked and new files without any eval case folder (anything holding a `case.json`, including experiments' cases) or results folder (`evals/results/` and `experiments/*/results/`), so no model can read the graders, reference solutions, or earlier answers and grader notes; it is committed to its own Git history so graders can diff against the start.
 Direct cases get an empty directory.
 
 Grade deterministically where possible.
@@ -48,13 +48,16 @@ Add a case for every task a model fails, and turn completed tasks into regressio
 `results/<date>-<harness>-<model>.jsonl` holds one JSON line per case, model, and repetition:
 `case` and its `split`, `pass`, `score`, `tokens_in` (cache reads and writes included), `tokens_out`, `cache_read`, `cost_usd`, `turns`, `wall_ms`, the `served_model` reported by the provider, `harness` and `harness_version`, `date`, `commit`, and `dirty`, `transcript`, plus `experiment` and `variant` for [SPEC-2026-09-27-eval-benchmark-pages](../specs/SPEC-2026-09-27-eval-benchmark-pages.md) pages.
 `model` includes its route (`vercel:anthropic/claude-sonnet-5`), and `route`, `role`, and `effort` are recorded too.
-A later run on the same day appends to the same file and numbers its repetitions after the ones already there, so `--reps 2` after a one-repetition run adds repetitions 2 and 3.
+A later run on the same day appends to the same file, and any later run numbers its repetitions after the graded ones already in the folder for that harness, model, and variant, whatever their day, so `--reps 2` after a one-repetition run adds repetitions 2 and 3; a repetition that couldn't be graded keeps its number when it runs again.
 
-Every run also saves its transcript (the pi session JSONL, Claude Code's JSON output, the direct request and response, or the reference script's output) to `results/transcripts/<start time>-<harness>-<model>/<case>-<rep>.<ext>`, which is git-ignored; `transcript` is that path relative to the results folder.
+Every run also saves its transcript (the pi session JSONL, Claude Code's stream-json output, the direct request and response, or the reference script's output) to `results/transcripts/<start time>-<harness>-<model>/<case>-<rep>.<ext>`, which is git-ignored; `transcript` is that path relative to the results folder.
 
 `cost_source` says where `cost_usd` came from.
 `gateway` is what the gateway billed, looked up by each response's generation ID, including surcharges such as Vercel's team-wide zero data retention; `served_hosts` then lists the hosts that served the run.
 Otherwise it's the harness's own estimate from list prices (`pi` or `claude-code`), or the API's own figure (`provider`).
+Claude Code runs are billed this way too, from the response IDs in its stream, subagents included, with every call pinned to the requested model.
+Some calls don't appear in the stream (WebFetch summarizing a page); the usage Claude Code reports beyond what the billed responses account for is priced at the model's list price (`gateway+list`).
+Only when that's impossible does a run keep Claude Code's own figure (`claude-code`), which prices models it doesn't know at Claude rates, 25 to 50 times too high.
 OpenRouter's billed cost doesn't include its 5.5% fee on buying credits.
 
 Runs that could not be graded go to the matching `.infra.jsonl` with a `status` of `infra_error`, `timeout`, `truncated`, `refused`, or `model_mismatch` (the served model differs from the requested one), and never count as model failures.
@@ -63,7 +66,7 @@ A turn that ends in an API error doesn't count toward the limit, so pi can retry
 
 `evals/report` prints pass rate with its range across repetitions, train and test pass rates apart, cost per completed task (total cost over passes), mean tokens, turns, and time.
 Each route gets its own rows, and a cost marked `*` includes a harness's estimate; `evals/report --pool-routes` combines one model's runs across gateways.
-A difference smaller than the range is noise.
+A difference smaller than the range is noise, and a larger one counts only when it is significant case by case (step 5 of [Tuning](#tuning)).
 Commit results so trends stay visible.
 
 ## Tuning
@@ -75,7 +78,12 @@ To improve a prompt, skill, or harness setting against the evals without overfit
    Read only `train` transcripts and graders; never look at why a `test` case failed, or it stops measuring generalization.
 3. Change one thing, rerun on `cheap`, and repeat from step 2 while the train score improves.
 4. Report the test score before and after, then confirm the winning change once on `default` (frontier models only by opt-in, as in [experiments](../experiments/README.md)).
-5. Call a change real only when it clears the noise: the 95% interval half-width is about `1/sqrt(cases × reps)`, about ±16 points for 13 cases at 3 repetitions, so grow the case set before judging small changes.
+5. Call a change real only when it is significant case by case, the same test used to compare models.
+   Pair the before and after runs by case, take each case's pass rate across its repetitions, and run an exact two-sided sign-flip test over the per-case differences; the change counts at p < 0.05.
+   That takes at least 6 cases moving the same way and none the other (5 give p = 0.0625), however many repetitions each has; one case moving the other way raises that to about 8.
+   A change in cost per completed task counts when the 95% case-bootstrap interval of the ratio (cases resampled together for both runs) excludes 1.
+   `evals/report` doesn't run these tests yet, so compute them from the results lines.
+   `test` has 3 cases today, so no change can be significant on it alone (the smallest p is 0.25); treat its score as a check for regressions until it has at least 6 cases.
 
 `test` holds out whole kinds of task, not random cases: today every spec and priority-table editing case (`write-spec`, `claim-next-spec`, `sort-priority-table`).
 New cases default to `train`; put a new case in `test` only before anyone has read its transcripts, and never move a case out of `test` once its results have been read.
