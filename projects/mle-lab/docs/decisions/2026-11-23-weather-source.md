@@ -77,4 +77,6 @@ DuckDB tables `weather_forecasts` and `weather_observed`; `--weather forecast|no
 
 ## Key Results and retrospective feedback
 
-2026-11-23, scratch test before any code (retrained every 28 days, no gate, 2024-01-01 to 2026-11-22): today's features 5.99% MAPE, plus forecast weather 4.41%, with observed weather 4.28%, naive 8.28%, ERCOT 2.12%.
+2026-11-23, scratch replays of the full loop before any code, on the 1,024 days from 2024-01-30 to 2026-11-21: today's model 5.83% MAPE (bias -1.68%), plus forecast weather 4.78% (bias -4.20%), plus forecast weather with a target relative to D-2's mean 3.96% (bias +0.61%), naive 8.05%, ERCOT 2.08%.
+The relative version beat today's model in 129 of 147 weeks, by 1.87 points (95% weekly block bootstrap interval 1.57 to 2.21).
+Without the gate (retrained every 28 days), observed weather beat forecast weather by only 0.13 points (interval -0.02 to 0.29), so the forecast's own error costs little.
