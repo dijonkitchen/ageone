@@ -6,6 +6,7 @@
   ],
   "defaultThinkingLevel": "medium",
   "extensions": [
-    "../harness/gateway-options.ts"
+    "../harness/gateway-options.ts",
+    "../harness/pi-otel.ts"
   ]
 }
