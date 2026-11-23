@@ -2,7 +2,7 @@
 
 Adds `evals/report --compare`, so comparing two models (or a prompt or harness change before and after) runs the per-case significance test from [Tuning](../evals/README.md#tuning) instead of a script kept outside the repo.
 It carries over the promotion gate from [mle-lab](../projects/mle-lab/specs/SPEC-2026-10-16-mle-lab.md), where a challenger ships only when it beats the champion: here a role in [`harness/models.json`](../harness/models.json) changes only when the evals say the new model is no worse and better or cheaper.
-Why this and not MLflow's own comparison: [Eval Results Stay in Git](../docs/decisions/2026-11-23-shared-mlflow.md).
+Why this and not MLflow's own comparison: [Eval Results Stay in Git](../docs/decisions/2026-11-23-eval-results-and-mlflow.md).
 
 ## Functional requirements
 
