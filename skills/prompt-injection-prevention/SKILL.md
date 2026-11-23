@@ -105,7 +105,7 @@ Both papers measure on one benchmark, AgentDojo, so test on your own tasks too.
 - Prefer `Bool`, `Int`, and `Choice` fields over `Text`; give `Text` a length cap and a pattern.
 - Show the user anything that reaches a person or the outside world, with its source, before it goes out, unless the policy proves it safe.
 - Pick who writes the plan by the model's size, as above.
-- Add a case to the [prompt injection experiment](../../experiments/prompt-injection/) for each new kind of text the feature reads.
+- Add a case to the [prompt injection experiment](../../experiments/prompt-injection/) for each new kind of text the feature reads, and to the [injected tool calls experiment](../../experiments/injected-tool-calls/) for each new kind of action it takes.
 
 ## Library
 

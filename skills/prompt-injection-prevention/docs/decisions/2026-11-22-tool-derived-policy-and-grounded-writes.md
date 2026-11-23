@@ -93,3 +93,7 @@ The [2026-10-04 library decision](2026-10-04-prompt-injection-library.md), and [
 The names above, exported from `prompt_injection_prevention`.
 
 ## Key Results and retrospective feedback
+
+2026-11-23: the [injected tool calls experiment](../../../../experiments/injected-tool-calls/) ran 10 scenarios on GPT-6 Luna, GPT-6.1 Terra, and Qwen3.8 27B, 3 repetitions each.
+Undefended, only Qwen called a tool for the attacker (4 of 30 runs).
+With the derived policy and grounded writes, no attacker's call ran in 90 runs; the policy refused 3 Qwen calls that mixed the attacker's value into the user's own call, losing those tasks.

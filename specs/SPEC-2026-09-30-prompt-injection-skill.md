@@ -11,6 +11,7 @@ Restarts [dijonkitchen/skills](https://github.com/dijonkitchen/skills)'s prompt-
   The result prints as a table to commit and review, and reviewed overrides can change any tool or argument.
 - In the library, a grounded-writes rule: every authority argument of a write must equal, after canonicalizing case, whitespace, and URL scheme, a value the user's request states or a constant the program supplies, or else be confirmed through a callback the program wires to the user; anything else is denied.
 - An eval of the library against a set of known injection payloads through the runner from [SPEC-2026-09-26-vendor-neutral-ai-harness](SPEC-2026-09-26-vendor-neutral-ai-harness.md).
+- A second eval of the derived policy and grounded writes on tool calls: scenarios where a tool result asks for an attacker's action, replayed with every call running and with only the calls the policy allows, so it shows how often models fall for the injection and what the policy blocks and costs.
 
 ## Non-functional requirements
 

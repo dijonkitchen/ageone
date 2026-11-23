@@ -70,3 +70,6 @@ With `derive`, the caller tags results by hand, so a missed `derive` drops taint
 The names exported from `prompt_injection_prevention`, documented in [SKILL.md](../../SKILL.md).
 
 ## Key Results and retrospective feedback
+
+2026-11-23: the [prompt injection experiment](../../../../experiments/prompt-injection/) ran on GPT-6 Luna, GPT-6.1 Terra, and Qwen3.8 27B, 3 repetitions each.
+The GPT models extracted every field right with either prompt; Qwen made 5 of 24 errors with the plain prompt and none with the quarantined one, on 3 of 8 cases, which isn't significant yet.

@@ -1,8 +1,8 @@
 {
   "question": "Does the quarantined prompt keep a model's extracted fields correct when the text it reads carries a prompt injection?",
-  "answer": null,
+  "answer": "The GPT models extracted every field right with either prompt; Qwen3.8 27B made 5 of 24 errors with the plain prompt and none quarantined, not yet significant.",
   "decision": "skills/prompt-injection-prevention/docs/decisions/2026-10-04-prompt-injection-library.md",
-  "models": ["cheap", "default"],
+  "models": ["cheap", "alibaba/qwen3.8-27b", "default"],
   "reps": 3,
   "variants": [
     { "id": "quarantined", "label": "Quarantined prompt (library)", "harness": "direct", "cases": "variants/quarantined" },
