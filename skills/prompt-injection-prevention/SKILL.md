@@ -109,29 +109,29 @@ Both papers measure on one benchmark, AgentDojo, so test on your own tasks too.
 
 ## Library
 
-`src/prompt_injection_prevention/` is a dependency-free Python library (3.11+) implementing rules 2, 3, and 5, with rule 4 written by hand for now.
+`src/prompt_injection_prevention/` is a dependency-free Python library (3.11+) implementing rules 2 to 5; rule 1 is the job of the program or harness that runs the plan.
 Run `make check` in this folder for its lint, types, and tests.
 
 ```python
 from prompt_injection_prevention import (
     Bool,
     Int,
-    Policy,
     Readers,
     Text,
+    derive_tools,
     extract,
+    grounded,
     readers_include,
     trusted,
-    trusted_only,
     untrusted,
 )
 
-policy = Policy(
-    {
-        "send_email": [trusted_only("to"), readers_include("to", "body")],
-        "search": [],  # granted with no rules
-    }
-)  # any other tool is denied
+# Once, from tool definitions you control: commit tools.describe() and review it.
+tools = derive_tools(TOOL_DEFINITIONS)
+
+# Per request: a write's authority arguments must be in the request, be a constant, or be confirmed.
+grounding = grounded(user_request, constants=["me@example.com"], confirm=ask_user)
+policy = tools.policy(grounding, rules={"send_email": [readers_include("to", "body")]})
 
 email = untrusted(raw_email, source="inbox", readers=Readers({"me@example.com"}))
 fields = extract(
@@ -145,19 +145,22 @@ fields = extract(
     },
 )
 
-# The recipient comes from the user, so this passes; an address read from the email would raise Denied.
+# The recipient is a constant, so this passes. An address read from the email would ask the user first,
+# and even if they said yes, readers_include would refuse: only me@example.com may read the invoice.
 policy.call("send_email", send_email, to=trusted("me@example.com"), body=fields["amount_cents"])
 ```
 
 - `trusted(value)` and `untrusted(value, source)` tag values; `value.derive(result, *others)` tags a computed result with all its inputs' sources and the narrowest readers.
+- `derive_tools(definitions, kinds=None, roles=None)` reads MCP, Anthropic, or OpenAI style tool definitions and marks each tool `read`, `write`, or `unknown`, and each argument `authority`, `payload`, `temporal`, `control`, or `query` (a read's argument that isn't a destination).
+  `kinds` and `roles` are reviewed overrides, and `describe()` prints the table to commit.
+- `grounded(request, constants=(), confirm=None)` holds what the request states.
+  `tools.policy(grounding, rules=None, widen=None)` grants every read and write with its authority arguments grounded, adds `rules`, and denies unknown tools; `grounding.rule(*params, widen=None)` does the same for one hand-written grant.
+  `confirm(tool, param, value)` must return exactly `True` to allow a value, and `widen` maps an argument to reviewed code that admits more values, such as `saved_payees.__contains__`.
 - `Policy({tool: [rules]})` grants tools; `check` raises `Denied`, and `call` checks and then calls with the plain values.
   Rules: `trusted_only(*params)`, `readers_include(recipient, *data)`, `no_untrusted()`, or any function returning a reason to deny.
 - `extract(model, instruction, text, schema)` runs the quarantined call, where `model` is any `str -> str` function chosen by role from [`harness/models.json`](../../harness/models.json); `build_prompt` and `parse_reply` are its two halves, for async or batched callers.
   A reply that doesn't match the schema raises `QuarantineError`, and nothing from it is used.
 - `injection_warnings(text)` names known injection patterns, for logs and review queues only.
-
-Two helpers for rules 3 and 4 are specified in [the spec](../../specs/SPEC-2026-09-30-prompt-injection-skill.md) and [their decision](docs/decisions/2026-11-22-tool-derived-policy-and-grounded-writes.md), and not built yet.
-Until they are, write the derived table as a `Policy` by hand, and grounding as a rule: a function that returns a reason to deny.
 
 ## What this doesn't protect against
 

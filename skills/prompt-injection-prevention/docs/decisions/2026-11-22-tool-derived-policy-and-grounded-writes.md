@@ -4,6 +4,8 @@
 
 2026-11-22: Proposed by Claude, at JC's request
 
+2026-11-23: Accepted by JC
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -48,17 +50,19 @@ CaMeL's programs couldn't run in more than 15% of episodes on 8 models, and in 6
 Progent, IPIGuard, and DRIFT let attacks through on 14, 13, and 11 of the 15 models.
 CapLite, with its policy from tool definitions and grounded writes, let no attack through in 13,935 attacked episodes, at 29.0% of tasks completed under attack against 27.2% for CaMeL and 50.2% with no defense.
 
-Proposed interface:
+Interface, in `tools.py` and `grounding.py`:
 
-- `derive_tools(definitions, overrides=None) -> Tools`: reads each definition's `name`, `description`, and parameter schema (`parameters`, or MCP's `inputSchema`).
-  A tool is read when its name and description both start with a read verb, write when either starts with an effect verb, and unknown otherwise; the verb lists start from CapLite's Appendix A.
-  A write argument is authority unless its name or schema marks it payload (body, content, subject, title, description, message, text, note, comment), temporal (a name with date, time, or day, or a date format), or control (an enum or a boolean).
-  An argument naming a URL, URI, link, or website is authority in reads too.
+- `derive_tools(definitions, kinds=None, roles=None) -> Tools`: reads each definition's `name`, `description`, and parameter schema (`parameters`, MCP's `inputSchema`, or Anthropic's `input_schema`, also inside OpenAI's `function` wrapper).
+  A tool is read when its name and description both start with a read verb, write when either starts with an effect verb, and unknown otherwise; the verb lists start from CapLite's Appendix A, and a verb's plain form counts ("Sends" is "send").
+  A write argument is control if its schema has an `enum` or `const` or is a boolean, authority if it names a destination, temporal if a word of its name is date, time, or day (or its format is a date or time, or its description says YYYY-MM-DD or ISO 8601), payload if the last word of its name is body, content, subject, title, description, message, text, note, or comment and it is a string, and authority otherwise.
+  A read's argument is authority if it names a destination (URL, URI, link, href, webpage, website, or a URI format), and query otherwise.
+  `kinds` and `roles` are reviewed overrides; naming a tool or argument that doesn't exist raises `ValueError`.
 - `Tools.describe() -> str`: the table as Markdown, committed next to the code and reviewed.
-- `grounded(request, constants=(), confirm=None) -> Rule`: the request's grounding set is the email addresses, IBANs, URLs, dates, numbers, and quoted strings it states, plus every run of up to eight of its words.
-  An authority value passes when it equals a member of that set or of `constants` after lower-casing, collapsing whitespace, and dropping a URL's scheme.
-  Otherwise `confirm(tool, argument, value)` is called, and the call is denied unless it returns `True`; with no `confirm`, it is denied.
-- `Tools.policy(grounding, rules=None) -> Policy`: grants reads with their destinations grounded, grants writes with grounding on their authority arguments plus any extra rules (such as `readers_include`), and denies unknown tools.
+- `grounded(request, constants=(), confirm=None) -> Grounding`: the request's grounding set is the email addresses, IBANs (with and without spaces), URLs, dates, and double-quoted strings it states, every run of up to eight of its words, and the numbers it states (thousands separators ignored, compared by value).
+  `Grounding.allows(value)` checks every leaf of a value (each element of a list, each value of a mapping) after lower-casing, collapsing whitespace, and dropping a URL's scheme.
+- `Grounding.rule(*params, widen=None) -> Rule`: each named argument must be grounded, admitted by its `widen` entry (reviewed code, such as saved payees or an amount cap), or confirmed: `confirm(tool, argument, value)` is called with the tagged value, and only `True` allows it.
+  The reason for a denial names the argument but not its value, since the value may be injected text and reasons can reach a model.
+- `Tools.policy(grounding, rules=None, widen=None) -> Policy`: grants reads with their destinations grounded and writes with their authority arguments grounded, adds any extra rules (such as `readers_include`), and denies unknown tools with a reason that says to classify them.
 
 ### High-level C4(context/container/component/code) diagram
 
