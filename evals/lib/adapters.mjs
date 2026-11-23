@@ -304,11 +304,13 @@ const direct = {
 const reference = {
   name: "reference",
   version: () => "1",
-  async run({ caseDef, box, timeoutMs }) {
-    const proc = await runProcess("bash", [join(caseDef.dir, "reference.sh")], { cwd: box.work, env: scriptEnv(caseDef), timeoutMs });
+  // model.id names the script: reference (reference.sh) or an alternate solution such as reference-2.
+  async run({ caseDef, box, model, timeoutMs }) {
+    const name = model?.id ?? "reference";
+    const proc = await runProcess("bash", [join(caseDef.dir, `${name}.sh`)], { cwd: box.work, env: scriptEnv(caseDef), timeoutMs });
     const transcript = proc.stdout + proc.stderr;
     if (proc.code !== 0) return { ...empty(), status: "infra_error", error: proc.stderr.slice(-2000), transcript };
-    return { ...empty(), served_model: "reference", output: proc.stdout, transcript };
+    return { ...empty(), served_model: name, output: proc.stdout, transcript };
   },
 };
 
