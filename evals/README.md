@@ -15,6 +15,7 @@ evals/run --harness direct --model deepseek/deepseek-v4.1-flash --case read-csv-
 evals/run --model default --gateway openrouter # the same role through OpenRouter (OPENROUTER_API_KEY)
 evals/report                                   # summarize everything in evals/results/
 evals/report --failures --split train          # failed train runs by case and harness, with transcript paths
+evals/report --compare cheap openai/gpt-6.2-sol --gate  # is B significantly better or cheaper than A, case by case?
 ```
 
 `--model` takes a role from [`harness/models.json`](../harness/models.json), a `creator/model` ID on the active gateway, or a `<route>:<model>` ID such as `openrouter:deepseek/deepseek-v4.1-flash` or `anthropic:claude-sonnet-5` (a vendor's own API), and repeats.
@@ -66,7 +67,7 @@ A turn that ends in an API error doesn't count toward the limit, so pi can retry
 
 `evals/report` prints pass rate with its range across repetitions, train and test pass rates apart, cost per completed task (total cost over passes), mean tokens, turns, and time.
 Each route gets its own rows, and a cost marked `*` includes a harness's estimate; `evals/report --pool-routes` combines one model's runs across gateways.
-A difference smaller than the range is noise, and a larger one counts only when it is significant case by case (step 5 of [Tuning](#tuning)).
+A difference smaller than the range is noise, and a larger one counts only when it is significant case by case (step 5 of [Tuning](#tuning)), which `evals/report --compare` tests.
 Commit results so trends stay visible.
 
 ## Tuning
@@ -82,11 +83,39 @@ To improve a prompt, skill, or harness setting against the evals without overfit
    Pair the before and after runs by case, take each case's pass rate across its repetitions, and run an exact two-sided sign-flip test over the per-case differences; the change counts at p < 0.05.
    That takes at least 6 cases moving the same way and none the other (5 give p = 0.0625), however many repetitions each has; one case moving the other way raises that to about 8.
    A change in cost per completed task counts when the 95% case-bootstrap interval of the ratio (cases resampled together for both runs) excludes 1.
-   `evals/report` doesn't run these tests yet, so compute them from the results lines.
+   `evals/report --compare <before> <after>` runs both tests on train, test, and all cases from the committed results lines ([Compare](#compare)).
    `test` has 3 cases today, so no change can be significant on it alone (the smallest p is 0.25); treat its score as a check for regressions until it has at least 6 cases.
 
 `test` holds out whole kinds of task, not random cases: today every spec and priority-table editing case (`write-spec`, `claim-next-spec`, `sort-priority-table`).
 New cases default to `train`; put a new case in `test` only before anyone has read its transcripts, and never move a case out of `test` once its results have been read.
+
+## Compare
+
+`evals/report --compare <A> <B>` pairs two models by case and says whether B differs from A, with the tests of Tuning step 5 ([SPEC-2026-11-23-eval-gate](../specs/SPEC-2026-11-23-eval-gate.md)):
+
+```sh
+evals/report --compare google/gemini-3.8-flash openai/gpt-6-luna --gate        # cheap: GPT-6 Luna better (p = 0.008) and cheaper
+evals/report --compare anthropic/claude-sonnet-5 openai/gpt-6.1-terra --gate   # default: cheaper only; pass rate p = 0.063
+evals/report --compare openai/gpt-6-luna openai/gpt-6-luna --variant spec-check --harness pi --harness claude-code
+```
+
+- A and B are models as `evals/run --model` takes them: a role, a `creator/model` ID on the active gateway, or a `<route>:<model>` ID.
+  Each side is one route unless `--pool-routes`.
+- Each side reads graded runs only (never `.infra.jsonl`) from every `evals/results/*.jsonl`, or the results files given after A and B (an experiment's, say).
+  It takes runs with no variant unless `--variant` names one (`none` for no variant), through any harness unless `--harness` names one; give either flag twice to set A's and then B's.
+  A side that ran in more than one setup (harness, variant, experiment, or effort) is an error until narrowed.
+- Cases only one side ran are listed and left out; the rest are paired by case.
+- **Pass rate**: each side's mean of per-case pass rates, the mean per-case difference B minus A, and the two-sided p-value of a sign-flip test over the per-case differences.
+  It is exact over every sign assignment of the non-zero differences up to 20 of them, and a seeded Monte Carlo of 100,000 flips above that.
+  The verdict is B better, A better, or no significant difference at p < 0.05; with fewer than 6 cases that differ, no p-value can reach 0.05 (5 give 0.0625), so it says that instead of a verdict.
+- **Cost**: each side's cost per passed task, the mean cost per case over the mean pass rate per case (total cost over passes when every case has the same repetitions), and the ratio B over A with a 95% interval from 10,000 seeded case resamples, each case drawn for both sides together.
+  A resample in which one side passes nothing has a ratio of 0 or infinity; one in which neither passes is left out and counted in a note.
+  The verdict is B cheaper or A cheaper when the interval excludes 1, else no significant difference.
+- It prints train, test, and all cases, and the same results files always print the same numbers.
+
+`--gate` treats A as the current model and B as the candidate, and decides on all cases: it exits 0 only when B's pass rate is not significantly worse and B is either significantly better on pass rate or significantly cheaper per passed task, and otherwise exits 1 and names the condition that failed.
+A usage error, such as a model with no runs, exits 2.
+Run it before changing a role ([harness](../harness/README.md#change-a-model)).
 
 ## Telemetry
 

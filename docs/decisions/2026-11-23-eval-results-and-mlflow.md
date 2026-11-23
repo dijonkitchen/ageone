@@ -4,6 +4,8 @@
 
 2026-11-23: Proposed by Claude, at JC's request
 
+2026-11-23: Amended by Claude, while building [SPEC-2026-11-23-eval-gate](../../specs/SPEC-2026-11-23-eval-gate.md): how the check weighs cases and treats resamples with no passes.
+
 ## Objective Context
 
 JC asked whether the MLflow setup from [mle-lab](../../projects/mle-lab/docs/decisions/2026-10-16-mle-lab-stack.md) should also hold the harness and model evals, so projects in the monorepo share tools and help each other, without standing up a server yet.
@@ -40,6 +42,9 @@ A hosted tracking or tracing server before the first mate box ([Open Cloud Agent
   No MLflow database is committed.
 - **MLflow is a view rebuilt from them** ([SPEC-2026-11-23-mlflow-eval-viewer](../../specs/SPEC-2026-11-23-mlflow-eval-viewer.md)): `make mlflow` imports the committed results into a scratch store with MLflow's Python client and opens the UI.
 - **The lab's promotion gate carries over as a significance check**, not as MLflow's model registry ([SPEC-2026-11-23-eval-gate](../../specs/SPEC-2026-11-23-eval-gate.md)): `evals/report --compare` runs the per-case test the evals README already prescribes, so a role change passes the same kind of gate a champion does in the lab.
+  The case is the unit throughout, as in the hand analysis behind [PR #71](https://github.com/dijonkitchen/ageone/pull/71): cost per passed task is the mean cost per case over the mean pass rate per case, which equals total cost over passes when every case has the same repetitions and otherwise keeps a case with extra repetitions from counting more.
+  In the cost bootstrap, a resample where one side passes nothing has a ratio of 0 or infinity rather than being dropped as the hand analysis did, since dropping the resamples where the candidate never passes would hide its worst draws; only resamples where neither side passes are left out.
+  On the committed results, the two PR #71 role changes the spec checks (`cheap` and `default`) come out as they did by hand.
 - Traces stay with [SPEC-2026-10-22-harness-opentelemetry](../../specs/SPEC-2026-10-22-harness-opentelemetry.md) and plain OTLP, so any viewer (MLflow's server, Langfuse, Jaeger) can take them later without code changes.
 
 ### High-level C4(context/container/component/code) diagram

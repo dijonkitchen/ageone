@@ -56,7 +56,7 @@ const range = (xs) => (xs.length ? [Math.min(...xs), Math.max(...xs)] : null);
 
 // A record's model label carries its route (vercel:anthropic/claude-sonnet-5), so two gateways never share a row.
 // poolRoutes drops the route to compare one model across gateways in a single row.
-const modelLabel = (r, poolRoutes) => (poolRoutes && r.route && r.model.startsWith(`${r.route}:`) ? r.model.slice(r.route.length + 1) : r.model);
+export const modelLabel = (r, poolRoutes) => (poolRoutes && r.route && r.model.startsWith(`${r.route}:`) ? r.model.slice(r.route.length + 1) : r.model);
 
 // One row per group (harness, model, variant): pass rate with the pass-rate range across cases' repetitions,
 // cost per completed task, and means with min-max for tokens, turns, and time.

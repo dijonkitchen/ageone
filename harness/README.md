@@ -52,6 +52,9 @@ The span tree, metrics, and privacy rules are in [evals/README.md](../evals/READ
    If OpenRouter names it differently, add the pair to `gateways.openrouter.modelIds`.
 2. Run `harness/sync`, which mirrors `default` into `.pi/settings.json`; CI fails when they disagree.
 3. Run the evals on the new model before relying on it ([evals](../evals/README.md)).
+4. Run the gate with the role's current model as A and the new one as B, such as `evals/report --compare openai/gpt-6-luna openai/gpt-6.2-sol --gate` for `cheap`, and put its output in the pull request ([Compare](../evals/README.md#compare)).
+   It passes only when the new model is not significantly worse on pass rate and is significantly better or significantly cheaper per passed task.
+   A role may still change without passing it only when the pull request says why, as for `frontier` and `judge`, which follow outside benchmarks when our cases tie.
 
 An open-weight model gets the host allowlist only when its ID is in `openWeightModels`.
 The allowlist is a hard filter on both gateways: if no listed host can serve the model, the request fails instead of falling back.

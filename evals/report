@@ -2,12 +2,36 @@
 // Summarize committed results: evals/report [--failures] [--split train|test] [--pool-routes] [results files...]
 // (default: every evals/results/*.jsonl). --failures lists failed runs by case and harness with transcript paths.
 // Each gateway gets its own rows; --pool-routes combines one model's runs across gateways.
+// evals/report --compare <A> <B> [--gate] pairs two models by case and tests the difference (evals/README.md#tuning).
 import { readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ROOT } from "../harness/config.mjs";
-import { failures, failuresText, readRecords, summarize, table } from "./lib/results.mjs";
+import { ROOT, loadConfig, resolveModel } from "../harness/config.mjs";
+import { compare, compareText, gate } from "./lib/compare.mjs";
+import { failures, failuresText, modelLabel, readRecords, summarize, table } from "./lib/results.mjs";
 import { SPLITS, loadCases } from "./lib/sandbox.mjs";
+
+const USAGE = `usage: evals/report [--failures] [--split train|test] [--pool-routes] [results files...]
+       evals/report --compare <A> <B> [--harness <h>]... [--variant <v>]... [--pool-routes] [--gate] [results files...]
+
+  Results files default to every evals/results/*.jsonl; graded runs only, never .infra.jsonl.
+
+  --failures        failed runs by case and harness, with transcript paths
+  --split <s>       only train or test cases
+  --pool-routes     combine one model's runs across gateways (default: each route apart)
+  --compare A B     pair A and B by case and test B against A on train, test, and all cases: a sign-flip test on
+                    pass rate and a case bootstrap on cost per passed task. A and B are models as evals/run --model
+                    takes them: a role, a creator/model ID on the active gateway, or a <route>:<model> ID.
+  --harness <h>     only runs through this harness; give it twice for A then B (default: any, if only one ran)
+  --variant <v>     only runs with this variant; give it twice for A then B; "none" means no variant (default)
+  --gate            A is the current model and B the candidate: exit 0 only if B is not significantly worse on
+                    pass rate and is significantly better or cheaper per passed task, on all cases; else exit 1
+
+Examples:
+  evals/report --compare google/gemini-3.8-flash openai/gpt-6-luna --gate
+  evals/report --compare cheap openai/gpt-6.2-sol
+  evals/report --compare openai/gpt-6-luna openai/gpt-6-luna --harness pi --harness claude-code
+`;
 
 const { values: opt, positionals } = parseArgs({
   allowPositionals: true,
@@ -15,17 +39,31 @@ const { values: opt, positionals } = parseArgs({
     failures: { type: "boolean", default: false },
     split: { type: "string" },
     "pool-routes": { type: "boolean", default: false },
+    compare: { type: "boolean", default: false },
+    gate: { type: "boolean", default: false },
+    harness: { type: "string", multiple: true },
+    variant: { type: "string", multiple: true },
     help: { type: "boolean", short: "h", default: false },
   },
 });
 if (opt.help) {
-  console.log("usage: evals/report [--failures] [--split train|test] [--pool-routes] [results files...]");
+  console.log(USAGE);
   process.exit(0);
 }
-if (opt.split && !SPLITS.includes(opt.split)) throw new Error(`--split must be ${SPLITS.join(" or ")}`);
+// Usage errors exit 2, so a script can tell them from a gate that failed (exit 1).
+const usage = (message) => {
+  console.error(`evals/report: ${message}`);
+  process.exit(2);
+};
+if (opt.split && !SPLITS.includes(opt.split)) usage(`--split must be ${SPLITS.join(" or ")}`);
+if (opt.gate && !opt.compare) usage("--gate needs --compare <A> <B>");
+if (!opt.compare && (opt.harness || opt.variant)) usage("--harness and --variant only go with --compare");
+if (opt.compare && positionals.length < 2) usage("--compare needs two models: evals/report --compare <A> <B>");
+const [specA, specB] = opt.compare ? positionals : [];
+const fileArgs = opt.compare ? positionals.slice(2) : positionals;
 
 const dir = join(ROOT, "evals", "results");
-const files = positionals.length ? positionals.map((f) => resolve(f)) : readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f));
+const files = fileArgs.length ? fileArgs.map((f) => resolve(f)) : readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f));
 // Records from before splits existed take their case's current split; transcript paths become repo-relative.
 const splits = new Map(loadCases(join(ROOT, "evals", "cases")).map((c) => [c.id, c.split]));
 const load = (fs) => fs.flatMap((f) => readRecords([f]).map((r) => ({
@@ -34,5 +72,56 @@ const load = (fs) => fs.flatMap((f) => readRecords([f]).map((r) => ({
   transcript: r.transcript ? relative(process.cwd(), join(dirname(f), r.transcript)) : null,
 }))).filter((r) => !opt.split || r.split === opt.split);
 const ok = load(files.filter((f) => !f.endsWith(".infra.jsonl")));
-const infra = load(files.filter((f) => f.endsWith(".infra.jsonl")));
-console.log(opt.failures ? failuresText(failures(ok)) : table(summarize(ok, infra, { poolRoutes: opt["pool-routes"] })));
+
+if (!opt.compare) {
+  const infra = load(files.filter((f) => f.endsWith(".infra.jsonl")));
+  console.log(opt.failures ? failuresText(failures(ok)) : table(summarize(ok, infra, { poolRoutes: opt["pool-routes"] })));
+  process.exit(0);
+}
+
+// --compare: each side is one model's graded runs through one harness and variant (and one route unless pooled).
+const perSide = (name, values) => {
+  if (!values) return [null, null];
+  if (values.length > 2) usage(`--${name} takes one value for both sides, or two for A then B`);
+  return values.length === 1 ? [values[0], values[0]] : values;
+};
+const [harnessA, harnessB] = perSide("harness", opt.harness);
+const [variantA, variantB] = perSide("variant", opt.variant ?? ["none"]);
+const config = loadConfig();
+const poolRoutes = opt["pool-routes"];
+
+function side(name, spec, harness, variant) {
+  let model;
+  try {
+    model = resolveModel(config, spec);
+  } catch (e) {
+    usage(`${name}: ${e.message}`);
+  }
+  const label = poolRoutes ? model.canonical : model.full;
+  const records = ok.filter((r) => modelLabel(r, poolRoutes) === label
+    && (!harness || r.harness === harness)
+    && (variant === "none" ? !r.variant : r.variant === variant));
+  const what = `${label}${harness ? ` through ${harness}` : ""}${variant === "none" ? "" : ` variant ${variant}`}`;
+  if (!records.length) usage(`${name}: no graded runs of ${what} in the results files`);
+  // One setup per side: a model run through two harnesses, experiments, or efforts isn't one thing to compare.
+  const setup = (r) => [r.experiment && `experiment ${r.experiment}`, r.variant && `variant ${r.variant}`, r.harness, r.effort && `effort ${r.effort}`].filter(Boolean).join(", ");
+  const setups = [...new Set(records.map(setup))];
+  if (setups.length > 1) usage(`${name}: ${what} ran in more than one setup (${setups.join("; ")}); narrow it with --harness or --variant, or pass the results files to compare`);
+  const reps = new Map();
+  for (const r of records) reps.set(r.case, (reps.get(r.case) ?? 0) + 1);
+  return {
+    records,
+    label: `${label} (${setup(records[0])})`,
+    runs: records.length,
+    cases: reps.size,
+    repsMin: Math.min(...reps.values()),
+    repsMax: Math.max(...reps.values()),
+  };
+}
+
+const a = side("A", specA, harnessA, variantA);
+const b = side("B", specB, harnessB, variantB);
+const result = compare(a.records, b.records);
+const g = opt.gate ? gate(result) : null;
+console.log(compareText({ a, b, result, gate: g }));
+process.exit(g && !g.pass ? 1 : 0);
