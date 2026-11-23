@@ -95,11 +95,11 @@ New cases default to `train`; put a new case in `test` only before anyone has re
 `evals/report --compare <A> <B>` pairs two sets of graded runs by case and prints, for all cases, `train`, and `test`:
 each side's pass rate, the difference (B minus A) with its sign-flip p-value (exact up to 20 cases that differ, a seeded Monte Carlo of 100,000 flips above that), each side's cost per passed task, and the ratio B over A with a 95% interval from 10,000 case resamples.
 Each side is a role, a `creator/model` ID, a `<route>:<model>` ID, or a results file; a model side takes its runs in `--harness` (default `pi`) with no variant unless `--variant` is given, and `--harness-b` and `--variant-b` set them for B alone.
-Cases only one side ran are listed and left out.
+Cases only one side ran are listed and left out, and a model side whose runs span more than one effort is refused: compare its results files instead.
 With fewer than 6 cases that differ, no pass-rate result can reach p < 0.05, so it says so instead of giving a verdict.
 A fixed seed means the same results always print the same numbers.
 
-`--gate` treats A as the current model and B as the candidate, and exits 0 only when B's pass rate isn't significantly worse and B is either significantly better on pass rate or significantly cheaper per passed task, on all cases.
+`--gate` treats A as the current model and B as the candidate, and exits 0 only when B's pass rate isn't significantly worse and B is either significantly better on pass rate or significantly cheaper per passed task, on all cases; otherwise it exits 1 and says which condition failed, and a usage error, such as a side with no runs, exits 2.
 A role change runs it and puts the output in the pull request ([harness](../harness/README.md#change-a-model)).
 On the results behind PR #71, `--compare google/gemini-3.8-flash openai/gpt-6-luna --gate` passes on pass rate (p = 0.0078), and `--compare anthropic/claude-sonnet-5 openai/gpt-6.1-terra --gate` passes on cost alone (ratio 0.36 [0.22, 0.55]; only 5 cases differ in pass rate).
 

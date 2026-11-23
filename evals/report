@@ -37,14 +37,19 @@ if (opt.help) {
   after a change on one model). A model side takes its graded runs in --harness (default pi) with no variant
   unless --variant is given; --harness-b and --variant-b set them for B alone.
   --gate treats A as the current model and B as the candidate, and exits 1 unless B's pass rate isn't
-  significantly worse and B is significantly better on pass rate or significantly cheaper per passed task.`);
+  significantly worse and B is significantly better on pass rate or significantly cheaper per passed task.
+  Usage errors exit 2, so a script can tell them from a failed gate.`);
   process.exit(0);
 }
-if (opt.gate && !opt.compare) throw new Error("--gate needs --compare <A> <B>");
-if (opt.split && !SPLITS.includes(opt.split)) throw new Error(`--split must be ${SPLITS.join(" or ")}`);
+const usage = (message) => {
+  console.error(`evals/report: ${message}`);
+  process.exit(2);
+};
+if (opt.gate && !opt.compare) usage("--gate needs --compare <A> <B>");
+if (opt.split && !SPLITS.includes(opt.split)) usage(`--split must be ${SPLITS.join(" or ")}`);
 
 const sideB = opt.compare ? positionals.shift() : null;
-if (opt.compare && !sideB) throw new Error("usage: evals/report --compare <A> <B>");
+if (opt.compare && !sideB) usage("--compare needs two sides: evals/report --compare <A> <B>");
 const dir = join(ROOT, "evals", "results");
 const files = positionals.length ? positionals.map((f) => resolve(f)) : readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f));
 // Records from before splits existed take their case's current split; transcript paths become repo-relative.
@@ -60,15 +65,24 @@ if (opt.compare) {
   // A side is a results file (every graded run in it) or a model, narrowed to one harness and variant.
   const side = (arg, harness, variant) => {
     if (arg.endsWith(".jsonl") && existsSync(arg)) return { label: arg, records: load([resolve(arg)]).filter((r) => r.status === undefined || r.status === "ok") };
-    const model = resolveModel(config, arg);
+    let model;
+    try {
+      model = resolveModel(config, arg);
+    } catch (err) {
+      usage(err.message);
+    }
     const name = opt["pool-routes"] ? model.canonical : model.full;
     const label = `${harness} ${name}${variant ? ` (${variant})` : ""}${model.role ? ` [${arg}]` : ""}`;
     const id = (r) => (opt["pool-routes"] && r.route && r.model.startsWith(`${r.route}:`) ? r.model.slice(r.route.length + 1) : r.model);
-    return { label, records: ok.filter((r) => id(r) === name && r.harness === harness && (r.variant ?? null) === (variant ?? null)) };
+    const records = ok.filter((r) => id(r) === name && r.harness === harness && (r.variant ?? null) === (variant ?? null));
+    // One setup per side: runs of one model at two efforts aren't one thing to compare.
+    const efforts = [...new Set(records.map((r) => r.effort ?? "default"))];
+    if (efforts.length > 1) usage(`${label} ran at more than one effort (${efforts.join(", ")}); compare its results files instead`);
+    return { label, records };
   };
   const a = side(opt.compare, opt.harness, opt.variant);
   const b = side(sideB, opt["harness-b"] ?? opt.harness, opt["variant-b"] ?? opt.variant);
-  for (const s of [a, b]) if (!s.records.length) throw new Error(`no graded results for ${s.label}`);
+  for (const s of [a, b]) if (!s.records.length) usage(`no graded results for ${s.label}`);
   const result = compare(a.records, b.records);
   console.log(compareText(result, a.label, b.label));
   if (opt.gate) {
