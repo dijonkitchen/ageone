@@ -3,7 +3,7 @@
 # The environment itself is devenv.nix, pinned by devenv.lock. See specs/SPEC-2026-09-26-make-setup.md.
 
 .DEFAULT_GOAL := all
-.PHONY: all help setup tools links shell check update new traces
+.PHONY: all help setup tools links shell check update new traces mlflow mlflow-import
 
 # Find Nix and devenv right after installing them, before the shell is restarted.
 # NIX_FLAGS covers a Nix installed earlier without flakes; new installs get --enable-flakes.
@@ -52,6 +52,14 @@ new: ## Create a project from the template: make new PROJECT=<slug> [STACK=bun|p
 
 traces: ## Start the local OTLP backend for eval and pi telemetry on port 4318 (see evals/README.md#telemetry).
 	$(if $(DEVENV_ROOT),,devenv shell --) evals/traces $(if $(PORT),--port $(PORT))
+
+mlflow-import: ## Rebuild the scratch MLflow store .mlflow/mlflow.db from the committed eval and experiment results.
+	$(if $(DEVENV_ROOT),,devenv shell --) env MLFLOW_DISABLE_AGENT_HINT=1 uv run --directory evals/mlflow --frozen python import_results.py
+
+mlflow: mlflow-import ## Rebuild the MLflow store and open its UI on 127.0.0.1:5000 until stopped (see evals/README.md#mlflow).
+	$(if $(DEVENV_ROOT),,devenv shell --) env MLFLOW_DISABLE_AGENT_HINT=1 uv run --directory evals/mlflow --frozen \
+		mlflow ui --backend-store-uri sqlite:///$(CURDIR)/.mlflow/mlflow.db --default-artifact-root $(CURDIR)/.mlflow/artifacts \
+		--host 127.0.0.1 --port $(or $(PORT),5000)
 
 update: tools ## Bump devenv.lock to the latest inputs; commit the diff only if 'make check' passes.
 	devenv update

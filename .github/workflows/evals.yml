@@ -28,3 +28,23 @@ jobs:
         run: experiments/formats/generate && git diff --exit-code -- experiments/formats
       - name: Experiment graders pass reference solutions and fail null baselines
         run: for d in experiments/formats/variants/*/; do evals/run --self-check --cases "$d" || exit 1; done
+
+  mlflow:
+    runs-on: ubuntu-latest
+    env:
+      MLFLOW_DISABLE_AGENT_HINT: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install uv
+        run: pipx install uv
+      - name: MLflow import matches evals/report and rebuilds the same store (SPEC-2026-11-23-mlflow-eval-viewer)
+        working-directory: evals/mlflow
+        run: |
+          uv run --frozen ruff check .
+          uv run --frozen ruff format --check .
+          uv run --frozen pytest
+      - name: Every committed result imports
+        run: uv run --directory evals/mlflow --frozen python import_results.py

@@ -10,6 +10,7 @@ experiments/run formats --estimate     # runs, tokens, cache reads, and estimate
 experiments/run formats --yes          # run it (AI_GATEWAY_API_KEY), writing experiments/formats/results/
 experiments/run formats --self-check   # reference solutions pass and null baselines fail; recorded for the page
 site/build                             # rebuild _site/ from committed files
+make mlflow                            # browse every experiment's results in MLflow's UI, rebuilt from committed files
 ```
 
 Without `--yes`, a run stops after printing the estimate.
@@ -18,6 +19,9 @@ A run tops up each case to the experiment's repetitions for every variant and mo
 `--gateway openrouter` runs the same models through another gateway.
 The estimate prices each model from its gateway's public model list at list prices, before any gateway fee or surcharge.
 An agent case counts 8 turns on a growing context (a 6,000-token system prompt and tools, then 800 output and 1,200 tool-result tokens a turn), with each turn after the first reading the earlier context from the prompt cache.
+
+`make mlflow` imports each experiment folder's `results/` as an MLflow experiment named `experiments/<id>`, one run per results file with its `experiment` and `variant` as params, next to the evals ([MLflow](../evals/README.md#mlflow)).
+The pages stay the place for conclusions; MLflow is for browsing and comparing runs.
 
 ## Folder format
 

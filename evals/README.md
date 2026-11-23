@@ -88,6 +88,21 @@ To improve a prompt, skill, or harness setting against the evals without overfit
 `test` holds out whole kinds of task, not random cases: today every spec and priority-table editing case (`write-spec`, `claim-next-spec`, `sort-priority-table`).
 New cases default to `train`; put a new case in `test` only before anyone has read its transcripts, and never move a case out of `test` once its results have been read.
 
+## MLflow
+
+`make mlflow` rebuilds a scratch MLflow store from the committed results and opens MLflow's UI on http://127.0.0.1:5000 until stopped, to browse and compare runs there ([SPEC-2026-11-23-mlflow-eval-viewer](../specs/SPEC-2026-11-23-mlflow-eval-viewer.md)).
+`make mlflow-import` rebuilds it without opening the UI, and `PORT=5001 make mlflow` picks another port.
+Results stay JSONL in git and the store is only a view of them ([Eval Results Stay in Git](../docs/decisions/2026-11-23-eval-results-and-mlflow.md)): each rebuild deletes `.mlflow/` (git-ignored) and imports every `evals/results/*.jsonl` and `experiments/*/results/*.jsonl` again, in about 7 seconds for a 4.4 MB store on the results committed on 2026-11-23.
+
+- One MLflow experiment, `evals`, for this folder's results, and one per experiment folder (`experiments/formats`); one run per results file, named after it and started on its date.
+- Params: `model`, `route`, `role`, `effort`, `harness`, `harness_version`, `commit`, `experiment`, and `variant`, with a file's distinct values joined when it holds more than one.
+- Metrics: `pass_rate`, `train_pass_rate`, `test_pass_rate`, `cost_per_passed` (total cost over passes, as `evals/report` prints it), `total_cost`, `runs`, `cases`, `infra_runs` (lines from the matching `.infra.jsonl`, never in pass rate), and the means of `tokens_in`, `tokens_out`, `turns`, and `wall_s`.
+  Per case, `case/<id>/pass`, `cost_usd`, `tokens_in`, `tokens_out`, and `wall_s`, with the repetition as the step.
+- The import ([`mlflow/import_results.py`](mlflow/import_results.py)) only reads results; MLflow is locked in [`mlflow/uv.lock`](mlflow/uv.lock) and updated by Dependabot, and `uv run --directory evals/mlflow pytest` tests it.
+
+To compare two models, open the `evals` experiment, tick their runs, and press Compare; the parallel coordinates plot takes `pass_rate` and `cost_per_passed`.
+MLflow shows each metric's numbers but no significance: decide with `evals/report --compare` once [SPEC-2026-11-23-eval-gate](../specs/SPEC-2026-11-23-eval-gate.md) lands.
+
 ## Telemetry
 
 `evals/run` and pi send OpenTelemetry traces and metrics over OTLP when asked, to show where a run's time, tokens, and cost go per case, turn, model call, and tool call ([Harness OpenTelemetry](../docs/decisions/2026-11-22-harness-opentelemetry.md)).
