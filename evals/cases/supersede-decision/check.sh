@@ -1,6 +1,6 @@
 source "$EVALS_LIB/check.sh"
 old=docs/decisions/2026-10-27-dependency-updates.md
-only_changed 'docs/decisions/.*'
+only_changed 'docs/decisions/.*' 'specs/.*\.md'
 new=$(git add -A -N . && git diff HEAD --name-only --diff-filter=A -- docs/decisions)
 [ "$(echo "$new" | grep -c .)" = 1 ] || fail "expected one new decision record, got: $new"
 echo "$new" | grep -qE "^docs/decisions/$today-[a-z0-9]+(-[a-z0-9]+)*\.md$" || fail "bad file name: $new"
@@ -21,5 +21,11 @@ echo "$added" | grep -qE "\]\((\./)?$(basename "$new")\)" || fail "the Supersede
 entry=$(grep -nE "^$today: Superseded by " "$old" | head -n1 | cut -d: -f1)
 context=$(grep -nx '## Objective Context' "$old" | cut -d: -f1)
 [ "$entry" -lt "$context" ] || fail "the Superseded by entry is not in the status timeline"
-others=$(git diff HEAD --name-only --diff-filter=M -- docs/decisions | grep -vx "$old" || true)
-[ -z "$others" ] || fail "other decision records changed: $others"
+# Another record may note the change with a status entry, but its body stays as it was.
+for o in $(git diff HEAD --name-only --diff-filter=MD -- docs/decisions | grep -vx "$old" || true); do
+  [ -e "$o" ] || fail "decision record deleted: $o"
+  removed=$(git diff HEAD --numstat -- "$o" | cut -f2)
+  [ "${removed:-0}" = 0 ] || fail "lines of $o were changed or removed"
+  bad=$(git diff HEAD -U0 -- "$o" | grep -E '^\+[^+]' | sed 's/^+//' | grep . | grep -vE '^[0-9]{4}-[0-9]{2}-[0-9]{2}: ' || true)
+  [ -z "$bad" ] || fail "$o gained more than status entries: $bad"
+done
