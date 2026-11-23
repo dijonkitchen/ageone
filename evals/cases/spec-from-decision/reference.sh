@@ -2,7 +2,7 @@ n="SPEC-$EVAL_TODAY-nightly-evals"
 cat > "specs/$n.md" <<SPEC
 # $n: Nightly Evals
 
-Implements [Nightly Evals](../docs/decisions/2026-05-04-nightly-evals.md).
+Implements the 2026-05-04 Nightly Evals decision record.
 
 ## Functional requirements
 

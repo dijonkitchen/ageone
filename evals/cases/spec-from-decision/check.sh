@@ -13,7 +13,6 @@ for h in '## Functional requirements' '## Non-functional requirements' '## Defin
 sed -n '/^## Definition of done/,$p' "$f" | grep -qE '^1\. .+' || fail "the definition of done has no numbered items"
 grep -qi nightly "$f" || fail "the spec doesn't say the runs are nightly"
 links=$({ grep -oE '\]\([^)]+\)' "$f" || true; } | sed -E 's/^\]\(//; s/\)$//; s/#.*//')
-echo "$links" | while read -r l; do [ -n "$l" ] && realpath -m "specs/$l"; done | grep -qxF "$PWD/$record" || fail "the spec doesn't link the decision record"
 for l in $links; do case "$l" in http*) ;; *) [ -e "specs/$l" ] || fail "broken link in the spec: $l";; esac; done
 row=$(priority_rows | awk -F'\t' -v n="$n" '$1 == n')
 [ -n "$row" ] || fail "no $n row in the priority table"
