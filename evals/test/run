@@ -8,15 +8,16 @@
 //    split, and saves a transcript; that the gateway's privacy and host fields reach the request; that a gateway
 //    refusing a request is an infra error, never a model failure, while pi retries a passing outage within the
 //    turn limit; that evals/report shows train and test apart and lists failures with their transcripts; and that
-//    a second run on the same day continues the repetition numbers.
+//    a second run, on the same day or a later one, continues the repetition numbers.
 import { execFileSync, spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeCodeEnv, directRequest, gatewayRouting, loadConfig, piAgentModels, piProjectSettings, piRequestFields, resolveModel } from "../../harness/config.mjs";
 import { parseClaudeCode } from "../lib/adapters.mjs";
+import { sandboxFiles } from "../lib/sandbox.mjs";
 import { readRecords } from "../lib/results.mjs";
 import { MOCK_BILLED, MOCK_HOST, startMock } from "./mock-provider.mjs";
 
@@ -99,6 +100,20 @@ for (const name of rest) {
     same(ids, ["gen_01M82TYC1GYHKZ175A9C7R0113", "gen_01M82TYCZAFVYV41027RBZZ6E1"], "response IDs"),
   ]);
   report("Claude Code output with no result is no result", [same(parseClaudeCode("oops\n").out, null, "result")]);
+}
+
+// An agent's sandbox holds no grader, reference solution, earlier result, or transcript, wherever they live.
+{
+  const files = [
+    "README.md", "evals/run", "evals/lib/check.sh", "experiments/README.md", "experiments/run", "experiments/fmt/experiment.json",
+    "evals/cases/a/case.json", "evals/cases/a/check.sh", "evals/results/2026-11-23-pi-x.jsonl", "evals/results/transcripts/t/a-1.jsonl",
+    "evals/test/cases/mock/case.json", "evals/test/cases/mock/check.sh",
+    "experiments/fmt/variants/csv/read/case.json", "experiments/fmt/variants/csv/read/reference.sh",
+    "experiments/fmt/results/2026-11-23-csv-direct-x.jsonl", "experiments/fmt/results/transcripts/t/read-1.json",
+  ];
+  report("sandboxes leave out graders, references, results, and transcripts", [
+    same(sandboxFiles(files), files.slice(0, 6), "sandbox files"),
+  ]);
 }
 
 // 2. The runner against a mock model, on a vendor route and on each gateway's route.

@@ -37,7 +37,7 @@ One folder per case in `cases/`, named by its kebab-case ID:
   Direct cases read the model's answer from `$EVAL_OUTPUT`.
 - `reference.sh`: a known-good solution, which `--self-check` runs through the grader alongside a null baseline that does nothing.
 
-Each run gets a fresh sandbox: a copy of the repo's tracked and new files without `evals/cases/` and `evals/results/` (so no model can read the graders or earlier answers), committed to its own Git history so graders can diff against the start.
+Each run gets a fresh sandbox: a copy of the repo's tracked and new files without any eval case folder (anything holding a `case.json`, including experiments' cases) or results folder (`evals/results/` and `experiments/*/results/`), so no model can read the graders, reference solutions, or earlier answers and grader notes; it is committed to its own Git history so graders can diff against the start.
 Direct cases get an empty directory.
 
 Grade deterministically where possible.

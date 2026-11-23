@@ -36,16 +36,22 @@ export function loadCases(casesDir) {
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
-// Tracked and new files of the working tree, minus eval cases and results so no agent can read the graders,
-// reference solutions, or earlier answers.
+// Of the repo's files, the ones an agent case's sandbox gets: none from an eval case folder (any folder holding a
+// case.json, wherever it lives: graders and reference solutions) or from a results folder of the evals or an
+// experiment (earlier answers, grader notes, and transcripts), so no agent can read how it will be graded.
+export function sandboxFiles(files) {
+  const caseDirs = files.filter((f) => /(^|\/)case\.json$/.test(f)).map((f) => f.slice(0, -"case.json".length)).filter(Boolean);
+  return files.filter((f) => f && !/^(evals|experiments\/[^/]+)\/results\//.test(f) && !/^evals\/cases\//.test(f) && !caseDirs.some((d) => f.startsWith(d)));
+}
+
+// Tracked and new files of the working tree, as sandboxFiles allows.
 export function makeSandbox(runDir, caseDef, rep) {
   const dir = mkdtempSync(join(runDir, `${caseDef.id}-${rep}-`));
   const work = join(dir, "work");
   mkdirSync(work);
   if (caseDef.mode === "agent") {
-    const files = git(ROOT, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-      .split("\0")
-      .filter((f) => f && !/^evals\/(cases|results)\//.test(f) && existsSync(join(ROOT, f)));
+    const files = sandboxFiles(git(ROOT, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0"))
+      .filter((f) => existsSync(join(ROOT, f)));
     const tar = execFileSync("tar", ["-c", "--null", "-T", "-", "-f", "-"], { cwd: ROOT, input: files.join("\0"), maxBuffer: 1 << 30 });
     execFileSync("tar", ["-x", "-f", "-"], { cwd: work, input: tar });
   }
