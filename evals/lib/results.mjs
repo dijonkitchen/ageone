@@ -150,6 +150,6 @@ export function failuresText(groups) {
   if (!groups.length) return "No failures.";
   return groups.map((g) => [
     `${g.case} (${g.split}) ${g.harness} ${g.model}: ${g.failed.length} of ${g.runs} failed`,
-    ...g.failed.map((r) => `  #${r.rep} ${r.date} ${r.transcript ?? "(no transcript)"}${r.grader_note ? "\n    " + r.grader_note.split("\n").pop() : ""}`),
+    ...g.failed.map((r) => `  #${r.rep} ${r.date} ${r.transcript ?? "(no transcript)"}${r.trace_id ? "\n    trace " + r.trace_id : ""}${r.grader_note ? "\n    " + r.grader_note.split("\n").pop() : ""}`),
   ].join("\n")).join("\n");
 }
