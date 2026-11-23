@@ -38,7 +38,8 @@ On the 2026-11-15 to 11-21 Vercel sweeps, five models passed all 13 cases, and t
   Each new case's self-check takes under 30 seconds.
 - Dates come from `$EVAL_TODAY`, so graders give the same answer on any day.
 - The held-out rule holds: every new case gets its split before any model runs it, and nobody reads the transcripts or grader notes of a `test` case, only its pass and fail counts.
-- The live calibration costs at most $5 in billed Vercel AI Gateway credit; check the balance first and stop before it runs out.
+- The live calibration costs at most $5 in billed Vercel AI Gateway credit.
+  Check the credit balance and the team's budget cap first (at the cap every request fails with `402`), run `cheap`, then `default`, then `frontier`, and stop before either runs out.
 
 ## Definition of done
 
@@ -46,5 +47,5 @@ On the 2026-11-15 to 11-21 Vercel sweeps, five models passed all 13 cases, and t
 2. `evals/test/run` covers alternate solutions in the self-check (one that passes, one that fails) and passes in CI.
 3. A calibration run of the new cases through Vercel AI Gateway is committed to `evals/results/`: the `cheap` and `default` roles at 3 repetitions and `frontier` at 1.
    No role passes every new case on every repetition, and the pull request reports each role's train and test pass rates, with significance per the Tuning section where two roles are compared.
-   If credit runs out first, this item is `Blocked` on credit and the rest can merge.
+   If credit or the budget cap runs out first, this item is `Blocked` on credit and the rest can merge.
 4. `evals/README.md` lists the new `test` cases and the new counts, and `AGENTS.md` has the two rules above.
