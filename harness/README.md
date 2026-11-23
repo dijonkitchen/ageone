@@ -12,8 +12,10 @@ How agentic work in this repo reaches a model, as decided in [Vendor-Neutral AI 
   - `harnesses` pins each harness's version.
 - [`gateway-options.ts`](gateway-options.ts): a pi extension that adds the gateway's privacy and host options to each request pi can't route itself.
   pi's built-in Vercel provider speaks the Anthropic Messages API and sends no Vercel options, so this is what sends zero data retention and the host allowlist on Vercel; OpenRouter's routing goes through pi's `models.json` instead.
+- [`pi-otel.ts`](pi-otel.ts): a pi extension that sends OpenTelemetry spans for each session, turn, model request, and tool call, on the GenAI conventions, through the dependency-free OTLP/HTTP JSON exporter in [`otel.mjs`](otel.mjs).
+  It does nothing unless an OTLP endpoint is set; see [Telemetry](#telemetry).
 - [`web-search.json`](web-search.json): settings for the [pi-web-access](https://github.com/nicobailon/pi-web-access) extension, pinned to Exa (keyed with `EXA_API_KEY`, keyless otherwise).
-- [`../.pi/settings.json`](../.pi/settings.json): pi's project settings, holding the `default` role, its effort, the gateway extension, and the web search package; `harness/sync` writes the first three and keeps the other keys, so the package pin is edited by hand.
+- [`../.pi/settings.json`](../.pi/settings.json): pi's project settings, holding the `default` role, its effort, the gateway and telemetry extensions, and the web search package; `harness/sync` writes the first four and keeps the other keys, so the package pin is edited by hand.
 - `config.mjs`, `sync`, `pi`: the scripts below. `config.mjs` is the only code that knows how a gateway takes its options.
 
 ## Use
@@ -30,6 +32,19 @@ Outside this repo your pi doesn't load the extension, so Vercel applies only the
 
 The eval and experiment runners take a model as a role, a `creator/model` ID on the active gateway, or a `<route>:<model>` ID, where the route is a gateway (`openrouter:deepseek/deepseek-v4.1-flash`) or a vendor's own API (`anthropic:claude-sonnet-5`, with `ANTHROPIC_API_KEY`).
 `--gateway openrouter` on `evals/run` and `experiments/run` sends roles and plain IDs through another gateway for one run.
+
+## Telemetry
+
+pi in this repo sends OpenTelemetry spans when an OTLP/HTTP endpoint is set, and nothing otherwise:
+
+```sh
+make traces                                                         # local backend on 127.0.0.1:4318, in another shell
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 harness/pi -p "..."
+```
+
+`TRACEPARENT`, when set, makes the session a child of that span, which is how `evals/run` nests pi under each case.
+Content (prompts, completions, tool arguments and results) is recorded only with `EVALS_OTEL_CAPTURE_CONTENT=1`.
+The span tree, metrics, and privacy rules are in [evals/README.md](../evals/README.md#telemetry).
 
 ## Change a model
 
