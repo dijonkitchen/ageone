@@ -13,7 +13,9 @@ Direct cases run with tools turned off in both.
 
 ## Conclusion
 
-Not run yet: the runs need an AI Gateway key.
+Not run yet.
+The first run, on 2026-11-23, stopped at Vercel's $20 team budget, and its partial results were dropped: their sandboxes let agents list and read `experiments/*/results/`, with earlier runs' grader notes and the reference solutions' transcripts, which the runner now leaves out.
+`experiments/run harnesses --yes` runs it.
 
 ## Not measured
 

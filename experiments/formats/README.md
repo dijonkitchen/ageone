@@ -17,7 +17,10 @@ Each case is one model call with no harness or tools (`direct`), so the format i
 
 ## Conclusion
 
-Not run yet: the runs need an AI Gateway key.
+Not settled yet.
+The first run, on 2026-11-23, stopped after 90 of its 216 runs when Vercel's $20 team budget ran out: CSV and TOON have run on all three models, NDJSON on GPT-6 Luna and on half of DeepSeek V4.1 Flash's cases, and the rest not at all.
+So far no difference is significant: CSV against TOON is 86% against 75% over the 12 model and case pairs, with 4 pairs better on CSV and 1 on TOON (sign-flip p = 0.50).
+`experiments/run formats --yes` runs only what's missing.
 
 ## Not measured
 
