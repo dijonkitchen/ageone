@@ -37,7 +37,7 @@ One folder per case in `cases/`, named by its kebab-case ID:
   Direct cases read the model's answer from `$EVAL_OUTPUT`.
 - `reference.sh`: a known-good solution, which `--self-check` runs through the grader alongside a null baseline that does nothing.
 
-Each run gets a fresh sandbox: a copy of the repo's tracked and new files without `evals/cases/` and `evals/results/` (so no model can read the graders or earlier answers), committed to its own Git history so graders can diff against the start.
+Each run gets a fresh sandbox: a copy of the repo's tracked and new files without any eval case folder (anything holding a `case.json`, including experiments' cases) or results folder (`evals/results/` and `experiments/*/results/`), so no model can read the graders, reference solutions, or earlier answers and grader notes; it is committed to its own Git history so graders can diff against the start.
 Direct cases get an empty directory.
 
 Grade deterministically where possible.
@@ -48,13 +48,16 @@ Add a case for every task a model fails, and turn completed tasks into regressio
 `results/<date>-<harness>-<model>.jsonl` holds one JSON line per case, model, and repetition:
 `case` and its `split`, `pass`, `score`, `tokens_in` (cache reads and writes included), `tokens_out`, `cache_read`, `cost_usd`, `turns`, `wall_ms`, the `served_model` reported by the provider, `harness` and `harness_version`, `date`, `commit`, and `dirty`, `transcript`, plus `experiment` and `variant` for [SPEC-2026-09-27-eval-benchmark-pages](../specs/SPEC-2026-09-27-eval-benchmark-pages.md) pages.
 `model` includes its route (`vercel:anthropic/claude-sonnet-5`), and `route`, `role`, and `effort` are recorded too.
-A later run on the same day appends to the same file and numbers its repetitions after the ones already there, so `--reps 2` after a one-repetition run adds repetitions 2 and 3.
+A later run on the same day appends to the same file, and any later run numbers its repetitions after the graded ones already in the folder for that harness, model, and variant, whatever their day, so `--reps 2` after a one-repetition run adds repetitions 2 and 3; a repetition that couldn't be graded keeps its number when it runs again.
 
-Every run also saves its transcript (the pi session JSONL, Claude Code's JSON output, the direct request and response, or the reference script's output) to `results/transcripts/<start time>-<harness>-<model>/<case>-<rep>.<ext>`, which is git-ignored; `transcript` is that path relative to the results folder.
+Every run also saves its transcript (the pi session JSONL, Claude Code's stream-json output, the direct request and response, or the reference script's output) to `results/transcripts/<start time>-<harness>-<model>/<case>-<rep>.<ext>`, which is git-ignored; `transcript` is that path relative to the results folder.
 
 `cost_source` says where `cost_usd` came from.
 `gateway` is what the gateway billed, looked up by each response's generation ID, including surcharges such as Vercel's team-wide zero data retention; `served_hosts` then lists the hosts that served the run.
 Otherwise it's the harness's own estimate from list prices (`pi` or `claude-code`), or the API's own figure (`provider`).
+Claude Code runs are billed this way too, from the response IDs in its stream, subagents included, with every call pinned to the requested model.
+Some calls don't appear in the stream (WebFetch summarizing a page); the usage Claude Code reports beyond what the billed responses account for is priced at the model's list price (`gateway+list`).
+Only when that's impossible does a run keep Claude Code's own figure (`claude-code`), which prices models it doesn't know at Claude rates, 25 to 50 times too high.
 OpenRouter's billed cost doesn't include its 5.5% fee on buying credits.
 
 Runs that could not be graded go to the matching `.infra.jsonl` with a `status` of `infra_error`, `timeout`, `truncated`, `refused`, or `model_mismatch` (the served model differs from the requested one), and never count as model failures.

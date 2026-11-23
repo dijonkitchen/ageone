@@ -13,7 +13,7 @@ devenv.local.yaml
 _site/
 
 # Eval transcripts stay local (evals/results/ and experiments/*/results/); only results lines are committed
-results/transcripts/
+**/results/transcripts/
 
 # Packages pi installs for this project from .pi/settings.json (pi writes its own .gitignore there)
 .pi/npm/

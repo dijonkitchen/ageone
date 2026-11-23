@@ -1,8 +1,8 @@
 {
   "question": "Which format should our tools use for data a model reads, and for data a model writes?",
-  "answer": null,
+  "answer": "CSV for data a model reads: the fewest tokens and no less accurate. Any format but TOON for data it writes, so NDJSON stays for --json.",
   "decision": "docs/decisions/2026-09-27-agent-tool-interfaces.md",
-  "models": ["cheap", "openai/gpt-6-luna", "deepseek/deepseek-v4.1-flash"],
+  "models": ["cheap", "deepseek/deepseek-v4.1-flash", "anthropic/claude-haiku-5.5"],
   "reps": 3,
   "variants": [
     { "id": "csv", "label": "CSV", "harness": "direct", "cases": "variants/csv" },
