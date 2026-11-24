@@ -15,7 +15,7 @@ import { runProcess, scriptEnv } from "./sandbox.mjs";
 // Only these variables reach a harness: no cloud credentials, tokens, or the caller's own model settings.
 const KEY_VARS = [
   "AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
-  "EXA_API_KEY", "PARALLEL_API_KEY", "BRAVE_API_KEY", "KAGI_API_KEY", "TAVILY_API_KEY", "PERPLEXITY_API_KEY",
+  "EXA_API_KEY", "PARALLEL_API_KEY", "BRAVE_API_KEY", "TAVILY_API_KEY", "PERPLEXITY_API_KEY",
 ];
 const PASS_VARS = [
   "PATH", "LANG", "LC_ALL", "TERM", "TZ", "TMPDIR",
@@ -133,7 +133,7 @@ export function claudeCodeCost({ modelUsage = {}, ownCost = 0, requested, billed
 const pi = {
   name: "pi",
   version: (config) => config.harnesses.pi.version,
-  async run({ caseDef, box, model, config, runDir, timeoutMs, telemetry, searchProvider }) {
+  async run({ caseDef, box, model, config, runDir, timeoutMs, telemetry, searchProvider, kagiAuth }) {
     const bin = ensureTool(config.harnesses.pi);
     const agentDir = join(runDir, "pi-agent");
     if (!existsSync(join(agentDir, "models.json"))) {
@@ -146,15 +146,19 @@ const pi = {
         }
       }
       writeFileSync(join(agentDir, "models.json"), JSON.stringify(models, null, 2));
-      const web = searchProvider ? webSearchSettings(searchProvider) : JSON.parse(readFileSync(WEB_SEARCH_PATH, "utf8"));
+      const web = searchProvider && searchProvider !== "kagi" ? webSearchSettings(searchProvider) : JSON.parse(readFileSync(WEB_SEARCH_PATH, "utf8"));
       // Behind an HTTP proxy, let the extension skip its local DNS check for proxied hosts.
       if (process.env.HTTPS_PROXY) web.ssrf = { trustEnvProxy: true };
       writeFileSync(join(agentDir, "web-search.json"), JSON.stringify(web, null, 2));
+      if (kagiAuth) writeFileSync(join(agentDir, "mcp-auth.json"), JSON.stringify(kagiAuth), { mode: 0o600 });
     }
     const sessionDir = join(runDir, "sessions", `${model.full.replace(/[^a-zA-Z0-9.-]+/g, "_")}-${caseDef.id}-${box.rep}`);
     const args = ["--mode", "json", "--print", "--approve", "--provider", model.provider, "--model", model.id,
       "--session-dir", sessionDir, "--extension", GATEWAY_EXTENSION_PATH];
     if (model.effort) args.push("--thinking", model.effort);
+    // Keep only Kagi MCP for this comparison; other runs don't connect project MCP servers.
+    if (searchProvider === "kagi") args.push("--no-extensions", "--extension", "builtin:mcp", "--extension", "builtin:codemode");
+    else args.push("--no-mcp");
     // --no-extensions keeps the explicit --extension above.
     // The OpenTelemetry extension only with telemetry on; it nests its spans under the case through TRACEPARENT.
     if (telemetry) args.push("--extension", PI_OTEL_EXTENSION_PATH);

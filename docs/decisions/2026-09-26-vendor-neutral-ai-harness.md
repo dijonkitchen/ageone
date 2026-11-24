@@ -27,7 +27,7 @@ Fixed the repo link and where pi reads model config, added web search and open-w
 
 2026-11-23: Amended by Claude, while implementing [SPEC-2026-09-27-eval-benchmark-pages](../../specs/SPEC-2026-09-27-eval-benchmark-pages.md): the [harness experiment](../../experiments/harnesses/README.md) backs pi over Claude Code on our tasks (the same pass rate at 40% of the cost per passed task); see Key Results.
 
-2026-11-24: Amended by Codex, at JC's request: keep Exa as the default and allow explicit, separately labelled eval comparisons with keyless Exa, Brave, and Kagi; no winner is chosen without measurement.
+2026-11-24: Amended by Codex, at JC's request: keep Exa as the default and allow explicit, separately labelled eval comparisons with keyless Exa, Brave, and Kagi MCP; no winner is chosen without measurement.
 
 ## Objective Context
 
@@ -145,8 +145,8 @@ Native search in other harnesses is built in and maintained by the vendor: Claud
 - Risk: it is a single-maintainer community package, not vendor-backed.
   Pin its version, and cover it with a web-research eval case.
   Fallback: a small skill that calls one search API with `curl`, or the vendor harness's native search for research-heavy tasks.
-- `evals/run --search` can compare keyless Exa, Brave, and Kagi through the same extension without changing the default; paid providers need explicit keys.
-  Record provider charges separately from model costs and inspect transcripts for provider use ([evals](../../evals/README.md#compare-search-providers)).
+- `evals/run --search` can compare keyless Exa and Brave through the extension against Kagi's hosted MCP without changing the default; Brave needs an explicit key and Kagi needs an explicitly supplied OAuth login.
+  This compares tool interfaces too; record provider charges separately from model costs and inspect transcripts for provider use ([evals](../../evals/README.md#compare-search-providers)).
 
 ### 6. Open-weight models without training on our data
 

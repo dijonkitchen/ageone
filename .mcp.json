@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "kagi": {
+      "type": "http",
+      "url": "https://mcp.kagi.com/mcp"
+    }
+  }
+}

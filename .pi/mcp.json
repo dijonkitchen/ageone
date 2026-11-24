@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "kagi": {
+      "url": "https://mcp.kagi.com/mcp",
+      "oauth": { "clientId": "393794653092071821" },
+      "description": "Search the web and extract pages with Kagi"
+    }
+  }
+}
