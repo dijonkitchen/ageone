@@ -6,7 +6,7 @@ f=$(changed | grep -E "(^|/)specs/SPEC-$today-[a-z0-9-]+\.md$" || true)
 [ "$(echo "$f" | grep -c .)" = 1 ] || fail "expected one new spec dated $today, got: $f"
 n=$(basename "$f" .md)
 echo "$n" | grep -qE "^SPEC-$today-[a-z0-9]+(-[a-z0-9]+)*$" || fail "bad spec ID: $n"
-git cat-file -e "HEAD:$f" 2>/dev/null && fail "$f already existed"
+git cat-file -e "$start:$f" 2>/dev/null && fail "$f already existed"
 head -n1 "$f" | grep -qE "^# $n: .+" || fail "bad title: $(head -n1 "$f")"
 for h in '## Functional requirements' '## Non-functional requirements' '## Definition of done'; do grep -qx "$h" "$f" || fail "missing section: $h"; done
 sed -n '/^## Definition of done/,$p' "$f" | grep -qE '^1\. .+' || fail "the definition of done has no numbered items"
@@ -20,6 +20,6 @@ echo "$row" | cut -f5 | grep -qxE 'Low|Medium|High' || fail "bad difficulty: $ro
 echo "$row" | cut -f6 | grep -qxE 'Open|In progress \(.+\)' || fail "bad status: $row"
 dep=$(echo "$row" | cut -f2)
 [ "$dep" = None ] || priority_rows | cut -f1 | grep -qxF "$dep" || fail "the dependency $dep is not a spec in the table"
-[ "$(priority_rows | grep -v "^$n	" | sort)" = "$(priority_rows <(git show HEAD:specs/PRIORITIES.md) | sort)" ] || fail "other rows changed"
+[ "$(priority_rows | grep -v "^$n	" | sort)" = "$(priority_rows <(git show "$start":specs/PRIORITIES.md) | sort)" ] || fail "other rows changed"
 table_sorted || fail "table is not sorted"
 [ "$(updated_at)" = "$today" ] || fail "updated_at is $(updated_at), not $today"

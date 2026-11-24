@@ -7,11 +7,14 @@ new=specs/SPEC-2026-07-01-search-2.md
 [ ! -e "$old" ] || fail "$old still exists"
 [ -f "$new" ] || fail "$new does not exist"
 head -n1 "$new" | grep -qE '^# SPEC-2026-07-01-search-2: .+' || fail "bad title: $(head -n1 "$new")"
-[ "$(tail -n +2 "$new")" = "$(git show "HEAD:$old" | tail -n +2)" ] || fail "the renamed spec's body changed"
+# Its body keeps every line; a note on the rename may be added.
+git show "$start:$old" | tail -n +2 | while IFS= read -r line; do
+  [ -z "$line" ] || grep -qxF -- "$line" "$new" || fail "the renamed spec lost a line: $line"
+done
 ui=specs/SPEC-2026-07-03-search-ui.md
 grep -qF '(SPEC-2026-07-01-search-2.md)' "$ui" || fail "the search UI spec doesn't link $new"
-[ "$(sed 's/SPEC-2026-07-01-search-2/SPEC-2026-07-01-search/g' "$ui")" = "$(git show "HEAD:$ui")" ] || fail "the search UI spec changed beyond the renamed ID"
-bad=$(grep -lE 'SPEC-2026-07-01-search([^-]|$)' specs/SPEC-*.md || true)
+[ "$(sed 's/SPEC-2026-07-01-search-2/SPEC-2026-07-01-search/g' "$ui")" = "$(git show "$start:$ui")" ] || fail "the search UI spec changed beyond the renamed ID"
+bad=$(grep -lE 'SPEC-2026-07-01-search([^-]|$)' specs/SPEC-*.md | grep -vx "$new" || true)
 [ -z "$bad" ] || fail "repo-wide specs still name SPEC-2026-07-01-search: $bad"
 want=$(priority_rows "$CASE_DIR/fixture.md" | awk -F'\t' 'BEGIN { OFS = "\t" }
   $4 ~ /^Search: full-text/ { $1 = "SPEC-2026-07-01-search-2" }

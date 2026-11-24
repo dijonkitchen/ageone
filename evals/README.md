@@ -41,7 +41,7 @@ One folder per case in `cases/`, named by its kebab-case ID:
 - `reference-<name>.sh` (optional): an alternate solution that reaches the goal another way (another order of edits, wording, or layout), which `--self-check` also runs, so a grader can't demand one exact output; run one alone with `evals/run --harness reference --model reference-<name> --case <id>`.
 - Anything else in the folder, such as fixtures or a Node grader, is for these scripts.
 
-Each run gets a fresh sandbox: a copy of the repo's tracked and new files without any eval case folder (anything holding a `case.json`, including experiments' cases) or results folder (`evals/results/` and `experiments/*/results/`), so no model can read the graders, reference solutions, or earlier answers and grader notes; it is committed to its own Git history so graders can diff against the start.
+Each run gets a fresh sandbox: a copy of the repo's tracked and new files without any eval case folder (anything holding a `case.json`, including experiments' cases) or results folder (`evals/results/` and `experiments/*/results/`), so no model can read the graders, reference solutions, or earlier answers and grader notes; it is committed to its own Git history so graders can diff against the start, `$start` in `lib/check.sh`, which stays put if the model commits its own work.
 Direct cases get an empty directory.
 
 Grade deterministically where possible.

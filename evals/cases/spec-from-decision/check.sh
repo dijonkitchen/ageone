@@ -1,8 +1,8 @@
 source "$EVALS_LIB/check.sh"
 record=docs/decisions/2026-05-04-nightly-evals.md
 only_changed 'specs/.*' "$record"
-if ! git diff --quiet HEAD -- "$record"; then
-  [ "$(git diff HEAD --numstat -- "$record" | cut -f2)" = 0 ] || fail "lines of the accepted decision record were changed or removed"
+if ! git diff --quiet "$start" -- "$record"; then
+  [ "$(git diff "$start" --numstat -- "$record" | cut -f2)" = 0 ] || fail "lines of the accepted decision record were changed or removed"
 fi
 f=$(changed | grep -E "^specs/SPEC-$today-[^/]*\.md$" || true)
 [ "$(echo "$f" | grep -c .)" = 1 ] || fail "expected one new specs/SPEC-$today-*.md, got: $f"
