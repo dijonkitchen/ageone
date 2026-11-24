@@ -28,6 +28,29 @@ The runner refuses to start unless the route's key is set (`AI_GATEWAY_API_KEY`,
 Harnesses get only those keys, search API keys (such as `EXA_API_KEY`), and proxy settings: no cloud credentials or tokens.
 Every request carries the gateway's privacy settings and, for open-weight models, the host allowlist ([harness](../harness/README.md)).
 
+### Compare search providers
+
+Pi's default remains Exa; compare the same model and task through Exa's keyless search, Brave, or Kagi using `--search`:
+
+```sh
+evals/run --model cheap --case web-latest-version --reps 1 --search exa
+BRAVE_API_KEY=... evals/run --model cheap --case web-latest-version --reps 1 --search brave
+KAGI_API_KEY=... evals/run --model cheap --case web-latest-version --reps 1 --search kagi
+evals/report --compare cheap cheap --variant search-exa --variant-b search-brave
+```
+
+Set the model gateway key separately as usual; put no keys in git.
+Brave and Kagi require their own API keys, even if a personal Kagi MCP OAuth session is already signed in.
+Each run uses an isolated pi agent directory and a strict extension provider allowlist, with no search-provider fallback; Exa is keyless even if `EXA_API_KEY` is set.
+The allowlist restricts the extension, not arbitrary shell commands, and the grader checks the answer, not which tool was used: inspect transcripts before claiming a provider was used.
+The runner labels results `search-exa`, `search-brave`, or `search-kagi`, keeping them apart from the default and from one another.
+One web case is a smoke test, not enough to establish a significant quality difference.
+
+The result's `cost_usd` is model cost, **not search API charges**: check each provider's dashboard for the latter.
+Kagi lists [$12 per 1,000 searches and $4 per 1,000 extracted pages](https://kagi.com/api/pricing); Brave lists [$5 per 1,000 search calls](https://brave.com/search/api/).
+Keyless Exa has no API charge, subject to its service limits.
+An agent can make multiple searches per case, retries may add calls, and prices and credits can change; start with one repetition, review usage and set provider-side budgets before scaling.
+
 ## Cases
 
 One folder per case in `cases/`, named by its kebab-case ID:

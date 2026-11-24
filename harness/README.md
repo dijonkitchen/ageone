@@ -15,6 +15,7 @@ How agentic work in this repo reaches a model, as decided in [Vendor-Neutral AI 
 - [`pi-otel.ts`](pi-otel.ts): a pi extension that sends OpenTelemetry spans for each session, turn, model request, and tool call, on the GenAI conventions, through the dependency-free OTLP/HTTP JSON exporter in [`otel.mjs`](otel.mjs).
   It does nothing unless an OTLP endpoint is set; see [Telemetry](#telemetry).
 - [`web-search.json`](web-search.json): settings for the [pi-web-access](https://github.com/nicobailon/pi-web-access) extension, pinned to Exa (keyed with `EXA_API_KEY`, keyless otherwise).
+  The pinned extension also supports Brave and Kagi API search; use `evals/run --search` to compare them without changing the default.
 - [`../.pi/settings.json`](../.pi/settings.json): pi's project settings, holding the `default` role, its effort, the gateway and telemetry extensions, and the web search package; `harness/sync` writes the first four and keeps the other keys, so the package pin is edited by hand.
 - `config.mjs`, `sync`, `pi`: the scripts below. `config.mjs` is the only code that knows how a gateway takes its options.
 
@@ -29,6 +30,7 @@ harness/sync --agent-dir ~/.pi/agent   # once: OpenRouter routing and web search
 
 pi asks to trust the project the first time, because `.pi/settings.json` loads the gateway extension and installs the web search extension.
 Outside this repo your pi doesn't load the extension, so Vercel applies only the team-wide settings below.
+Kagi's OAuth MCP is a separate personal integration; the search comparison uses Kagi's API key, not a personal MCP login.
 
 The eval and experiment runners take a model as a role, a `creator/model` ID on the active gateway, or a `<route>:<model>` ID, where the route is a gateway (`openrouter:deepseek/deepseek-v4.1-flash`) or a vendor's own API (`anthropic:claude-sonnet-5`, with `ANTHROPIC_API_KEY`).
 `--gateway openrouter` on `evals/run` and `experiments/run` sends roles and plain IDs through another gateway for one run.

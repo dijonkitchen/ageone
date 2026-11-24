@@ -27,6 +27,8 @@ Fixed the repo link and where pi reads model config, added web search and open-w
 
 2026-11-23: Amended by Claude, while implementing [SPEC-2026-09-27-eval-benchmark-pages](../../specs/SPEC-2026-09-27-eval-benchmark-pages.md): the [harness experiment](../../experiments/harnesses/README.md) backs pi over Claude Code on our tasks (the same pass rate at 40% of the cost per passed task); see Key Results.
 
+2026-11-24: Amended by Codex, at JC's request: keep Exa as the default and allow explicit, separately labelled eval comparisons with keyless Exa, Brave, and Kagi; no winner is chosen without measurement.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -143,6 +145,8 @@ Native search in other harnesses is built in and maintained by the vendor: Claud
 - Risk: it is a single-maintainer community package, not vendor-backed.
   Pin its version, and cover it with a web-research eval case.
   Fallback: a small skill that calls one search API with `curl`, or the vendor harness's native search for research-heavy tasks.
+- `evals/run --search` can compare keyless Exa, Brave, and Kagi through the same extension without changing the default; paid providers need explicit keys.
+  Record provider charges separately from model costs and inspect transcripts for provider use ([evals](../../evals/README.md#compare-search-providers)).
 
 ### 6. Open-weight models without training on our data
 
@@ -184,7 +188,7 @@ When quality matters, time does not, and cost does, in this order:
   Both are generated from the repo: `harness/models.json` gives the OpenRouter routing (`zdr`, `data_collection: "deny"` for every model, plus `only` the allowlisted hosts with no fallbacks for the models listed as open-weight), and `harness/web-search.json` pins search to Exa.
   The eval runner writes them into a fresh agent directory per run; people apply them to their own pi once with `harness/sync --agent-dir ~/.pi/agent`.
 - Harness versions are pinned in `harness/models.json` and installed on first use; `harness/pi` runs the pinned pi.
-- pi-web-access 0.33 starts each session with a single `web_enable` tool that the model calls to get `web_search` and `fetch_content`, which keeps tool tokens down; the web eval case measures whether models call it.
+- pi-web-access starts each session with a single `web_enable` tool that the model calls to get `web_search` and `fetch_content`, which keeps tool tokens down; the web eval case measures whether models call it.
 - The runner refuses to start unless the provider's own key is set, and passes harnesses only model and search keys and proxy settings.
   A harness can otherwise authenticate with credentials it finds on the machine: in a Claude Code on the web container, Claude Code completed calls with no key set, which would bill the wrong account and measure the wrong thing.
 - Each case runs in a copy of the repo without `evals/cases/` and `evals/results/`, so no model can read the graders, reference solutions, or earlier answers.

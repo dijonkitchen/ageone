@@ -21,8 +21,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { claudeCodeEnv, directRequest, gatewayRouting, loadConfig, piAgentModels, piProjectSettings, piRequestFields, resolveModel } from "../../harness/config.mjs";
-import { claudeCodeCost, parseClaudeCode } from "../lib/adapters.mjs";
+import { SEARCH_KEYS, claudeCodeEnv, directRequest, gatewayRouting, loadConfig, piAgentModels, piProjectSettings, piRequestFields, resolveModel, webSearchSettings } from "../../harness/config.mjs";
+import { claudeCodeCost, parseClaudeCode, searchEnv } from "../lib/adapters.mjs";
 import { sandboxFiles } from "../lib/sandbox.mjs";
 import { readRecords } from "../lib/results.mjs";
 import { signFlipP } from "../lib/compare.mjs";
@@ -38,6 +38,26 @@ function report(name, problems) {
   failed += problems.length ? 1 : 0;
 }
 const same = (a, b, what) => !isDeepStrictEqual(a, b) && `${what}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`;
+
+// Search comparisons pin one provider and never commit credentials or allow a fallback.
+for (const provider of Object.keys(SEARCH_KEYS)) {
+  const settings = webSearchSettings(provider);
+  const env = { EXA_API_KEY: "exa", BRAVE_API_KEY: "brave", KAGI_API_KEY: "kagi", PARALLEL_API_KEY: "parallel", AI_GATEWAY_API_KEY: "model" };
+  const expected = { AI_GATEWAY_API_KEY: "model", ...(SEARCH_KEYS[provider] ? { [SEARCH_KEYS[provider]]: provider } : {}) };
+  report(`search ${provider}: strict provider and no credentials`, [
+    same(settings.provider, provider, "provider"),
+    same(settings.webSearch.allowedProviders, [provider], "allowed providers"),
+    same(settings.workflow, "none", "workflow"),
+    same(searchEnv(env, provider), expected, "search environment"),
+    /api.?key/i.test(JSON.stringify(settings)) && "search config contains a key field",
+  ]);
+}
+try {
+  webSearchSettings("unknown");
+  report("unknown search provider is rejected", ["accepted unknown provider"]);
+} catch {
+  report("unknown search provider is rejected", []);
+}
 
 // 1. Gateway settings, with no model calls.
 const base = loadConfig();
@@ -175,6 +195,24 @@ try {
     const child = spawn(join(here, "..", "run"), ["--harness", harness, ...models.flatMap((m) => ["--model", m]), "--cases", join(here, "cases"), "--results", results, "--reps", "1"], { env, stdio: "inherit" });
     const code = await new Promise((resolve) => child.on("close", resolve));
     if (code !== 0) throw new Error(`evals/run --harness ${harness} exited ${code}`);
+  }
+  // Exercise every selection through the actual pi adapter with fake keys and a local model.
+  // No search tool is called, so the test cannot bill a provider.
+  for (const provider of Object.keys(SEARCH_KEYS)) {
+    const out = join(tmp, `search-${provider}`);
+    const before = requests.length;
+    const child = spawn(join(here, "..", "run"), ["--model", "mock:scripted", "--cases", join(here, "cases"), "--case", "mock-agent", "--results", out, "--reps", "1", "--search", provider], {
+      env: { ...env, BRAVE_API_KEY: "mock", KAGI_API_KEY: "mock" }, stdio: "ignore",
+    });
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    const searchFiles = existsSync(out) ? readdirSync(out).filter((f) => f.endsWith(".jsonl") && !f.endsWith(".infra.jsonl")).map((f) => join(out, f)) : [];
+    const rows = readRecords(searchFiles);
+    const names = requests.slice(before).flatMap((r) => (r.tools ?? []).map((t) => t.function?.name));
+    report(`search ${provider}: pi loads web tools and labels results`, [
+      code !== 0 && `runner exited ${code}`,
+      !rows.some((r) => r.variant === `search-${provider}` && r.pass) && "no passing labelled record",
+      !names.some((name) => name === "web_enable" || name === "web_search") && `web tools missing: ${names.join(",")}`,
+    ]);
   }
   const files = readdirSync(results).filter((f) => f.endsWith(".jsonl")).map((f) => join(results, f));
   const infra = readRecords(files.filter((f) => f.endsWith(".infra.jsonl")));

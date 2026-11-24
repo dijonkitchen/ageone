@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ROOT, loadConfig, resolveModel } from "../harness/config.mjs";
+import { ROOT, SEARCH_KEYS, loadConfig, resolveModel } from "../harness/config.mjs";
 import { ADAPTERS } from "./lib/adapters.mjs";
 import { append, freeReps, gradedReps, resultsFile, summarize, table, transcriptsDir } from "./lib/results.mjs";
 import { loadCases, makeSandbox, repoCommit, scriptEnv } from "./lib/sandbox.mjs";
@@ -19,6 +19,7 @@ const USAGE = `usage: evals/run [options]
                       <route>:<model> ID (openrouter:deepseek/deepseek-v4.1-flash, anthropic:claude-sonnet-5);
                       repeatable (default: default)
   --gateway <name>    route roles and plain model IDs through this gateway instead of the one in harness/models.json
+  --search <name>     pi only: compare exa (keyless), brave, or kagi; labels results search-<name>
   --case <ids>        comma-separated case IDs (default: every case the harness can run)
   --reps <n>          repetitions per case and model (default: 3)
   --cases <dir>       case folder (default: evals/cases)
@@ -41,6 +42,7 @@ const { values: opt } = parseArgs({
     harness: { type: "string", default: "pi" },
     model: { type: "string", multiple: true },
     gateway: { type: "string" },
+    search: { type: "string" },
     case: { type: "string" },
     reps: { type: "string", default: "3" },
     cases: { type: "string", default: join(ROOT, "evals", "cases") },
@@ -57,6 +59,14 @@ const { values: opt } = parseArgs({
 if (opt.help) {
   console.log(USAGE);
   process.exit(0);
+}
+
+if (opt.search) {
+  if (!Object.hasOwn(SEARCH_KEYS, opt.search)) throw new Error(`unknown search provider ${opt.search}; choose exa, brave, or kagi`);
+  if (opt.harness !== "pi" || opt["self-check"]) throw new Error("--search is only for pi agent evals");
+  const variant = `search-${opt.search}`;
+  if (opt.variant && opt.variant !== variant) throw new Error(`--search ${opt.search} requires variant ${variant}`);
+  opt.variant = variant;
 }
 
 const config = loadConfig();
@@ -86,6 +96,11 @@ const pickModel = (m) => resolveModel(config, m, { gateway: opt.gateway });
 
 function checkKeys(harness, models) {
   if (["reference", "null"].includes(harness)) return;
+  const searchKey = opt.search && SEARCH_KEYS[opt.search];
+  if (searchKey && !process.env[searchKey]) {
+    console.error(`--search ${opt.search} needs ${searchKey}; set it explicitly`);
+    process.exit(2);
+  }
   for (const m of models) {
     const key = pickModel(m).keyEnv;
     if (key && !process.env[key]) {
@@ -116,7 +131,7 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
         const box = { ...makeSandbox(runDir, caseDef, rep), rep };
         const caseTelemetry = telemetry?.startCase({ caseDef, rep, harness, harnessVersion: adapter.version(config), model });
         const started = Date.now();
-        const r = await adapter.run({ caseDef, box, model, config, runDir, timeoutMs: caseDef.timeoutSec * 1000, telemetry: caseTelemetry });
+        const r = await adapter.run({ caseDef, box, model, config, runDir, timeoutMs: caseDef.timeoutSec * 1000, telemetry: caseTelemetry, searchProvider: opt.search });
         const wall_ms = Date.now() - started;
         writeFileSync(box.output, r.output ?? "");
         let pass = null;

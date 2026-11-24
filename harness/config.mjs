@@ -12,6 +12,13 @@ export const CONFIG_PATH = join(ROOT, "harness", "models.json");
 export const PI_SETTINGS_PATH = join(ROOT, ".pi", "settings.json");
 // pi-web-access reads its settings from pi's agent directory, like models.json.
 export const WEB_SEARCH_PATH = join(ROOT, "harness", "web-search.json");
+export const SEARCH_KEYS = { exa: null, brave: "BRAVE_API_KEY", kagi: "KAGI_API_KEY" };
+
+// An explicitly selected eval provider is strict: no fallback or model-selected alternative.
+export function webSearchSettings(provider, base = JSON.parse(readFileSync(WEB_SEARCH_PATH, "utf8"))) {
+  if (!Object.hasOwn(SEARCH_KEYS, provider)) throw new Error(`unknown search provider ${provider}; choose exa, brave, or kagi`);
+  return { ...base, provider, workflow: "none", webSearch: { ...base.webSearch, allowedProviders: [provider] } };
+}
 // The pi extension that adds gateway options pi can't send itself; .pi/settings.json lists it relative to .pi.
 export const GATEWAY_EXTENSION_PATH = join(ROOT, "harness", "gateway-options.ts");
 const GATEWAY_EXTENSION_SETTING = "../harness/gateway-options.ts";

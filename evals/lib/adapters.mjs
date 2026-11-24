@@ -9,13 +9,13 @@
 // "infra_error", "timeout", "truncated", "refused", "model_mismatch", which never count as model failures.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { GATEWAY_EXTENSION_PATH, PI_OTEL_EXTENSION_PATH, WEB_SEARCH_PATH, claudeCodeEnv, directRequest, ensureTool, generationUrl, piAgentModels, tokenPrices } from "../../harness/config.mjs";
+import { GATEWAY_EXTENSION_PATH, PI_OTEL_EXTENSION_PATH, SEARCH_KEYS, WEB_SEARCH_PATH, claudeCodeEnv, directRequest, ensureTool, generationUrl, piAgentModels, tokenPrices, webSearchSettings } from "../../harness/config.mjs";
 import { runProcess, scriptEnv } from "./sandbox.mjs";
 
 // Only these variables reach a harness: no cloud credentials, tokens, or the caller's own model settings.
 const KEY_VARS = [
   "AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
-  "EXA_API_KEY", "PARALLEL_API_KEY", "BRAVE_API_KEY", "TAVILY_API_KEY", "PERPLEXITY_API_KEY",
+  "EXA_API_KEY", "PARALLEL_API_KEY", "BRAVE_API_KEY", "KAGI_API_KEY", "TAVILY_API_KEY", "PERPLEXITY_API_KEY",
 ];
 const PASS_VARS = [
   "PATH", "LANG", "LC_ALL", "TERM", "TZ", "TMPDIR",
@@ -27,6 +27,14 @@ export function cleanEnv(home, extra = {}) {
   const env = { HOME: home, CI: "1" };
   for (const k of [...PASS_VARS, ...KEY_VARS]) if (process.env[k]) env[k] = process.env[k];
   return { ...env, ...extra };
+}
+
+export function searchEnv(env, provider) {
+  const out = { ...env };
+  for (const key of ["EXA_API_KEY", "BRAVE_API_KEY", "KAGI_API_KEY", "PARALLEL_API_KEY", "TAVILY_API_KEY", "PERPLEXITY_API_KEY"]) {
+    if (key !== SEARCH_KEYS[provider]) delete out[key];
+  }
+  return out;
 }
 
 // Compare the requested model with the one the provider says it served, ignoring provider prefixes,
@@ -125,7 +133,7 @@ export function claudeCodeCost({ modelUsage = {}, ownCost = 0, requested, billed
 const pi = {
   name: "pi",
   version: (config) => config.harnesses.pi.version,
-  async run({ caseDef, box, model, config, runDir, timeoutMs, telemetry }) {
+  async run({ caseDef, box, model, config, runDir, timeoutMs, telemetry, searchProvider }) {
     const bin = ensureTool(config.harnesses.pi);
     const agentDir = join(runDir, "pi-agent");
     if (!existsSync(join(agentDir, "models.json"))) {
@@ -138,7 +146,7 @@ const pi = {
         }
       }
       writeFileSync(join(agentDir, "models.json"), JSON.stringify(models, null, 2));
-      const web = JSON.parse(readFileSync(WEB_SEARCH_PATH, "utf8"));
+      const web = searchProvider ? webSearchSettings(searchProvider) : JSON.parse(readFileSync(WEB_SEARCH_PATH, "utf8"));
       // Behind an HTTP proxy, let the extension skip its local DNS check for proxied hosts.
       if (process.env.HTTPS_PROXY) web.ssrf = { trustEnvProxy: true };
       writeFileSync(join(agentDir, "web-search.json"), JSON.stringify(web, null, 2));
@@ -153,7 +161,9 @@ const pi = {
     if (caseDef.mode === "direct") args.push("--no-tools", "--no-context-files", "--no-extensions", "--no-skills");
     args.push("--", caseDef.prompt);
     // PI_TELEMETRY is pi's own usage reporting, unrelated to OpenTelemetry, and stays off.
-    const env = cleanEnv(join(runDir, "home"), { PI_CODING_AGENT_DIR: agentDir, PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0", ...telemetry?.env });
+    const clean = cleanEnv(join(runDir, "home"), { PI_CODING_AGENT_DIR: agentDir, PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0", ...telemetry?.env });
+    // Explicit comparisons use only the chosen search key; Exa is deliberately keyless.
+    const env = searchProvider ? searchEnv(clean, searchProvider) : clean;
 
     const r = { ...empty(), cost_source: "pi" };
     let lastAssistant = null;
