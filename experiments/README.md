@@ -19,6 +19,8 @@ A run tops up each case to the experiment's repetitions for every variant and mo
 The estimate prices each model from its gateway's public model list at list prices, before any gateway fee or surcharge.
 An agent case counts 8 turns on a growing context (a 6,000-token system prompt and tools, then 800 output and 1,200 tool-result tokens a turn), with each turn after the first reading the earlier context from the prompt cache.
 
+`make mlflow` shows every experiment's results in MLflow too, one MLflow experiment per folder and one run per results file ([MLflow](../evals/README.md#mlflow)).
+
 ## Folder format
 
 `experiments/<id>/`:
