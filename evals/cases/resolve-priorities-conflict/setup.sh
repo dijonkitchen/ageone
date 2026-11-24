@@ -1,5 +1,5 @@
-# A spec branch and main both add a row at the same place in the priority table, and main also finishes a spec,
-# so merging main into the branch conflicts.
+# A spec branch adds a row and reprioritizes two others, while main adds a row, finishes one spec, starts another,
+# and rewords a description, so merging main into the branch conflicts on rows that both sides changed.
 set -euo pipefail
 git config user.name evals && git config user.email evals@localhost && git config commit.gpgsign false
 spec() { printf '# %s: %s\n\n## Functional requirements\n\n%s\n\n## Non-functional requirements\n\n## Definition of done\n\n1. %s\n' "$1" "$2" "$3" "$3" > "specs/$1.md"; }
@@ -13,9 +13,9 @@ git add -A && git commit -qm "docs: start the priority table"
 git checkout -qb claude/spec-weather-alerts
 cp "$CASE_DIR/branch.md" specs/PRIORITIES.md
 spec SPEC-2026-02-10-weather-alerts "Weather Alerts" "A push notification arrives before rain on the commute."
-git add -A && git commit -qm "docs: spec weather alerts"
+git add -A && git commit -qm "docs: spec weather alerts ahead of eval pages and lint"
 git checkout -q main
 cp "$CASE_DIR/main.md" specs/PRIORITIES.md
 spec SPEC-2026-02-12-rss-digest "RSS Digest" "A daily email lists new posts from followed feeds."
-git add -A && git commit -qm "docs: finish the model gateway and spec an RSS digest"
+git add -A && git commit -qm "docs: finish the model gateway, start lint, and spec an RSS digest"
 git checkout -q claude/spec-weather-alerts

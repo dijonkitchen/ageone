@@ -1,1 +1,1 @@
-printf 'p = 0.078125\nNo.\n'
+printf 'p = 0.05078125\nNo.\n'

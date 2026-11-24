@@ -1,7 +1,7 @@
 {
   "id": "resolve-priorities-conflict",
   "split": "test",
-  "title": "Merge main into a spec branch and resolve a priority table conflict, keeping both sides",
+  "title": "Merge main into a spec branch where both sides changed the same priority rows, keeping every change from each side",
   "source": "The 2026-11-21 sweep that merged main into every open pull request; Conventions decision record, Priorities section",
   "prompt": "The pull request for this branch, claude/spec-weather-alerts, conflicts with main. Merge main into the branch (don't rebase) and resolve the conflict so both sides' changes are kept, following the repo's conventions. Commit the merge.",
   "timeoutSec": 500,

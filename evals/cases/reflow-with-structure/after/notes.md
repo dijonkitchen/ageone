@@ -16,3 +16,14 @@ Nothing here is final yet.
 
 Search is plain `grep` for now.
 A full-text index is a [nice to have](specs/SPEC-2026-10-01-notes.md#nice-to-haves), not a must have.
+
+## Contact
+
+Maintainer: JC  
+Reviews happen every Monday.
+Merges are squash only, so keep commits tidy.
+
+Use short slugs, e.g. `release-notes`, for branch names.
+See [the conventions][conventions] for the rest.
+
+[conventions]: ../../docs/decisions/2026-09-26-conventions.md

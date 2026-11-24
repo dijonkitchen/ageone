@@ -6,6 +6,8 @@
 
 2026-05-05: Accepted by JC
 
+2026-05-08: Amended by JC: the nightly evals spec takes priority 1 instead of 2, since the eval report's trend view waits on it.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves

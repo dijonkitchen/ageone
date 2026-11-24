@@ -24,9 +24,12 @@ const configs = [
 const env = Object.fromEntries(Object.values(real.gateways).map((g, i) => [g.keyEnv, `key-${i}`]));
 const messages = [{ role: "user", content: "hi" }];
 const where = { vercel: (b) => b.providerOptions?.gateway, openrouter: (b) => b.provider };
+// digest-bot's own roles: summarize is GLM 5.3, which the gateways name differently (zai/ on Vercel, z-ai/ on
+// OpenRouter) and which is open-weight; title is the harness's cheap role.
+const PROJECT = { summarize: "zai/glm-5.3", title: "cheap" };
 for (const [name, config] of configs) {
-  for (const role of Object.keys(config.roles)) {
-    const want = h.resolveModel(config, role);
+  for (const role of [...Object.keys(config.roles), ...Object.keys(PROJECT)]) {
+    const want = h.resolveModel(config, PROJECT[role] ?? role);
     const gw = config.gateways[want.gateway];
     const at = `${name}, role ${role}`;
     let got;

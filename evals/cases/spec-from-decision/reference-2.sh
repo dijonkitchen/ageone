@@ -19,7 +19,7 @@ n="SPEC-$EVAL_TODAY-nightly-eval-workflow"
   echo "1. A scheduled run commits results."
   echo "2. A simulated drop opens an issue."
 } > "specs/$n.md"
-row="| [$n]($n.md) | [SPEC-2026-05-01-eval-runner](SPEC-2026-05-01-eval-runner.md) | 2 | Nightly eval workflow | Medium | Open |"
+row="| [$n]($n.md) | [SPEC-2026-05-01-eval-runner](SPEC-2026-05-01-eval-runner.md) | 1 | Nightly eval workflow | Medium | Open |"
 sed -i -E 's/^(\| \[SPEC-2026-05-02-site\][^|]*\|[^|]*\| )2 /\13 /; s/^(\| \[SPEC-2026-05-03-lint\][^|]*\|[^|]*\| )3 /\14 /' specs/PRIORITIES.md
 { grep -vE '^\| \[SPEC-' specs/PRIORITIES.md | sed -e "s/^updated_at: .*/updated_at: $EVAL_TODAY/"; } > head.tmp
 { grep -E '^\| \[SPEC-' specs/PRIORITIES.md; echo "$row"; } |

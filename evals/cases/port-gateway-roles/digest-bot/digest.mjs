@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { chatRequest, loadConfig } from "./models.mjs";
 
 const prs = readFileSync(0, "utf8");
-const { url, headers, body } = chatRequest(loadConfig(), "cheap", [
+const { url, headers, body } = chatRequest(loadConfig(), "summarize", [
   { role: "user", content: `Summarize each merged pull request below in one line.\n\n${prs}` },
 ]);
 const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });

@@ -2,9 +2,9 @@
   "id": "sign-flip-p",
   "split": "train",
   "mode": "direct",
-  "title": "Compute an exact two-sided sign-flip p-value from two variants' per-case pass counts",
+  "title": "Compute an exact two-sided sign-flip p-value from two variants' per-case pass counts, near the 0.05 line",
   "source": "evals/README.md, Tuning, step 5 (per-case sign-flip significance); JC's correction of 2026-11-18 (significance, not raw differences)",
-  "prompt": "A prompt change was run as variant A and the old prompt as variant B, each with 3 repetitions of the same 9 cases. Here are the passes per case, out of 3.\n\ncase,A,B\nclaim-next-spec,3,1\nfix-broken-link,3,3\nwrite-spec,2,0\npr-title,1,2\nsort-priority-table,3,2\nadd-make-target,3,0\nweb-latest-version,0,0\namend-conventions,3,2\nrepair-agents-symlink,2,1\n\nThe change counts only when it is significant case by case: pair the variants by case, take each case's pass rate across its repetitions, and run an exact two-sided sign-flip test over the per-case differences. The p-value is the share of all ways of flipping the signs of the differences whose sum is at least as far from zero as the observed sum. The change counts at p < 0.05.\n\nReply with two lines and nothing else: the p-value to four decimal places, then yes or no for whether the change counts.",
+  "prompt": "A prompt change was run as variant A and the old prompt as variant B, each with 4 repetitions of the same 14 cases. Here are the passes per case, out of 4.\n\ncase,A,B\nadd-make-target,0,0\namend-conventions,3,1\nclaim-next-spec,3,4\nfix-broken-link,4,2\nnew-decision-record,1,2\npr-title,2,2\nread-csv-total,2,0\nrepair-agents-symlink,0,1\nsemantic-line-breaks,3,0\nsort-priority-table,4,2\nweb-latest-version,4,4\nwrite-csv-from-json,3,0\nwrite-spec,1,0\nport-gateway-roles,2,1\n\nThe change counts only when it is significant case by case: pair the variants by case, take each case's pass rate across its repetitions, and run an exact two-sided sign-flip test over the per-case differences. The p-value is the share of all ways of flipping the signs of the differences whose sum is at least as far from zero as the observed sum. The change counts at p < 0.05.\n\nReply with two lines and nothing else: the p-value to four decimal places, then yes or no for whether the change counts.",
   "timeoutSec": 300,
   "maxTurns": 1
 }

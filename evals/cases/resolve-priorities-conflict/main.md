@@ -14,5 +14,5 @@ Whenever a spec is added or updated, re-evaluate every row's priority, then upda
 | [SPEC-2026-02-01-make-setup](SPEC-2026-02-01-make-setup.md) | None | 1 | Make setup: one idempotent `make` builds the environment | Low | Done |
 | [SPEC-2026-02-02-model-gateway](SPEC-2026-02-02-model-gateway.md) | SPEC-2026-02-01-make-setup | 2 | Model gateway: every role through one gateway | Medium | Done |
 | [SPEC-2026-02-12-rss-digest](SPEC-2026-02-12-rss-digest.md) | None | 3 | RSS digest: a daily email of new posts from followed feeds | Low | Open |
-| [SPEC-2026-02-03-eval-pages](SPEC-2026-02-03-eval-pages.md) | SPEC-2026-02-02-model-gateway | 3 | Eval pages: a static site of experiment results | Medium | Open |
-| [SPEC-2026-02-04-lint](SPEC-2026-02-04-lint.md) | SPEC-2026-02-01-make-setup | 4 | Lint: check Markdown conventions | Low | Open |
+| [SPEC-2026-02-03-eval-pages](SPEC-2026-02-03-eval-pages.md) | SPEC-2026-02-02-model-gateway | 3 | Eval pages: a static site of experiment and benchmark results | Medium | Open |
+| [SPEC-2026-02-04-lint](SPEC-2026-02-04-lint.md) | SPEC-2026-02-01-make-setup | 4 | Lint: check Markdown conventions | Low | In progress (lint-agent) |

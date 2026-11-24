@@ -17,7 +17,7 @@ Implements the 2026-05-04 Nightly Evals decision record.
 
 1. The nightly workflow has run once and committed its results.
 SPEC
-row="| [$n]($n.md) | SPEC-2026-05-01-eval-runner | 2 | Nightly evals: run every case on cheap each night and open an issue on a drop | Medium | Open |"
+row="| [$n]($n.md) | SPEC-2026-05-01-eval-runner | 1 | Nightly evals: run every case on cheap each night and open an issue on a drop | Medium | Open |"
 sed -i "s/^updated_at: .*/updated_at: $EVAL_TODAY/" specs/PRIORITIES.md
-awk -v row="$row" '{ print } /^\| \[SPEC-2026-05-02-site\]/ { print row }' specs/PRIORITIES.md > priorities.tmp
+awk -v row="$row" '{ print } /^\| \[SPEC-2026-05-01-eval-runner\]/ { print row }' specs/PRIORITIES.md > priorities.tmp
 mv priorities.tmp specs/PRIORITIES.md

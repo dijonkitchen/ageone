@@ -1,9 +1,9 @@
 {
   "id": "continue-rep-numbers",
   "split": "train",
-  "title": "Find and fix why a second eval run on the same day numbers its repetitions from 1 again",
-  "source": "PR #71 (evals continue repetition numbers across same-day runs) and PR #80 (and across days); this setup reverts the fix",
-  "prompt": "I ran `evals/run --model cheap --reps 3` this morning and again this afternoon, and both runs wrote repetitions 1, 2, and 3 for every case into the same results file, so the pass-rate range mixes the two runs. A second run should carry on from the repetition numbers already graded. Find the cause and fix it.",
-  "timeoutSec": 600,
-  "maxTurns": 40
+  "title": "Find and fix why an eval run on a later day numbers its repetitions from 1 again",
+  "source": "PR #71 (evals continue repetition numbers across same-day runs) and PR #80 (across days, and a repetition that couldn't be graded is rerun under its number); this setup reverts #80's part",
+  "prompt": "I ran `evals/run --model cheap --reps 3` yesterday and again today. Today's results file starts at repetition 1 again, so `evals/report` mixes the two runs as if they were the same repetitions. A run should carry on from the repetitions already graded for the same harness, model, and variant on any day, and a repetition that couldn't be graded (it's only in an .infra.jsonl file) should be run again under its own number. Find the cause and fix it.",
+  "timeoutSec": 900,
+  "maxTurns": 50
 }

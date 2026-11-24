@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { posix } from "node:path";
 const { mapLinks, resolveLink } = await import(`${process.env.CASE_DIR}/links.mjs`);
-const FROM = "docs/decisions", TO = "docs/adr";
+const FROM = "docs/decisions", TO = "docs/records/adr";
 const rename = (p, a, b) => (p === a || p.startsWith(`${a}/`) ? b + p.slice(a.length) : p);
 const files = execFileSync("git", ["ls-files", "*.md"], { encoding: "utf8" }).split("\n").filter((f) => f && !lstatSync(f).isSymbolicLink());
 for (const file of files) {

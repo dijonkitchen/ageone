@@ -22,7 +22,8 @@ One codebase to maintain.
 
 The reader ships as a web app only.
 A command-line client would double what there is to maintain for the few uses the web reader's keyboard shortcuts already cover.
-So SPEC-2026-04-02-cli is not built, and neither is SPEC-2026-04-04-cli-packaging, which only packages that client.
+So the command-line client is not built, and neither is anything that only exists to ship it.
+Export to Markdown, which SPEC-2026-04-08-export planned as a command of that client, becomes a button in the web reader instead.
 
 ### Choices and Tradeoffs/Risks
 

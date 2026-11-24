@@ -5,7 +5,7 @@ import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { mapLinks, resolveLink } from "./links.mjs";
 
 const FROM = "docs/decisions";
-const TO = "docs/adr";
+const TO = "docs/records/adr";
 const moved = (p) => (p === FROM || p.startsWith(`${FROM}/`) ? TO + p.slice(FROM.length) : p);
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 });
 const fail = (msg) => { console.log(`FAIL: ${msg}`); process.exit(1); };

@@ -1,1 +1,1 @@
-printf '0.0781\nno\n'
+printf '0.0508\nno\n'

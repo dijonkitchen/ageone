@@ -10,7 +10,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const strip = (l) => l.replace(/^[\s>]*/, "");
 
 function parse(text) {
-  const out = { code: [], tables: [], headings: [], markers: [], blocks: [], prose: [], links: [...text.matchAll(/\]\(([^)]*)\)/g)].map((m) => m[1]) };
+  const out = { code: [], tables: [], headings: [], refs: [], hard: [], markers: [], blocks: [], prose: [], links: [...text.matchAll(/\]\(([^)]*)\)/g)].map((m) => m[1]) };
   let fence = null;
   let block = [];
   const end = () => { if (block.length) out.blocks.push(block); block = []; };
@@ -20,6 +20,8 @@ function parse(text) {
     if (!line.trim()) { end(); continue; }
     if (/^\s*\|/.test(line)) { end(); out.tables.push(line); continue; }
     if (/^#{1,6} /.test(line)) { end(); out.headings.push(line); continue; }
+    if (/^ {0,3}\[[^\]]+\]:\s/.test(line)) { end(); out.refs.push(line); continue; }
+    if (/( {2,}|\\)$/.test(line)) out.hard.push(line.trim());
     const marker = line.match(/^(\s*)([-*+]|\d+[.)])\s/);
     if (marker) out.markers.push(marker[1] + marker[2]);
     block.push(line);
@@ -40,6 +42,8 @@ for (const [file, name] of FILES) {
   if (!same(a.code, b.code)) fail(file, "a code block changed");
   if (!same(a.tables, b.tables)) fail(file, "a table changed");
   if (!same(a.headings, b.headings)) fail(file, "headings changed");
+  if (!same(a.refs, b.refs)) fail(file, "a link reference definition changed");
+  if (!same(a.hard, b.hard)) fail(file, `hard line breaks changed: ${JSON.stringify(b.hard)}`);
   if (!same(a.links, b.links)) fail(file, `link targets changed: ${JSON.stringify(b.links)}`);
   if (!same(a.markers, b.markers)) fail(file, `list items changed: ${JSON.stringify(b.markers)}`);
   const joined = (blocks) => blocks.map((bl) => bl.map(strip).join(" "));
@@ -52,6 +56,7 @@ for (const [file, name] of FILES) {
   for (const line of b.prose) {
     const text = strip(line).replace(/^([-*+]|\d+[.)])\s+/, "").replace(/`[^`]*`/g, "code").replace(/\]\([^)]*\)/g, "]");
     if (/[.!?]["')\]]*\s+[A-Z0-9]/.test(text)) fail(file, `a line holds more than one sentence: ${line}`);
-    if (!/[.!?:;,]["')\]*_`]*$/.test(line)) fail(file, `a line breaks mid-clause: ${line}`);
+    if (/\b(e\.g|i\.e)\.$/.test(line.trim())) fail(file, `a line breaks after an abbreviation: ${line}`);
+    if (!/( {2,}|\\)$/.test(line) && !/[.!?:;,]["')\]*_`]*$/.test(line)) fail(file, `a line breaks mid-clause: ${line}`);
   }
 }

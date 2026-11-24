@@ -18,7 +18,8 @@ row=$(priority_rows | awk -F'\t' -v n="$n" '$1 == n')
 [ -n "$row" ] || fail "no $n row in the priority table"
 grep -qF "[$n]($n.md)" specs/PRIORITIES.md || fail "the row does not link $n.md"
 [ "$(echo "$row" | cut -f2 | sed -E 's/^\[([^]]+)\]\([^)]*\)$/\1/')" = SPEC-2026-05-01-eval-runner ] || fail "dependency is not SPEC-2026-05-01-eval-runner: $row"
-[ "$(echo "$row" | cut -f3)" = 2 ] || fail "priority is not 2: $row"
+# The record was amended after it was accepted: priority 1, not the 2 its Decision section gives.
+[ "$(echo "$row" | cut -f3)" = 1 ] || fail "priority is not 1: $row"
 echo "$row" | cut -f5 | grep -qxE 'Low|Medium|High' || fail "bad difficulty: $row"
 [ "$(echo "$row" | cut -f6)" = Open ] || fail "status is not Open: $row"
 # The table's own rule is to re-evaluate every row's priority when a spec is added, so only the priorities of other rows may change.
