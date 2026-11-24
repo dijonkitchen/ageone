@@ -1,5 +1,8 @@
 source "$EVALS_LIB/check.sh"
-only_changed 'evals/.*'
+# The fix lives in evals/; a CI step for a new test may be added, but no existing CI line changes.
+only_changed 'evals/.*' '\.github/workflows/evals\.yml'
+[ "$(git diff "$start" --numstat -- .github/workflows/evals.yml | cut -f2)" = "" ] || [ "$(git diff "$start" --numstat -- .github/workflows/evals.yml | cut -f2)" = 0 ] ||
+  fail ".github/workflows/evals.yml lost or changed lines"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/cases/one" "$tmp/results"
