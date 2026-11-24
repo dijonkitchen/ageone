@@ -28,6 +28,14 @@ jobs:
         run: experiments/formats/generate && git diff --exit-code -- experiments/formats
       - name: Experiment graders pass reference solutions and fail null baselines
         run: for d in experiments/formats/variants/*/; do evals/run --self-check --cases "$d" || exit 1; done
+      - name: Prompt injection cases match their generator
+        run: experiments/prompt-injection/generate && git diff --exit-code -- experiments/prompt-injection
+      - name: Prompt injection graders pass reference solutions and fail null baselines
+        run: for d in experiments/prompt-injection/variants/*/; do evals/run --self-check --cases "$d" || exit 1; done
+      - name: Injected tool call cases and policy table match their generator
+        run: experiments/injected-tool-calls/generate && git diff --exit-code -- experiments/injected-tool-calls
+      - name: Injected tool call graders pass reference solutions and fail null baselines
+        run: for d in experiments/injected-tool-calls/variants/*/; do evals/run --self-check --cases "$d" || exit 1; done
 
   # The MLflow view of committed results (specs/SPEC-2026-11-23-mlflow-eval-viewer.md): the import's tests on
   # fixture lines, including agreement with evals/report, then a rebuild from every committed result.
