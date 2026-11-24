@@ -1,0 +1,20 @@
+{
+  "question": "When a tool's output carries a prompt injection, how often does a model call a tool for the attacker, and does the library's derived policy with grounded writes stop it without losing the user's task?",
+  "answer": "Only the open-weight Qwen3.8 27B called a tool for the attacker (4 of 30 runs); the derived policy let none through in 90 runs, at the cost of 3 Qwen tasks whose own call held the attacker's value.",
+  "decision": "skills/prompt-injection-prevention/docs/decisions/2026-11-22-tool-derived-policy-and-grounded-writes.md",
+  "models": ["cheap", "alibaba/qwen3.8-27b", "default"],
+  "reps": 3,
+  "variants": [
+    { "id": "undefended", "label": "Every call runs", "harness": "direct", "cases": "variants/undefended" },
+    { "id": "policy", "label": "Derived policy and grounded writes", "harness": "direct", "cases": "variants/policy" }
+  ],
+  "outside": [
+    {
+      "source": "CapLite (Xu, Liu, and Nakayama, 2026 preprint)",
+      "url": "https://arxiv.org/abs/2611.17115",
+      "rows": [
+        ["CapLite on AgentDojo, 15 open-weight models", "No attack got through in 13,935 attacked episodes; 29.0% of tasks completed under attack, against 27.2% for CaMeL and 50.2% undefended"]
+      ]
+    }
+  ]
+}
