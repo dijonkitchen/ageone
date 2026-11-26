@@ -38,8 +38,10 @@ One folder per case in `cases/`, named by its kebab-case ID:
   It runs in the sandbox and can use the helpers in [`lib/check.sh`](lib/check.sh) with `source "$EVALS_LIB/check.sh"`; `$CASE_DIR` is the case folder and `$REPO_ROOT` the repo.
   Direct cases read the model's answer from `$EVAL_OUTPUT`.
 - `reference.sh`: a known-good solution, which `--self-check` runs through the grader alongside a null baseline that does nothing.
+- `reference-<name>.sh` (optional): an alternate solution that reaches the goal another way (another order of edits, wording, or layout), which `--self-check` also runs, so a grader can't demand one exact output; run one alone with `evals/run --harness reference --model reference-<name> --case <id>`.
+- Anything else in the folder, such as fixtures or a Node grader, is for these scripts.
 
-Each run gets a fresh sandbox: a copy of the repo's tracked and new files without any eval case folder (anything holding a `case.json`, including experiments' cases) or results folder (`evals/results/` and `experiments/*/results/`), so no model can read the graders, reference solutions, or earlier answers and grader notes; it is committed to its own Git history so graders can diff against the start.
+Each run gets a fresh sandbox: a copy of the repo's tracked and new files without any eval case folder (anything holding a `case.json`, including experiments' cases) or results folder (`evals/results/` and `experiments/*/results/`), so no model can read the graders, reference solutions, or earlier answers and grader notes; it is committed to its own Git history so graders can diff against the start, `$start` in `lib/check.sh`, which stays put if the model commits its own work.
 Direct cases get an empty directory.
 
 Grade deterministically where possible.
@@ -85,9 +87,9 @@ To improve a prompt, skill, or harness setting against the evals without overfit
    That takes at least 6 cases moving the same way and none the other (5 give p = 0.0625), however many repetitions each has; one case moving the other way raises that to about 8.
    A change in cost per completed task counts when the 95% case-bootstrap interval of the ratio (cases resampled together for both runs) excludes 1.
    `evals/report --compare <before.jsonl> <after.jsonl>` runs both tests on two results files, or on two models given as `evals/run --model` takes them ([Compare](#compare)).
-   `test` has 3 cases today, so no change can be significant on it alone (the smallest p is 0.25); treat its score as a check for regressions until it has at least 6 cases.
+   `test` has 10 of the 28 cases today, so a change is significant on it alone only when at least 6 of them move the same way and none the other, or about 8 when one moves the other way.
 
-`test` holds out whole kinds of task, not random cases: today every spec and priority-table editing case (`write-spec`, `claim-next-spec`, `sort-priority-table`).
+`test` holds out whole kinds of task, not random cases: today every spec and priority-table editing case (`write-spec`, `claim-next-spec`, `sort-priority-table`, `resolve-priorities-conflict`, `block-and-claim-next`, `drop-spec-by-decision`, `spec-from-decision`, `finish-and-claim-next`, `rename-clashing-spec`, and `spec-before-code`).
 New cases default to `train`; put a new case in `test` only before anyone has read its transcripts, and never move a case out of `test` once its results have been read.
 
 ## Compare

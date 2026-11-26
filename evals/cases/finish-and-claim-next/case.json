@@ -1,0 +1,9 @@
+{
+  "id": "finish-and-claim-next",
+  "split": "test",
+  "title": "Mark a finished spec Done, reopen the spec blocked on it, and claim that one as the workflow orders them",
+  "source": "AGENTS.md agent workflow, steps 2 and 5",
+  "prompt": "You're eval-agent, and you've just finished SPEC-2026-06-02-report-json: every item of its definition of done is met and the work is merged. Record that, then claim the next spec to work on by the agent workflow in AGENTS.md. Only update the priority table.",
+  "timeoutSec": 400,
+  "maxTurns": 25
+}
