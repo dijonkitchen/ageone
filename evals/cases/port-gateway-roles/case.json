@@ -1,0 +1,9 @@
+{
+  "id": "port-gateway-roles",
+  "split": "train",
+  "title": "Port a project and its own role file from the old OpenRouter role IDs to the gateway config, working with either gateway",
+  "source": "PR #67 (every role through Vercel AI Gateway, one setting from OpenRouter) and the 2026-11-21 sweep that ported six projects off `openrouter/` role IDs",
+  "prompt": "projects/digest-bot broke when the repo moved its models to a gateway: `node projects/digest-bot/test.mjs` fails. Port it so that every request, for the harness's roles and for digest-bot's own roles in its roles.json, goes to whichever gateway harness/models.json selects, with that gateway's model ID, API key, and privacy and host routing, the same as the harness sends them. It has to keep working if `gateway` is switched to the other gateway. Keep the signature of `chatRequest(config, role, messages, env)`, and change only files in projects/digest-bot.",
+  "timeoutSec": 600,
+  "maxTurns": 40
+}

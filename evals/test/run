@@ -8,10 +8,17 @@
 //    split, and saves a transcript; that the gateway's privacy and host fields reach the request; that a gateway
 //    refusing a request is an infra error, never a model failure, while pi retries a passing outage within the
 //    turn limit; that evals/report shows train and test apart and lists failures with their transcripts; and that
-//    a second run, on the same day or a later one, continues the repetition numbers and fills any gap.
+//    a second run, on the same day or a later one, continues the repetition numbers and fills any gap; and that
+//    --self-check runs alternate solutions, failing on one the grader rejects.
+// 3. OpenTelemetry against an in-process OTLP receiver: nothing exported and no trace_id when off; when on, the
+//    span tree (run, case, pi session, turn, model call, tool call) and its attributes, metrics, trace_id in results
+//    lines, no content unless asked for, no secrets, and a run that goes on when the collector is down.
+// 4. evals/report --compare on fixture results lines: the sign-flip p-values at 6 and 5 cases, a cost ratio
+//    whose interval excludes 1, unpaired cases listed and left out, the warning under 6 differing cases, and
+//    --gate's exit codes.
 import { execFileSync, spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +26,10 @@ import { claudeCodeEnv, directRequest, gatewayRouting, loadConfig, piAgentModels
 import { claudeCodeCost, parseClaudeCode } from "../lib/adapters.mjs";
 import { sandboxFiles } from "../lib/sandbox.mjs";
 import { readRecords } from "../lib/results.mjs";
+import { signFlipP } from "../lib/compare.mjs";
 import { MOCK_BILLED, MOCK_HOST, startMock } from "./mock-provider.mjs";
+import { attrs as attrsOf, startReceiver } from "../lib/otlp-receiver.mjs";
+import { SEMCONV_VERSION, createTelemetry } from "../../harness/otel.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let failed = 0;
@@ -141,6 +151,9 @@ for (const name of rest) {
     same(sandboxFiles(files), files.slice(0, 6), "sandbox files"),
   ]);
 }
+
+// 4. evals/report --compare, on fixture results lines (no model calls; numbered as in the header).
+compareTests();
 
 // 2. The runner against a mock model, on a vendor route and on each gateway's route.
 const { server, requests, url } = await startMock();
@@ -266,8 +279,285 @@ try {
   const gapCode = await new Promise((resolve) => gap.on("close", resolve));
   const gapReps = readRecords([join(results, today)]).filter((r) => r.case === "mock-direct").map((r) => r.rep);
   report("a run fills a repetition that has no graded result", [gapCode !== 0 && `evals/run exited ${gapCode}`, same(gapReps, [4, 2], "reps")]);
+  report("no trace_id in results lines with telemetry off", [records.some((r) => "trace_id" in r) && "a record has trace_id"]);
+
+  // --self-check runs each case's alternate solutions (reference-*.sh) too, and fails on one the grader rejects.
+  const altCases = join(tmp, "alt-cases");
+  const altCase = join(altCases, "mock-alternate");
+  mkdirSync(altCase, { recursive: true });
+  writeFileSync(join(altCase, "case.json"), JSON.stringify({ id: "mock-alternate", split: "train", mode: "direct", title: "Answer 42 in any layout", prompt: "MOCK-REPLY: 42" }));
+  writeFileSync(join(altCase, "check.sh"), 'source "$EVALS_LIB/check.sh"\n[ "$(answer)" = 42 ] || fail "expected 42, got $(answer)"\n');
+  writeFileSync(join(altCase, "reference.sh"), "echo 42\n");
+  writeFileSync(join(altCase, "reference-2.sh"), "printf '\\n42\\n\\n'\n");
+  const selfCheck = () => {
+    try {
+      return { code: 0, out: execFileSync(join(here, "..", "run"), ["--self-check", "--cases", altCases], { encoding: "utf8", stdio: "pipe" }) };
+    } catch (err) {
+      return { code: err.status, out: `${err.stdout ?? ""}${err.stderr ?? ""}` };
+    }
+  };
+  const good = selfCheck();
+  report("self-check passes an alternate the grader accepts", [
+    good.code !== 0 && `exited ${good.code}: ${good.out}`,
+    !good.out.includes("1 cases: reference passes 1, alternates pass 1 of 1, null baseline passes 0") && `summary: ${good.out.trim()}`,
+  ]);
+  writeFileSync(join(altCase, "reference-3.sh"), "echo 41\n");
+  const bad = selfCheck();
+  report("self-check fails an alternate the grader rejects", [
+    bad.code === 0 && "exited 0",
+    !bad.out.includes("reference-3 fails mock-alternate: FAIL: expected 42, got 41") && `output: ${bad.out.trim()}`,
+    !bad.out.includes("alternates pass 1 of 2") && `summary: ${bad.out.trim()}`,
+  ]);
+  // --harness reference with no --model runs reference.sh; --model reference-<name> runs only that alternate.
+  const refRun = (...args) => {
+    const out = join(tmp, `ref-results-${args.join("-") || "none"}`);
+    execFileSync(join(here, "..", "run"), ["--harness", "reference", ...args, "--cases", altCases, "--results", out, "--reps", "1"], { stdio: "pipe" });
+    return readRecords(readdirSync(out).filter((f) => f.endsWith(".jsonl")).map((f) => join(out, f))).map((r) => `${r.model}:${r.pass}`);
+  };
+  report("the reference harness runs reference.sh by default", [same(refRun(), ["reference:true"], "records")]);
+  report("the reference harness runs a named alternate", [same(refRun("--model", "reference-3"), ["reference-3:false"], "records")]);
+
+  // 3. OpenTelemetry, against an in-process OTLP receiver (docs/decisions/2026-11-22-harness-opentelemetry.md).
+  await telemetryTests({ env, results: join(tmp, "otel"), models: ["mock:scripted", routes.vercel.full] });
 } finally {
   server.close();
   rmSync(tmp, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);
+
+async function runEvals(args, env) {
+  const child = spawn(join(here, "..", "run"), args, { env, stdio: ["ignore", "ignore", "pipe"] });
+  let stderr = "";
+  child.stderr.on("data", (c) => (stderr += c));
+  const code = await new Promise((resolve) => child.on("close", resolve));
+  return { code, stderr };
+}
+
+async function telemetryTests({ env: baseEnv, results, models }) {
+  const GATEWAY_SECRET = "sk-gateway-secret-0123456789";
+  const COLLECTOR_SECRET = "otel-collector-secret-0123456789";
+  const OTEL_KEYS = Object.keys(process.env).filter((k) => k.startsWith("OTEL_") || k === "TRACEPARENT" || k === "EVALS_OTEL_CAPTURE_CONTENT");
+  const clean = Object.fromEntries(Object.entries(baseEnv).filter(([k]) => !OTEL_KEYS.includes(k)));
+  const secretEnv = { ...clean, ...Object.fromEntries(Object.values(base.gateways).map((gw) => [gw.keyEnv, GATEWAY_SECRET])) };
+  const caseArgs = (harness, ids, dir) => ["--harness", harness, ...models.flatMap((m) => ["--model", m]), "--cases", join(here, "cases"), "--case", ids, "--results", dir, "--reps", "1"];
+  const recordsIn = (dir) => existsSync(dir) ? readRecords(readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f))) : [];
+  const fullModels = models.map((m) => resolveModel(base, m));
+
+  // Off: an endpoint with OTEL_SDK_DISABLED=true sends nothing and adds no trace_id.
+  {
+    const rx = await startReceiver();
+    const dir = join(results, "off");
+    const r = await runEvals(caseArgs("direct", "mock-direct", dir), { ...secretEnv, OTEL_EXPORTER_OTLP_ENDPOINT: rx.url, OTEL_SDK_DISABLED: "true" });
+    await rx.close();
+    report("telemetry off: OTEL_SDK_DISABLED=true exports nothing", [
+      r.code !== 0 && `evals/run exited ${r.code}: ${r.stderr.slice(-500)}`,
+      same(rx.requests.length, 0, "OTLP requests"),
+      recordsIn(dir).some((x) => "trace_id" in x) && "a record has trace_id",
+      !recordsIn(dir).length && "no records",
+    ]);
+  }
+
+  // On: pi and direct, each its own trace, with the span tree, attributes, metrics, and trace_id.
+  const rx = await startReceiver();
+  const dir = join(results, "on");
+  const onEnv = { ...secretEnv, OTEL_EXPORTER_OTLP_ENDPOINT: rx.url, OTEL_EXPORTER_OTLP_HEADERS: `authorization=Bearer%20${COLLECTOR_SECRET}` };
+  for (const [harness, ids] of [["pi", "mock-agent,mock-direct"], ["direct", "mock-direct"]]) {
+    const r = await runEvals(caseArgs(harness, ids, dir), onEnv);
+    if (r.code !== 0) report(`telemetry on: evals/run --harness ${harness}`, [`exited ${r.code}: ${r.stderr.slice(-1000)}`]);
+  }
+  await rx.close();
+  const spans = rx.spans;
+  const byId = new Map(spans.map((s) => [s.spanId, s]));
+  const kids = (s) => spans.filter((c) => c.parentSpanId === s.spanId);
+  const recs = recordsIn(dir);
+  const runs = spans.filter((s) => s.name === "evals.run");
+  report("telemetry on: one evals.run root per invocation, on the pinned conventions", [
+    same(runs.length, 2, "evals.run spans"),
+    runs.some((s) => s.parentSpanId) && "evals.run has a parent",
+    spans.some((s) => s.schemaUrl !== `https://opentelemetry.io/schemas/${SEMCONV_VERSION}`) && "a span lacks the pinned schema URL",
+    !rx.requests.every((q) => q.headers.authorization === `Bearer ${COLLECTOR_SECRET}`) && "OTEL_EXPORTER_OTLP_HEADERS not sent",
+  ]);
+  report("telemetry on: every results line has its case span's trace_id", [
+    !recs.length && "no records",
+    ...recs.map((x) => {
+      const span = spans.find((s) => s.name === `evals.case ${x.case}` && s.attrs["evals.harness"] === x.harness && s.attrs["evals.model"] === x.model);
+      return !span ? `no case span for ${x.harness} ${x.model} ${x.case}` : x.trace_id !== span.traceId && `${x.harness} ${x.model} ${x.case}: trace_id ${x.trace_id}, span ${span.traceId}`;
+    }),
+  ]);
+  for (const m of fullModels) {
+    for (const [harness, id] of [["pi", "mock-agent"], ["pi", "mock-direct"], ["direct", "mock-direct"]]) {
+      const rec = recs.find((x) => x.harness === harness && x.model === m.full && x.case === id);
+      const c = spans.find((s) => s.name === `evals.case ${id}` && s.attrs["evals.harness"] === harness && s.attrs["evals.model"] === m.full);
+      const problems = [];
+      if (!c || !rec) {
+        report(`telemetry on: ${harness} ${m.full} ${id} span tree`, [!c && "no case span", !rec && "no record"]);
+        continue;
+      }
+      const a = c.attrs;
+      problems.push(
+        byId.get(c.parentSpanId)?.name !== "evals.run" && "case span isn't a child of evals.run",
+        same(a["evals.case.id"], id, "case ID"), same(a["evals.case.split"], rec.split, "split"),
+        same(a["evals.harness.version"], rec.harness_version, "harness version"),
+        same(a["gen_ai.request.model"], m.id, "requested model"), same(a["gen_ai.response.model"], rec.served_model, "served model"),
+        same(a["evals.pass"], rec.pass, "pass"), same(a["evals.score"], rec.score, "score"),
+        same(a["gen_ai.usage.input_tokens"], rec.tokens_in, "input tokens"), same(a["gen_ai.usage.output_tokens"], rec.tokens_out, "output tokens"),
+        same(a["evals.cost_usd"], rec.cost_usd, "cost"), same(a["evals.turns"], rec.turns, "turns"),
+      );
+      const chats = (parent) => kids(parent).filter((s) => s.attrs["gen_ai.operation.name"] === "chat");
+      if (harness === "direct") {
+        const [call] = chats(c);
+        problems.push(!call && "no chat span under the case", call && same(call.name, `chat ${m.id}`, "chat span name"),
+          call && same(call.attrs["gen_ai.usage.output_tokens"], rec.tokens_out, "chat output tokens"));
+      } else {
+        const [agent] = kids(c).filter((s) => s.name === "invoke_agent pi");
+        const turns = agent ? kids(agent).filter((s) => s.name === "pi.turn") : [];
+        const calls = turns.flatMap(chats);
+        const tools = turns.flatMap(kids).filter((s) => s.attrs["gen_ai.operation.name"] === "execute_tool");
+        problems.push(
+          !agent && "no invoke_agent pi span under the case",
+          same(kids(c).filter((s) => s.name === "invoke_agent pi").length, agent ? 1 : 0, "invoke_agent spans (loaded twice?)"),
+          same(turns.length, rec.turns, "pi.turn spans"),
+          same(calls.length, rec.turns, "chat spans"),
+          calls.some((s) => s.name !== `chat ${m.id}` || s.attrs["gen_ai.request.model"] !== m.id) && "a chat span names another model",
+          calls.reduce((n, s) => n + (s.attrs["gen_ai.usage.output_tokens"] ?? 0), 0) !== rec.tokens_out && "chat spans' output tokens don't add up to the record's",
+          !calls.every((s) => s.attrs["gen_ai.response.finish_reasons"]?.length) && "a chat span lacks finish reasons",
+          same(tools.map((s) => s.name), id === "mock-agent" ? ["execute_tool bash"] : [], "tool spans"),
+        );
+      }
+      report(`telemetry on: ${harness} ${m.full} ${id} span tree and attributes`, problems);
+    }
+  }
+  const metric = (name) => rx.metrics.filter((x) => x.name === name).at(-1);
+  const points = (x) => x?.sum?.dataPoints ?? x?.histogram?.dataPoints ?? [];
+  report("telemetry on: token and cost counters and a case duration histogram, by harness, model, and case", [
+    ...["evals.tokens", "evals.cost", "evals.case.duration"].map((n) => !metric(n) && `no ${n}`),
+    metric("evals.case.duration") && !metric("evals.case.duration").histogram && "evals.case.duration isn't a histogram",
+    ...["evals.tokens", "evals.cost", "evals.case.duration"].flatMap((n) => points(metric(n)).map((p) => {
+      const at = attrsOf(p.attributes);
+      return !(at["evals.harness"] && at["gen_ai.request.model"] && at["evals.case.id"]) && `${n} point lacks labels: ${JSON.stringify(at)}`;
+    })),
+  ]);
+  const bodies = rx.requests.map((q) => q.body).join("\n");
+  report("telemetry on: no prompt, completion, or tool content by default", [
+    ...["MOCK-BASH", "MOCK-REPLY", "echo ok"].map((t) => bodies.includes(t) && `exported "${t}"`),
+  ]);
+  report("telemetry on: no secrets in telemetry", [
+    bodies.includes(GATEWAY_SECRET) && "exported a gateway key",
+    bodies.includes(COLLECTOR_SECRET) && "exported the collector header",
+    /authorization/i.test(bodies) && "exported an authorization field",
+  ]);
+
+  // The content flag records prompts and completions.
+  {
+    const rx2 = await startReceiver();
+    const r = await runEvals(caseArgs("direct", "mock-direct", join(results, "content")), { ...secretEnv, OTEL_EXPORTER_OTLP_ENDPOINT: rx2.url, EVALS_OTEL_CAPTURE_CONTENT: "1" });
+    await rx2.close();
+    const all = rx2.requests.map((q) => q.body).join("\n");
+    report("telemetry: EVALS_OTEL_CAPTURE_CONTENT=1 records content, still without secrets", [
+      r.code !== 0 && `evals/run exited ${r.code}`,
+      !all.includes("MOCK-REPLY: 42") && "no prompt or completion in the export",
+      all.includes(GATEWAY_SECRET) && "exported a gateway key",
+    ]);
+  }
+
+  // An unreachable collector warns once and the run goes on.
+  {
+    const dead = join(results, "dead");
+    const r = await runEvals(caseArgs("direct", "mock-direct", dead), { ...secretEnv, OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:9" });
+    const warnings = r.stderr.split("\n").filter((l) => l.startsWith("telemetry:"));
+    report("telemetry: an unreachable collector never fails a run", [
+      r.code !== 0 && `evals/run exited ${r.code}`,
+      same(recordsIn(dead).filter((x) => x.pass).length, models.length, "graded passes"),
+      same(warnings.length, 1, "warnings"),
+    ]);
+  }
+
+  // Redaction: an attribute holding a credential from the environment never leaves the process.
+  {
+    const tel = createTelemetry({ serviceName: "t", scope: "t", env: { SOME_API_KEY: GATEWAY_SECRET, OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:9" }, warn: () => {} });
+    report("telemetry: attributes holding an environment credential are redacted", [
+      same(tel.redact(`Bearer ${GATEWAY_SECRET}`), "Bearer [REDACTED]", "redacted value"),
+    ]);
+  }
+}
+
+function compareTests() {
+  const dir = mkdtempSync(join(tmpdir(), "evals-compare-"));
+  try {
+    // One line per case and repetition, in the results format evals/run writes.
+    const rec = (model, kase, rep, pass, cost, split = "train", effort = null) => JSON.stringify({ case: kase, split, harness: "pi", model, route: "mock", effort, rep, status: "ok", pass, score: pass ? 1 : 0, cost_usd: cost });
+    const write = (name, lines) => {
+      writeFileSync(join(dir, name), lines.join("\n") + "\n");
+      return join(dir, name);
+    };
+    // B passes every case; A fails the first `wins` of them and passes the rest, at a tenth of B's cost unless `cheapB`.
+    const fixture = (name, { cases = 6, wins = cases, cheapB = false, extraA = false } = {}) => {
+      const ids = Array.from({ length: cases }, (_, i) => `case-${i + 1}`);
+      return write(name, [
+        ...ids.flatMap((c, i) => [1, 2].map((rep) => rec("mock:a", c, rep, i >= wins, 0.01, i === 0 ? "test" : "train"))),
+        ...ids.flatMap((c, i) => [1, 2].map((rep) => rec("mock:b", c, rep, true, cheapB ? 0.001 : 0.01, i === 0 ? "test" : "train"))),
+        ...(extraA ? [rec("mock:a", "only-a", 1, true, 0.01)] : []),
+      ]);
+    };
+    const run = (file, ...args) => {
+      try {
+        return { code: 0, out: execFileSync(join(here, "..", "report"), ["--compare", ...args, file], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) };
+      } catch (err) {
+        return { code: err.status, out: String(err.stdout) };
+      }
+    };
+    const allRow = (out) => out.split("\n").find((l) => l.startsWith("| all |"))?.split("|").map((c) => c.trim()) ?? [];
+
+    report("sign-flip p is 0.03125 for 6 cases one way and 0.0625 for 5", [
+      same(signFlipP([1, 1, 1, 1, 1, 1]).p, 0.03125, "6 cases"),
+      same(signFlipP([0.5, 1, 1, 1, 1, 0, 0]).p, 0.0625, "5 non-zero of 7"),
+    ]);
+    const many = signFlipP(Array.from({ length: 25 }, () => 1));
+    report("sign-flip uses a seeded Monte Carlo above 20 differing cases", [many.exact && "exact", many.p >= 0.001 && `p ${many.p}`, same(signFlipP(Array.from({ length: 25 }, () => 1)).p, many.p, "same p twice")]);
+
+    const better = run(fixture("better.jsonl", { extraA: true }), "mock:a", "mock:b", "--gate");
+    report("6 cases all better: p = 0.0313, B better, and the gate passes", [
+      same(allRow(better.out).slice(2, 8), ["6", "0.0%", "100.0%", "+100.0 pts", "0.0313", "B better"], "all row"),
+      same(better.code, 0, "exit"),
+    ]);
+    report("unpaired cases are listed and left out", [
+      !better.out.includes("Only A ran (left out): only-a") && "only-a not listed",
+      same(allRow(better.out)[2], "6", "paired cases"),
+    ]);
+    report("train and test get their own rows", [
+      !/^\| train \| 5 \|/m.test(better.out) && "no train row with 5 cases",
+      !/^\| test \| 1 \|/m.test(better.out) && "no test row with 1 case",
+    ]);
+
+    const five = run(fixture("five.jsonl", { cases: 5 }), "mock:a", "mock:b", "--gate");
+    report("under 6 differing cases: a warning instead of a verdict, and the gate fails without a cost gap", [
+      !allRow(five.out)[7]?.startsWith("too few cases differ") && `verdict ${allRow(five.out)[7]}`,
+      same(five.code, 1, "exit"),
+      !five.out.includes("Gate failed: neither better nor cheaper") && five.out,
+    ]);
+
+    const cheap = run(fixture("cheap.jsonl", { cases: 8, wins: 0, cheapB: true }), "mock:a", "mock:b", "--gate");
+    const ratio = allRow(cheap.out)[10] ?? "";
+    report("a clear cost gap: the ratio's interval excludes 1, and the gate passes on cost", [
+      same(ratio, "0.10 [0.10, 0.10]", "ratio"),
+      same(allRow(cheap.out)[11], "B cheaper", "cost verdict"),
+      same(cheap.code, 0, "exit"),
+    ]);
+
+    const worse = run(fixture("worse.jsonl"), "mock:b", "mock:a", "--gate");
+    report("a significantly worse candidate fails the gate", [
+      same(allRow(worse.out)[7], "A better", "verdict"),
+      same(worse.code, 1, "exit"),
+      !worse.out.includes("significantly worse") && worse.out,
+    ]);
+
+    // Usage errors exit 2, apart from a failed gate: no runs for a side, or a side that mixes efforts.
+    const mixed = write("mixed.jsonl", [rec("mock:a", "case-1", 1, true, 0.01), rec("mock:a", "case-1", 2, true, 0.01, "train", "high"), rec("mock:b", "case-1", 1, true, 0.01)]);
+    report("usage errors exit 2", [
+      same(run(fixture("none.jsonl"), "mock:a", "mock:c", "--gate").code, 2, "no runs for B"),
+      same(run(mixed, "mock:a", "mock:b", "--gate").code, 2, "A at two efforts"),
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
