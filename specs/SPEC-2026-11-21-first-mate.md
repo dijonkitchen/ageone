@@ -51,6 +51,9 @@ So this spec adds no service: it is a bootstrap script for the box, a role promp
 
 ## Non-functional requirements
 
+- Never blocks other work: JC keeps using Claude Pro meanwhile, so nothing else waits on this spec.
+  Agents first do what needs no VM, phone, or token: `box/bootstrap` and `box/check`, tested as far as a fresh Debian container allows, `box/README.md`, and `skills/first-mate/SKILL.md`.
+  Then they set this spec to `Blocked (needs a VM, JC's phone, and git tokens)` and take the next spec; it goes back to `Open` when JC provides them.
 - No new service or long-running code of our own; if the loop can't work without one, stop and revisit the decision record (Omnara self-hosted is the named fallback).
 - Reproducible: from a fresh VM to a paired phone in under 30 minutes of JC's time, by following `box/README.md`.
 - Portable: moving the box to another host, or T3 Code to another client, is a re-run of `box/bootstrap` plus re-pairing; memory and the skill carry over unchanged except the skill's client section.
