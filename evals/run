@@ -3,7 +3,7 @@
 // See evals/README.md and specs/SPEC-2026-09-26-vendor-neutral-ai-harness.md.
 // NODE_USE_ENV_PROXY makes fetch honor HTTPS_PROXY (Node 22.21+), as in cloud sandboxes whose proxy adds the API key.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -29,13 +29,15 @@ const USAGE = `usage: evals/run [options]
   --variant <id>
   --keep              keep sandboxes for inspection
   --list              list cases and exit
-  --self-check        run every case with the reference solution (must pass) and null baseline (must fail)
+  --self-check        run every case with the reference solution and any alternates, reference-*.sh (must pass),
+                      and the null baseline (must fail)
 
 Examples:
   evals/run --self-check
   evals/run --model default --model cheap --reps 3
   evals/run --model default --gateway openrouter --reps 3
   evals/run --harness direct --model deepseek/deepseek-v4.1-flash --case read-csv-total
+  evals/run --harness reference --model reference-2 --case write-spec   # one alternate solution
 `;
 
 const { values: opt } = parseArgs({
@@ -75,9 +77,11 @@ if (opt["kagi-auth-file"] && opt.search !== "kagi") throw new Error("--kagi-auth
 const config = loadConfig();
 // Telemetry is opt-in: with no OTLP endpoint set, no telemetry code is loaded (harness/otel.mjs).
 const env = process.env;
+// The reference harness runs reference.sh unless --model names an alternate.
+const models = opt.model ?? [opt.harness === "reference" ? "reference" : "default"];
 const telemetry = (env.OTEL_EXPORTER_OTLP_ENDPOINT || env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT)
   && (await import("../harness/otel.mjs")).telemetryEnabled(env)
-  ? (await import("./lib/telemetry.mjs")).startRunTelemetry({ harness: opt["self-check"] ? "self-check" : opt.harness, models: opt.model ?? ["default"], commit: repoCommit().commit })
+  ? (await import("./lib/telemetry.mjs")).startRunTelemetry({ harness: opt["self-check"] ? "self-check" : opt.harness, models, commit: repoCommit().commit })
   : null;
 let cases = loadCases(resolve(opt.cases));
 if (opt.case) {
@@ -117,6 +121,9 @@ function checkKeys(harness, models) {
   }
 }
 
+// The reference harness runs <name>.sh from each case folder: reference.sh, or an alternate such as reference-2.sh.
+const REFERENCE_NAME = /^reference(-[a-z0-9-]+)?$/;
+
 async function runAll({ harness, models, reps, resultsDir, quiet }) {
   const adapter = ADAPTERS[harness];
   if (!adapter) throw new Error(`unknown harness: ${harness}`);
@@ -131,11 +138,15 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
   const all = { ok: [], infra: [] };
   try {
   for (const modelArg of models) {
-    const model = ["reference", "null"].includes(harness) ? { full: harness, id: harness, provider: "none", route: null, role: null, effort: null } : pickModel(modelArg);
+    if (harness === "reference" && !REFERENCE_NAME.test(modelArg)) throw new Error(`--harness reference takes reference or reference-<name>, not ${modelArg}`);
+    const baseline = harness === "reference" ? modelArg : harness;
+    const model = ["reference", "null"].includes(harness) ? { full: baseline, id: baseline, provider: "none", route: null, role: null, effort: null } : pickModel(modelArg);
+    // An alternate solution runs only on the cases that have it.
+    const scope = harness === "reference" ? runnable.filter((c) => existsSync(join(c.dir, `${model.id}.sh`))) : runnable;
     const file = resultsDir && resultsFile(resultsDir, date, harness, model.full, opt.variant);
     const done = file ? gradedReps(file) : new Map();
     const transcripts = resultsDir && transcriptsDir(resultsDir, now, harness, model.full, opt.variant);
-    for (const caseDef of runnable) {
+    for (const caseDef of scope) {
       for (const rep of freeReps(done.get(caseDef.id), reps)) {
         const box = { ...makeSandbox(runDir, caseDef, rep), rep };
         const caseTelemetry = telemetry?.startCase({ caseDef, rep, harness, harnessVersion: adapter.version(config), model });
@@ -193,16 +204,20 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
 
 if (opt["self-check"]) {
   let bad = 0;
+  // Alternates reach the goal another way, so a grader that demands one exact output fails them.
+  const alternates = [...new Set(cases.flatMap((c) => readdirSync(c.dir).filter((f) => /^reference-.+\.sh$/.test(f)).map((f) => f.slice(0, -3))))].sort();
   const ref = await runAll({ harness: "reference", models: ["reference"], reps: 1, quiet: true });
+  const alt = alternates.length ? await runAll({ harness: "reference", models: alternates, reps: 1, quiet: true }) : { ok: [], infra: [] };
   const nul = await runAll({ harness: "null", models: ["null"], reps: 1, quiet: true });
-  for (const r of [...ref.ok, ...ref.infra]) if (!r.pass) { bad++; console.error(`reference fails ${r.case}: ${r.grader_note ?? r.error ?? r.status}`); }
+  for (const r of [...ref.ok, ...ref.infra, ...alt.ok, ...alt.infra]) if (!r.pass) { bad++; console.error(`${r.model} fails ${r.case}: ${r.grader_note ?? r.error ?? r.status}`); }
   for (const r of [...nul.ok, ...nul.infra]) if (r.pass) { bad++; console.error(`null baseline passes ${r.case}: the grader accepts doing nothing`); }
-  console.log(`${cases.length} cases: reference passes ${ref.ok.filter((r) => r.pass).length}, null baseline passes ${nul.ok.filter((r) => r.pass).length}`);
+  const altRuns = alt.ok.length + alt.infra.length;
+  console.log(`${cases.length} cases: reference passes ${ref.ok.filter((r) => r.pass).length}, ${altRuns ? `alternates pass ${alt.ok.filter((r) => r.pass).length} of ${altRuns}, ` : ""}null baseline passes ${nul.ok.filter((r) => r.pass).length}`);
   await telemetry?.end();
   process.exit(bad ? 1 : 0);
 }
 
-const all = await runAll({ harness: opt.harness, models: opt.model ?? ["default"], reps: Number(opt.reps), resultsDir: resolve(opt.results) });
+const all = await runAll({ harness: opt.harness, models, reps: Number(opt.reps), resultsDir: resolve(opt.results) });
 await telemetry?.end();
 console.log(table(summarize(all.ok, all.infra)));
 if (telemetry) console.error(`trace ${telemetry.traceId}`);

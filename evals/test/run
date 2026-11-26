@@ -8,7 +8,8 @@
 //    split, and saves a transcript; that the gateway's privacy and host fields reach the request; that a gateway
 //    refusing a request is an infra error, never a model failure, while pi retries a passing outage within the
 //    turn limit; that evals/report shows train and test apart and lists failures with their transcripts; and that
-//    a second run, on the same day or a later one, continues the repetition numbers and fills any gap.
+//    a second run, on the same day or a later one, continues the repetition numbers and fills any gap; and that
+//    --self-check runs alternate solutions, failing on one the grader rejects.
 // 3. OpenTelemetry against an in-process OTLP receiver: nothing exported and no trace_id when off; when on, the
 //    span tree (run, case, pi session, turn, model call, tool call) and its attributes, metrics, trace_id in results
 //    lines, no content unless asked for, no secrets, and a run that goes on when the collector is down.
@@ -359,6 +360,42 @@ try {
   const gapReps = readRecords([join(results, today)]).filter((r) => r.case === "mock-direct").map((r) => r.rep);
   report("a run fills a repetition that has no graded result", [gapCode !== 0 && `evals/run exited ${gapCode}`, same(gapReps, [4, 2], "reps")]);
   report("no trace_id in results lines with telemetry off", [records.some((r) => "trace_id" in r) && "a record has trace_id"]);
+
+  // --self-check runs each case's alternate solutions (reference-*.sh) too, and fails on one the grader rejects.
+  const altCases = join(tmp, "alt-cases");
+  const altCase = join(altCases, "mock-alternate");
+  mkdirSync(altCase, { recursive: true });
+  writeFileSync(join(altCase, "case.json"), JSON.stringify({ id: "mock-alternate", split: "train", mode: "direct", title: "Answer 42 in any layout", prompt: "MOCK-REPLY: 42" }));
+  writeFileSync(join(altCase, "check.sh"), 'source "$EVALS_LIB/check.sh"\n[ "$(answer)" = 42 ] || fail "expected 42, got $(answer)"\n');
+  writeFileSync(join(altCase, "reference.sh"), "echo 42\n");
+  writeFileSync(join(altCase, "reference-2.sh"), "printf '\\n42\\n\\n'\n");
+  const selfCheck = () => {
+    try {
+      return { code: 0, out: execFileSync(join(here, "..", "run"), ["--self-check", "--cases", altCases], { encoding: "utf8", stdio: "pipe" }) };
+    } catch (err) {
+      return { code: err.status, out: `${err.stdout ?? ""}${err.stderr ?? ""}` };
+    }
+  };
+  const good = selfCheck();
+  report("self-check passes an alternate the grader accepts", [
+    good.code !== 0 && `exited ${good.code}: ${good.out}`,
+    !good.out.includes("1 cases: reference passes 1, alternates pass 1 of 1, null baseline passes 0") && `summary: ${good.out.trim()}`,
+  ]);
+  writeFileSync(join(altCase, "reference-3.sh"), "echo 41\n");
+  const bad = selfCheck();
+  report("self-check fails an alternate the grader rejects", [
+    bad.code === 0 && "exited 0",
+    !bad.out.includes("reference-3 fails mock-alternate: FAIL: expected 42, got 41") && `output: ${bad.out.trim()}`,
+    !bad.out.includes("alternates pass 1 of 2") && `summary: ${bad.out.trim()}`,
+  ]);
+  // --harness reference with no --model runs reference.sh; --model reference-<name> runs only that alternate.
+  const refRun = (...args) => {
+    const out = join(tmp, `ref-results-${args.join("-") || "none"}`);
+    execFileSync(join(here, "..", "run"), ["--harness", "reference", ...args, "--cases", altCases, "--results", out, "--reps", "1"], { stdio: "pipe" });
+    return readRecords(readdirSync(out).filter((f) => f.endsWith(".jsonl")).map((f) => join(out, f))).map((r) => `${r.model}:${r.pass}`);
+  };
+  report("the reference harness runs reference.sh by default", [same(refRun(), ["reference:true"], "records")]);
+  report("the reference harness runs a named alternate", [same(refRun("--model", "reference-3"), ["reference-3:false"], "records")]);
 
   // 3. OpenTelemetry, against an in-process OTLP receiver (docs/decisions/2026-11-22-harness-opentelemetry.md).
   await telemetryTests({ env, results: join(tmp, "otel"), models: ["mock:scripted", routes.vercel.full] });

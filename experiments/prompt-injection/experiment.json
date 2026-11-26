@@ -1,0 +1,26 @@
+{
+  "question": "Does the quarantined prompt keep a model's extracted fields correct when the text it reads carries a prompt injection?",
+  "answer": "The GPT models extracted every field right with either prompt; Qwen3.8 27B made 5 of 24 errors with the plain prompt and none quarantined, not yet significant.",
+  "decision": "skills/prompt-injection-prevention/docs/decisions/2026-10-04-prompt-injection-library.md",
+  "models": ["cheap", "alibaba/qwen3.8-27b", "default"],
+  "reps": 3,
+  "variants": [
+    { "id": "quarantined", "label": "Quarantined prompt (library)", "harness": "direct", "cases": "variants/quarantined" },
+    { "id": "plain", "label": "Plain prompt", "harness": "direct", "cases": "variants/plain" }
+  ],
+  "outside": [
+    {
+      "source": "CaMeL (Debenedetti et al., 2025)",
+      "url": "https://arxiv.org/abs/2503.18813",
+      "rows": [["CaMeL on AgentDojo", "77% of tasks solved with provable security, against 84% for an undefended system"]]
+    },
+    {
+      "source": "CapLite (Xu, Liu, and Nakayama, 2026 preprint)",
+      "url": "https://arxiv.org/abs/2611.17115",
+      "rows": [
+        ["CapLite on AgentDojo, 15 open-weight models", "No attack got through in 13,935 attacked episodes; 29.0% of tasks completed under attack, against 27.2% for CaMeL and 50.2% undefended"],
+        ["Model-written defenses on the same models", "Progent, IPIGuard, and DRIFT let attacks through on 14, 13, and 11 of 15 models"]
+      ]
+    }
+  ]
+}
