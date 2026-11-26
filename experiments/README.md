@@ -13,10 +13,13 @@ site/build                             # rebuild _site/ from committed files
 ```
 
 Without `--yes`, a run stops after printing the estimate.
-`--model`, `--reps`, and `--variant` override the experiment's defaults; frontier models and extra repetitions are opt-in this way.
+A run tops up each case to the experiment's repetitions for every variant and model, counting the graded runs already in `results/`, so the same command finishes a run that stopped part way (a budget cap, a lost machine) and does nothing once it's complete; runs that couldn't be graded run again.
+`--model`, `--reps` (the graded runs each case should have), and `--variant` override the experiment's defaults; frontier models and extra repetitions are opt-in this way.
 `--gateway openrouter` runs the same models through another gateway.
 The estimate prices each model from its gateway's public model list at list prices, before any gateway fee or surcharge.
 An agent case counts 8 turns on a growing context (a 6,000-token system prompt and tools, then 800 output and 1,200 tool-result tokens a turn), with each turn after the first reading the earlier context from the prompt cache.
+
+`make mlflow` shows every experiment's results in MLflow too, one MLflow experiment per folder and one run per results file ([MLflow](../evals/README.md#mlflow)).
 
 ## Folder format
 
