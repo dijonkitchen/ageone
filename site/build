@@ -144,6 +144,30 @@ function chart(byModel) {
   return `<svg viewBox="0 0 ${labelW + plotW + 50} ${h}" role="img" aria-label="Pass rate by variant and model; lines show the range across repetitions" class="chart">${parts.join("")}</svg>`;
 }
 
+// Passes out of graded runs per case, one table per model, so each variant's total can be traced to the cases behind it.
+function byCase(e) {
+  const models = modelsOf(e.ok);
+  if (!models.length) return "";
+  const split = new Map(e.ok.map((r) => [r.case, r.split ?? "train"]));
+  const cases = [...split.keys()].sort();
+  const tables = models.map((m) => {
+    const rows = cases.map((c) => {
+      const cells = e.exp.variants.map((v) => {
+        const rs = e.ok.filter((r) => r.model === m && r.case === c && r.variant === v.id);
+        return `<td>${rs.length ? `${rs.filter((r) => r.pass).length} of ${rs.length}` : "-"}</td>`;
+      });
+      return `<tr><td>${esc(c)}${split.get(c) === "test" ? ' <span class="muted">(test)</span>' : ""}</td>${cells.join("")}</tr>`;
+    });
+    return `<h3>${esc(m)}</h3>
+<div class="table"><table><tr><th>Case</th>${e.exp.variants.map((v) => `<th>${esc(v.label)}</th>`).join("")}</tr>
+${rows.join("\n")}
+</table></div>`;
+  });
+  return `<h2>By case</h2>
+<p class="muted">Passing runs out of graded runs, per case. Cases marked test are held out from tuning.</p>
+${tables.join("\n")}`;
+}
+
 const CSS = `
 :root { --bg: #fbfbfa; --fg: #1d1d1f; --muted: #5f6368; --line: #dcdcd8; --card: #ffffff; --accent: #2f6fdf; --track: #ececea; --range: #1d1d1f; }
 @media (prefers-color-scheme: dark) { :root { --bg: #16171a; --fg: #e8e8e6; --muted: #a0a4ab; --line: #34363b; --card: #1e2024; --accent: #7aa7ff; --track: #2a2c31; --range: #e8e8e6; } }
@@ -237,6 +261,7 @@ ${doc.setup ? `<h2>Setup</h2>\n${markdown(doc.setup, base)}` : ""}
 <h2>Results</h2>
 <p class="muted">Models: ${esc(exp.models.join(", "))} by default, ${esc(exp.reps)} repetitions per case. Cost per completed task is total cost over passing runs. Runs that could not be graded (infra errors, timeouts, truncation, refusals, a different served model) are counted apart and never as failures.</p>
 ${results}
+${byCase(e)}
 <h2>Conclusion</h2>
 ${doc.conclusion ? markdown(doc.conclusion, base) : "<p>None yet.</p>"}
 <h2>Not measured</h2>
