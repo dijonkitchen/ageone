@@ -1,6 +1,6 @@
 # Priorities
 
-updated_at: 2026-11-24
+updated_at: 2026-11-27
 
 Table of specs, listing their ID, dependency (if any), priority, description, difficulty, and status.
 Priority 1 is the highest.
@@ -24,6 +24,7 @@ Project specs live in `projects/<slug>/specs/` and use the template and per-proj
 | [SPEC-2026-10-05-eval-hillclimbing](SPEC-2026-10-05-eval-hillclimbing.md) | None | 3 | Eval hill-climbing: held-out test cases, transcripts kept for every run, and a failures view, so prompts and harnesses can be tuned without overfitting | Medium | Done |
 | [SPEC-2026-11-22-harder-eval-cases](SPEC-2026-11-22-harder-eval-cases.md) | SPEC-2026-10-05-eval-hillclimbing | 3 | Harder eval cases: 15 cases from the repo's own past work (merge conflicts, bugs found from their symptoms, multi-file spec edits) and JC's corrections of Claude, 7 of them held out so `test` reaches 10, each with an alternate solution, and a live calibration run showing no role passes them all | Medium | Done |
 | [SPEC-2026-10-03-stock-screener](../projects/stock-screener/specs/SPEC-2026-10-03-stock-screener.md) | SPEC-2026-09-26-make-setup | 3 | Stock screener: pulls the latest SEC EDGAR XBRL filings into 10+ years of split-adjusted per-share history (BVPS, EPS, FCF, dividends) and ratios, then filters, sorts, and ranks companies interactively by growth, consistency, and a composite score | Medium | Done |
+| [SPEC-2026-11-27-frontier-eval-cases](SPEC-2026-11-27-frontier-eval-cases.md) | SPEC-2026-11-22-harder-eval-cases | 3 | Frontier eval cases: 40 agent cases from this repo's code (features rebuilt from their specs, bugs fixed from their symptoms, changes across code, tests, and docs) aimed where `default` passes about half the time, frozen before the compared roles run them, so `default` and `frontier` at 3 repetitions can show a 20-point gap about three times in four, with a pass-rate difference interval in `evals/report --compare` | High | In progress (Claude, project thread) |
 | [SPEC-2026-10-16-mle-lab](../projects/mle-lab/specs/SPEC-2026-10-16-mle-lab.md) | SPEC-2026-09-30-projects-scaffold | 4 | ML engineering lab: forecast tomorrow's hourly ERCOT grid demand from real EIA-930 data against naive and the operator's forecast, with DuckDB features, MLflow tracking, registry, and serving, and a daily feedback loop that retrains behind an eval gate, replayable over years in minutes | Low | Done |
 | [SPEC-2026-09-30-og-trail-rebuild](../projects/og-trail/specs/SPEC-2026-09-30-og-trail-rebuild.md) | SPEC-2026-09-30-projects-scaffold | 4 | OG Trail rebuild: modern-life Oregon Trail engine, terminal and browser frontends, and agent players feeding the eval pages | Medium | Open |
 | [SPEC-2026-09-30-connect6-rebuild](../projects/connect6/specs/SPEC-2026-09-30-connect6-rebuild.md) | SPEC-2026-09-30-projects-scaffold | 4 | Connect6 rebuild: pure engine, web UI, MCTS and LLM players, and a tournament feeding the eval pages | Medium | Open |
