@@ -7,6 +7,7 @@ The sign-flip test in the Tuning section of `evals/README.md` counts cases, not 
 With 2 failed cases each, no number of repetitions gets there.
 A case tells two models apart only when its difficulty sits between them, so that the weaker one fails it some of the time.
 Today's cases test following the repo's written rules over 1 to 25 turns, which every top model mostly does.
+Even Grok 4.7, which outside benchmarks put well below both roles (32.3% on FrontierCode 2.0 at xhigh, 35 on the Artificial Analysis Intelligence Index v5.0.2), passed all 9 of these cases it ran, the 7 `test` cases among them (#92).
 Top models differ on longer work in code, where outside benchmarks put them near half (FrontierCode 2.0: Opus 5.5 at xhigh 48.8%, GPT-6.2 Astra at xhigh 48.5%, checked 2026-11-23), the band where cases separate them.
 
 How many such cases it takes comes from a scratch simulation: case difficulty spread around the two models, models that disagree on some cases beyond their overall gap, 3 repetitions per case, and the exact sign-flip test at p < 0.05.
@@ -45,6 +46,9 @@ If the roles really are close, the honest result is a narrow interval around zer
   If fewer than 15 cases come out with different pass rates for the two roles, a further batch is written, frozen, and run the same way, and the verdict covers both batches.
 - `evals/report --compare` also prints a 95% case-bootstrap interval for the pass-rate difference beside its p-value, so a result that isn't significant says which gaps the cases rule out.
 - Opus 5.5 at xhigh runs only if JC opts in after the comparison, once over the 40 cases, for its cost per passed task.
+- Grok 4.7 (`spacexai/grok-4.7`) runs once over the 40 cases if JC opts in, as a validity check fixed in advance: outside benchmarks put it well below both roles, so a set that measures the coding ability they measure ranks it below `default` and `frontier`.
+  If its pass rate comes out at or above `default`'s, the pull request says the set fails that check.
+  `cheap` can't serve as this check, since screening drops the cases it passes every time.
 - `evals/README.md` gives the new counts (68 cases, 23 of them `test`), lists the new `test` cases, and carries the power table above.
 
 ## Non-functional requirements
@@ -56,7 +60,7 @@ If the roles really are close, the honest result is a narrow interval around zer
 - `maxTurns` and `timeoutSec` leave room, up to 80 turns and 30 minutes, so running out reflects the model and not the limit.
 - The held-out rule holds for the 13 new `test` cases: their split is set before any model runs them, and nobody reads their transcripts or grader notes, only their pass and fail counts.
 - On #92's longest case, `continue-rep-numbers` (14 to 24 turns), a run billed about $0.02 for `cheap`, $0.13 for `default`, $0.47 for `frontier`, and $0.56 for Opus 5.5 at xhigh.
-  At those rates the screen costs about $3 and the comparison about $72 ($16 for `default`, $56 for `frontier`), give or take half; Opus would add about $22.
+  At those rates the screen costs about $3 and the comparison about $72 ($16 for `default`, $56 for `frontier`), give or take half; Opus would add about $22, and Grok 4.7 (about 1.5 times `frontier`'s cost per run on the 9 cases it ran) about $28.
   Check the Vercel credit balance and the team's budget cap before each role, run `default` before `frontier`, and stop once the screen and comparison together have billed $90, unless JC raises that.
 
 ## Definition of done
