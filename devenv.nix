@@ -36,7 +36,8 @@
   env.UV_PROJECT_ENVIRONMENT = lib.mkForce ".venv";
 
   enterTest = ''
-    iverilog -V 2>&1 | head -1
+    # sed, not head: head exits after one line, and under pipefail the SIGPIPE fails the test.
+    iverilog -V 2>&1 | sed -n 1p
     python --version
     uv --version
     uv run --no-project --python "$(command -v python)" python -c 'print("uv runs python")'
