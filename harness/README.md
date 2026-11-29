@@ -15,7 +15,9 @@ How agentic work in this repo reaches a model, as decided in [Vendor-Neutral AI 
 - [`pi-otel.ts`](pi-otel.ts): a pi extension that sends OpenTelemetry spans for each session, turn, model request, and tool call, on the GenAI conventions, through the dependency-free OTLP/HTTP JSON exporter in [`otel.mjs`](otel.mjs).
   It does nothing unless an OTLP endpoint is set; see [Telemetry](#telemetry).
 - [`web-search.json`](web-search.json): settings for the [pi-web-access](https://github.com/nicobailon/pi-web-access) extension, pinned to Exa (keyed with `EXA_API_KEY`, keyless otherwise).
+  Use `evals/run --search` to compare keyless Exa, Brave, and Kagi MCP without changing the default.
 - [`../.pi/settings.json`](../.pi/settings.json): pi's project settings, holding the `default` role, its effort, the gateway and telemetry extensions, and the web search package; `harness/sync` writes the first four and keeps the other keys, so the package pin is edited by hand.
+- [`../.mcp.json`](../.mcp.json) and [`../.pi/mcp.json`](../.pi/mcp.json): Kagi's hosted MCP server for other clients and pi, respectively; authenticate separately and never commit credentials.
 - `config.mjs`, `sync`, `pi`: the scripts below. `config.mjs` is the only code that knows how a gateway takes its options.
 
 ## Use
@@ -29,6 +31,8 @@ harness/sync --agent-dir ~/.pi/agent   # once: OpenRouter routing and web search
 
 pi asks to trust the project the first time, because `.pi/settings.json` loads the gateway extension and installs the web search extension.
 Outside this repo your pi doesn't load the extension, so Vercel applies only the team-wide settings below.
+Kagi MCP needs OAuth sign-in (`harness/pi mcp login kagi`); its search and extraction calls are billed separately from model costs.
+The eval runner uses the login only when its auth file is explicitly supplied ([search comparison](../evals/README.md#compare-search-providers)).
 
 The eval and experiment runners take a model as a role, a `creator/model` ID on the active gateway, or a `<route>:<model>` ID, where the route is a gateway (`openrouter:deepseek/deepseek-v4.1-flash`) or a vendor's own API (`anthropic:claude-sonnet-5`, with `ANTHROPIC_API_KEY`).
 `--gateway openrouter` on `evals/run` and `experiments/run` sends roles and plain IDs through another gateway for one run.

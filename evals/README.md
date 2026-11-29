@@ -28,6 +28,34 @@ The runner refuses to start unless the route's key is set (`AI_GATEWAY_API_KEY`,
 Harnesses get only those keys, search API keys (such as `EXA_API_KEY`), and proxy settings: no cloud credentials or tokens.
 Every request carries the gateway's privacy settings and, for open-weight models, the host allowlist ([harness](../harness/README.md)).
 
+### Compare search providers
+
+Pi's default remains Exa; compare the same model and task through Exa's keyless search, Brave, or Kagi using `--search`:
+
+```sh
+evals/run --model cheap --case web-latest-version --reps 1 --search exa
+BRAVE_API_KEY=... evals/run --model cheap --case web-latest-version --reps 1 --search brave
+evals/run --model cheap --case web-latest-version --reps 1 --search kagi --kagi-auth-file "$HOME/.pi/agent/mcp-auth.json"
+evals/report --compare cheap cheap --variant search-exa --variant-b search-brave
+```
+
+Set the model gateway key separately as usual; put no keys in git.
+Brave requires `BRAVE_API_KEY`; Kagi uses its MCP OAuth login (`harness/pi mcp login kagi`).
+For Kagi, explicitly supply the pi MCP auth file; the runner copies only its Kagi entry to the isolated agent directory, with private permissions, and removes it after the run even with `--keep`.
+A killed process can leave a temporary directory behind, and an agent with shell access can read files available to its process; use a dedicated Kagi account with a spending limit if that is a concern.
+The copied login may refresh independently of the original; if Kagi rotates refresh tokens, the original may need signing in again.
+Each run uses an isolated pi agent directory: Exa and Brave use a strict extension provider allowlist with MCP disabled; Kagi uses MCP with the web extension disabled.
+Exa is keyless even if `EXA_API_KEY` is set.
+These settings do not restrict arbitrary shell commands, and the grader checks the answer, not which tool was used: inspect transcripts before claiming a provider was used.
+The runner labels results `search-exa`, `search-brave`, or `search-kagi`, keeping them apart from the default and from one another.
+One web case is a smoke test, not enough to establish a significant quality difference.
+This compares both providers and tool interfaces; the hosted MCP server and search services can change independently of our pinned client, so note the run date and any server version reported.
+
+The result's `cost_usd` is model cost, **not search API charges**: check each provider's dashboard for the latter.
+Kagi lists [$12 per 1,000 searches and $4 per 1,000 extracted pages](https://kagi.com/api/pricing); Brave lists [$5 per 1,000 search calls](https://brave.com/search/api/).
+Keyless Exa has no API charge, subject to its service limits.
+An agent can make multiple searches per case, retries may add calls, and prices and credits can change; start with one repetition, review usage and set provider-side budgets before scaling.
+
 ## Cases
 
 One folder per case in `cases/`, named by its kebab-case ID:

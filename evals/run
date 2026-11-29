@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ROOT, loadConfig, resolveModel } from "../harness/config.mjs";
+import { ROOT, SEARCH_KEYS, kagiAuth, loadConfig, resolveModel } from "../harness/config.mjs";
 import { ADAPTERS } from "./lib/adapters.mjs";
 import { append, freeReps, gradedReps, resultsFile, summarize, table, transcriptsDir } from "./lib/results.mjs";
 import { loadCases, makeSandbox, repoCommit, scriptEnv } from "./lib/sandbox.mjs";
@@ -19,6 +19,8 @@ const USAGE = `usage: evals/run [options]
                       <route>:<model> ID (openrouter:deepseek/deepseek-v4.1-flash, anthropic:claude-sonnet-5);
                       repeatable (default: default)
   --gateway <name>    route roles and plain model IDs through this gateway instead of the one in harness/models.json
+  --search <name>     pi only: compare exa (keyless), brave, or kagi MCP; labels results search-<name>
+  --kagi-auth-file <path>  explicit pi MCP OAuth file for --search kagi
   --case <ids>        comma-separated case IDs (default: every case the harness can run)
   --reps <n>          repetitions per case and model (default: 3)
   --cases <dir>       case folder (default: evals/cases)
@@ -43,6 +45,8 @@ const { values: opt } = parseArgs({
     harness: { type: "string", default: "pi" },
     model: { type: "string", multiple: true },
     gateway: { type: "string" },
+    search: { type: "string" },
+    "kagi-auth-file": { type: "string" },
     case: { type: "string" },
     reps: { type: "string", default: "3" },
     cases: { type: "string", default: join(ROOT, "evals", "cases") },
@@ -60,6 +64,15 @@ if (opt.help) {
   console.log(USAGE);
   process.exit(0);
 }
+
+if (opt.search) {
+  if (!Object.hasOwn(SEARCH_KEYS, opt.search)) throw new Error(`unknown search provider ${opt.search}; choose exa, brave, or kagi`);
+  if (opt.harness !== "pi" || opt["self-check"]) throw new Error("--search is only for pi agent evals");
+  const variant = `search-${opt.search}`;
+  if (opt.variant && opt.variant !== variant) throw new Error(`--search ${opt.search} requires variant ${variant}`);
+  opt.variant = variant;
+}
+if (opt["kagi-auth-file"] && opt.search !== "kagi") throw new Error("--kagi-auth-file requires --search kagi");
 
 const config = loadConfig();
 // Telemetry is opt-in: with no OTLP endpoint set, no telemetry code is loaded (harness/otel.mjs).
@@ -90,6 +103,15 @@ const pickModel = (m) => resolveModel(config, m, { gateway: opt.gateway });
 
 function checkKeys(harness, models) {
   if (["reference", "null"].includes(harness)) return;
+  if (opt.search === "kagi" && !opt["kagi-auth-file"]) {
+    console.error("--search kagi needs --kagi-auth-file <path>; sign in with pi mcp login kagi first");
+    process.exit(2);
+  }
+  const searchKey = opt.search && SEARCH_KEYS[opt.search];
+  if (searchKey && !process.env[searchKey]) {
+    console.error(`--search ${opt.search} needs ${searchKey}; set it explicitly`);
+    process.exit(2);
+  }
   for (const m of models) {
     const key = pickModel(m).keyEnv;
     if (key && !process.env[key]) {
@@ -109,10 +131,12 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
   const now = new Date();
   const date = now.toISOString().slice(0, 10);
   const { commit, dirty } = repoCommit();
+  const auth = opt.search === "kagi" ? kagiAuth(resolve(opt["kagi-auth-file"])) : null;
   const runDir = mkdtempSync(join(tmpdir(), "ageone-evals-"));
   mkdirSync(join(runDir, "home"));
   const runnable = cases.filter((c) => harness !== "direct" || c.mode === "direct");
   const all = { ok: [], infra: [] };
+  try {
   for (const modelArg of models) {
     if (harness === "reference" && !REFERENCE_NAME.test(modelArg)) throw new Error(`--harness reference takes reference or reference-<name>, not ${modelArg}`);
     const baseline = harness === "reference" ? modelArg : harness;
@@ -127,7 +151,7 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
         const box = { ...makeSandbox(runDir, caseDef, rep), rep };
         const caseTelemetry = telemetry?.startCase({ caseDef, rep, harness, harnessVersion: adapter.version(config), model });
         const started = Date.now();
-        const r = await adapter.run({ caseDef, box, model, config, runDir, timeoutMs: caseDef.timeoutSec * 1000, telemetry: caseTelemetry });
+        const r = await adapter.run({ caseDef, box, model, config, runDir, timeoutMs: caseDef.timeoutSec * 1000, telemetry: caseTelemetry, searchProvider: opt.search, kagiAuth: auth });
         const wall_ms = Date.now() - started;
         writeFileSync(box.output, r.output ?? "");
         let pass = null;
@@ -169,8 +193,12 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
       }
     }
   }
-  if (!opt.keep) rmSync(runDir, { recursive: true, force: true, maxRetries: 3 });
-  else console.error(`sandboxes kept in ${runDir}`);
+  } finally {
+    // Even --keep must not leave the copied OAuth credential behind.
+    rmSync(join(runDir, "pi-agent", "mcp-auth.json"), { force: true });
+    if (!opt.keep) rmSync(runDir, { recursive: true, force: true, maxRetries: 3 });
+    else console.error(`sandboxes kept in ${runDir}`);
+  }
   return all;
 }
 

@@ -12,6 +12,24 @@ export const CONFIG_PATH = join(ROOT, "harness", "models.json");
 export const PI_SETTINGS_PATH = join(ROOT, ".pi", "settings.json");
 // pi-web-access reads its settings from pi's agent directory, like models.json.
 export const WEB_SEARCH_PATH = join(ROOT, "harness", "web-search.json");
+export const SEARCH_KEYS = { exa: null, brave: "BRAVE_API_KEY", kagi: null };
+export const KAGI_MCP_URL = "https://mcp.kagi.com/mcp";
+export const KAGI_AUTH_ID = `mcp__kagi|${KAGI_MCP_URL}`;
+
+// Copy only the explicit Kagi login, never the caller's other MCP credentials.
+export function kagiAuth(path) {
+  const auth = JSON.parse(readFileSync(path, "utf8"));
+  if (!auth[KAGI_AUTH_ID] || auth[KAGI_AUTH_ID].serverUrl !== KAGI_MCP_URL || !auth[KAGI_AUTH_ID].tokens) {
+    throw new Error("Kagi MCP OAuth login not found in the supplied auth file; sign in with pi mcp login kagi");
+  }
+  return { [KAGI_AUTH_ID]: auth[KAGI_AUTH_ID] };
+}
+
+// Exa and Brave comparisons pin the extension to one provider; Kagi uses MCP instead.
+export function webSearchSettings(provider, base = JSON.parse(readFileSync(WEB_SEARCH_PATH, "utf8"))) {
+  if (!["exa", "brave"].includes(provider)) throw new Error(`unknown extension search provider ${provider}; choose exa or brave`);
+  return { ...base, provider, workflow: "none", webSearch: { ...base.webSearch, allowedProviders: [provider] } };
+}
 // The pi extension that adds gateway options pi can't send itself; .pi/settings.json lists it relative to .pi.
 export const GATEWAY_EXTENSION_PATH = join(ROOT, "harness", "gateway-options.ts");
 const GATEWAY_EXTENSION_SETTING = "../harness/gateway-options.ts";

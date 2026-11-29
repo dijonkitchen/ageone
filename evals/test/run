@@ -18,16 +18,17 @@
 //    --gate's exit codes.
 import { execFileSync, spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { claudeCodeEnv, directRequest, gatewayRouting, loadConfig, piAgentModels, piProjectSettings, piRequestFields, resolveModel } from "../../harness/config.mjs";
-import { claudeCodeCost, parseClaudeCode } from "../lib/adapters.mjs";
+import { KAGI_AUTH_ID, KAGI_MCP_URL, SEARCH_KEYS, claudeCodeEnv, directRequest, gatewayRouting, kagiAuth, loadConfig, piAgentModels, piProjectSettings, piRequestFields, resolveModel, webSearchSettings } from "../../harness/config.mjs";
+import { claudeCodeCost, parseClaudeCode, searchEnv } from "../lib/adapters.mjs";
 import { sandboxFiles } from "../lib/sandbox.mjs";
 import { readRecords } from "../lib/results.mjs";
 import { signFlipP } from "../lib/compare.mjs";
 import { MOCK_BILLED, MOCK_HOST, startMock } from "./mock-provider.mjs";
+import { startMockMcp } from "./mock-mcp.mjs";
 import { attrs as attrsOf, startReceiver } from "../lib/otlp-receiver.mjs";
 import { SEMCONV_VERSION, createTelemetry } from "../../harness/otel.mjs";
 
@@ -39,6 +40,26 @@ function report(name, problems) {
   failed += problems.length ? 1 : 0;
 }
 const same = (a, b, what) => !isDeepStrictEqual(a, b) && `${what}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`;
+
+// Search comparisons pin one provider and never commit credentials or allow a fallback.
+for (const provider of ["exa", "brave"]) {
+  const settings = webSearchSettings(provider);
+  const env = { EXA_API_KEY: "exa", BRAVE_API_KEY: "brave", KAGI_API_KEY: "kagi", PARALLEL_API_KEY: "parallel", AI_GATEWAY_API_KEY: "model" };
+  const expected = { AI_GATEWAY_API_KEY: "model", ...(SEARCH_KEYS[provider] ? { [SEARCH_KEYS[provider]]: provider } : {}) };
+  report(`search ${provider}: strict provider and no credentials`, [
+    same(settings.provider, provider, "provider"),
+    same(settings.webSearch.allowedProviders, [provider], "allowed providers"),
+    same(settings.workflow, "none", "workflow"),
+    same(searchEnv(env, provider), expected, "search environment"),
+    /api.?key/i.test(JSON.stringify(settings)) && "search config contains a key field",
+  ]);
+}
+try {
+  webSearchSettings("unknown");
+  report("unknown search provider is rejected", ["accepted unknown provider"]);
+} catch {
+  report("unknown search provider is rejected", []);
+}
 
 // 1. Gateway settings, with no model calls.
 const base = loadConfig();
@@ -176,6 +197,65 @@ try {
     const child = spawn(join(here, "..", "run"), ["--harness", harness, ...models.flatMap((m) => ["--model", m]), "--cases", join(here, "cases"), "--results", results, "--reps", "1"], { env, stdio: "inherit" });
     const code = await new Promise((resolve) => child.on("close", resolve));
     if (code !== 0) throw new Error(`evals/run --harness ${harness} exited ${code}`);
+  }
+  // Exercise every selection through the actual pi adapter with fake keys and a local model.
+  // No search tool is called, so the test cannot bill a provider.
+  for (const provider of ["exa", "brave"]) {
+    const out = join(tmp, `search-${provider}`);
+    const before = requests.length;
+    const child = spawn(join(here, "..", "run"), ["--model", "mock:scripted", "--cases", join(here, "cases"), "--case", "mock-agent", "--results", out, "--reps", "1", "--search", provider], {
+      env: { ...env, BRAVE_API_KEY: "mock", KAGI_API_KEY: "mock" }, stdio: "ignore",
+    });
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    const searchFiles = existsSync(out) ? readdirSync(out).filter((f) => f.endsWith(".jsonl") && !f.endsWith(".infra.jsonl")).map((f) => join(out, f)) : [];
+    const rows = readRecords(searchFiles);
+    const names = requests.slice(before).flatMap((r) => (r.tools ?? []).map((t) => t.function?.name));
+    report(`search ${provider}: pi loads web tools and labels results`, [
+      code !== 0 && `runner exited ${code}`,
+      !rows.some((r) => r.variant === `search-${provider}` && r.pass) && "no passing labelled record",
+      !names.some((name) => name === "web_enable" || name === "web_search") && `web tools missing: ${names.join(",")}`,
+    ]);
+  }
+  // Kagi uses pi's MCP, not the web extension. A local MCP server and fake OAuth record test
+  // discovery, labelled results, selective credential copying, and cleanup without a paid call.
+  {
+    const mcp = await startMockMcp();
+    try {
+      const authFile = join(tmp, "mcp-auth.json");
+      const fake = { serverUrl: KAGI_MCP_URL, tokens: { access_token: "mock" } };
+      writeFileSync(authFile, JSON.stringify({ [KAGI_AUTH_ID]: fake, "other-server": { token: "must-not-copy" } }));
+      report("Kagi auth copies only its own server", [same(kagiAuth(authFile), { [KAGI_AUTH_ID]: fake }, "auth")]);
+      const caseRoot = join(tmp, "mcp-cases");
+      const caseDir = join(caseRoot, "mock-agent");
+      mkdirSync(caseRoot);
+      cpSync(join(here, "cases", "mock-agent"), caseDir, { recursive: true });
+      const config = JSON.stringify({ mcpServers: { kagi: { url: mcp.url, exposure: "codemode", description: "Search the web" } } });
+      writeFileSync(join(caseDir, "setup.sh"), `mkdir -p .pi\nprintf '%s\\n' '${config}' > .pi/mcp.json\n`);
+      const def = JSON.parse(readFileSync(join(caseDir, "case.json"), "utf8"));
+      def.prompt = `MOCK-TOOLS: ${JSON.stringify([{ name: "codemode", arguments: { code: 'text(await describeNamespace("mcp__kagi"));' } }, { name: "bash", arguments: { command: "echo ok > out.txt" } }])}`;
+      writeFileSync(join(caseDir, "case.json"), JSON.stringify(def));
+      const out = join(tmp, "search-kagi");
+      const before = requests.length;
+      const child = spawn(join(here, "..", "run"), ["--model", "mock:scripted", "--cases", caseRoot, "--case", "mock-agent", "--results", out, "--reps", "1", "--search", "kagi", "--kagi-auth-file", authFile, "--keep"], { env, stdio: ["ignore", "ignore", "pipe"] });
+      let stderr = "";
+      child.stderr.on("data", (data) => { stderr += data; });
+      const code = await new Promise((resolve) => child.on("close", resolve));
+      const searchFiles = existsSync(out) ? readdirSync(out).filter((f) => f.endsWith(".jsonl") && !f.endsWith(".infra.jsonl")).map((f) => join(out, f)) : [];
+      const rows = readRecords(searchFiles);
+      const names = requests.slice(before).flatMap((r) => (r.tools ?? []).map((t) => t.function?.name));
+      const kept = stderr.match(/sandboxes kept in (.+)/)?.[1];
+      report("search kagi: MCP tools, labels, and OAuth cleanup", [
+        code !== 0 && `runner exited ${code}: ${stderr.slice(-500)}`,
+        !rows.some((r) => r.variant === "search-kagi" && r.pass) && "no passing labelled record",
+        !names.includes("codemode") && `codemode missing: ${names.join(",")}`,
+        !rows.some((r) => r.transcript && readFileSync(join(out, r.transcript), "utf8").includes("kagi_search_fetch")) && "Kagi MCP tool not discoverable through codemode",
+        names.some((name) => name === "web_enable" || name === "web_search") && "web extension was loaded",
+        !mcp.calls.includes("tools/list") && "MCP tools were not discovered",
+        !kept && "no kept sandbox path",
+        kept && existsSync(join(kept, "pi-agent", "mcp-auth.json")) && "OAuth credential left behind",
+      ]);
+      if (kept) rmSync(kept, { recursive: true, force: true });
+    } finally { await new Promise((resolve) => mcp.server.close(resolve)); }
   }
   const files = readdirSync(results).filter((f) => f.endsWith(".jsonl")).map((f) => join(results, f));
   const infra = readRecords(files.filter((f) => f.endsWith(".infra.jsonl")));
