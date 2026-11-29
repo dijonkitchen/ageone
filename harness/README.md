@@ -12,8 +12,10 @@ How agentic work in this repo reaches a model, as decided in [Vendor-Neutral AI 
   - `harnesses` pins each harness's version.
 - [`gateway-options.ts`](gateway-options.ts): a pi extension that adds the gateway's privacy and host options to each request pi can't route itself.
   pi's built-in Vercel provider speaks the Anthropic Messages API and sends no Vercel options, so this is what sends zero data retention and the host allowlist on Vercel; OpenRouter's routing goes through pi's `models.json` instead.
+- [`pi-otel.ts`](pi-otel.ts): a pi extension that sends OpenTelemetry spans for each session, turn, model request, and tool call, on the GenAI conventions, through the dependency-free OTLP/HTTP JSON exporter in [`otel.mjs`](otel.mjs).
+  It does nothing unless an OTLP endpoint is set; see [Telemetry](#telemetry).
 - [`web-search.json`](web-search.json): settings for the [pi-web-access](https://github.com/nicobailon/pi-web-access) extension, pinned to Exa (keyed with `EXA_API_KEY`, keyless otherwise).
-- [`../.pi/settings.json`](../.pi/settings.json): pi's project settings, holding the `default` role, its effort, the gateway extension, and the web search package; `harness/sync` writes the first three and keeps the other keys, so the package pin is edited by hand.
+- [`../.pi/settings.json`](../.pi/settings.json): pi's project settings, holding the `default` role, its effort, the gateway and telemetry extensions, and the web search package; `harness/sync` writes the first four and keeps the other keys, so the package pin is edited by hand.
 - `config.mjs`, `sync`, `pi`: the scripts below. `config.mjs` is the only code that knows how a gateway takes its options.
 
 ## Use
@@ -31,12 +33,27 @@ Outside this repo your pi doesn't load the extension, so Vercel applies only the
 The eval and experiment runners take a model as a role, a `creator/model` ID on the active gateway, or a `<route>:<model>` ID, where the route is a gateway (`openrouter:deepseek/deepseek-v4.1-flash`) or a vendor's own API (`anthropic:claude-sonnet-5`, with `ANTHROPIC_API_KEY`).
 `--gateway openrouter` on `evals/run` and `experiments/run` sends roles and plain IDs through another gateway for one run.
 
+## Telemetry
+
+pi in this repo sends OpenTelemetry spans when an OTLP/HTTP endpoint is set, and nothing otherwise:
+
+```sh
+make traces                                                         # local backend on 127.0.0.1:4318, in another shell
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 harness/pi -p "..."
+```
+
+`TRACEPARENT`, when set, makes the session a child of that span, which is how `evals/run` nests pi under each case.
+Content (prompts, completions, tool arguments and results) is recorded only with `EVALS_OTEL_CAPTURE_CONTENT=1`.
+The span tree, metrics, and privacy rules are in [evals/README.md](../evals/README.md#telemetry).
+
 ## Change a model
 
 1. Edit the role in `models.json`, using a gateway-neutral ID from Vercel's [model list](https://vercel.com/ai-gateway/models).
    If OpenRouter names it differently, add the pair to `gateways.openrouter.modelIds`.
 2. Run `harness/sync`, which mirrors `default` into `.pi/settings.json`; CI fails when they disagree.
-3. Run the evals on the new model before relying on it ([evals](../evals/README.md)).
+3. Run the evals on the new model before relying on it ([evals](../evals/README.md)), then gate the change against the current model with `evals/report --compare <current> <new> --gate` and put its output in the pull request.
+   It passes only when the new model's pass rate isn't significantly worse and it is significantly better or significantly cheaper per passed task ([Compare](../evals/README.md#compare)).
+   A role may change without passing only when the pull request says why, as for `frontier` and `judge`, which follow outside benchmarks when our cases tie.
 
 An open-weight model gets the host allowlist only when its ID is in `openWeightModels`.
 The allowlist is a hard filter on both gateways: if no listed host can serve the model, the request fails instead of falling back.
@@ -56,8 +73,10 @@ Nothing else changes: `evals/test/run` checks both gateways' settings, requests,
 
 Vercel:
 
+- Add a card to the Vercel team: until then every request fails with `403 customer_verification_required`, even on free credits.
 - Buy AI Gateway credits (or use a Pro or Enterprise plan).
   Zero data retention needs a paid account, and free credits don't count, so requests fail with a `403` until then.
+  The free tier ($5 every 30 days, which ends when you buy credits) doesn't serve any of the role models either.
 - In the AI Gateway settings, turn on **Zero Data Retention** and **Disallow Prompt Training** for the team.
   The harness already asks for zero data retention on each request, which is free; the team-wide setting ($0.10 per 1,000 requests) is the backstop for pi outside this repo and other tools.
   Team-wide disallow prompt training is free.

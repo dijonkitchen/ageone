@@ -1,11 +1,12 @@
 {
   "defaultProvider": "vercel-ai-gateway",
-  "defaultModel": "anthropic/claude-sonnet-5",
+  "defaultModel": "openai/gpt-6.1-terra",
   "packages": [
     "npm:pi-web-access@0.33.0"
   ],
   "defaultThinkingLevel": "medium",
   "extensions": [
-    "../harness/gateway-options.ts"
+    "../harness/gateway-options.ts",
+    "../harness/pi-otel.ts"
   ]
 }

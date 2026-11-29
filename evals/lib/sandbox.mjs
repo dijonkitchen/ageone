@@ -16,9 +16,13 @@ export function git(cwd, ...args) {
 
 export function repoCommit() {
   const commit = git(ROOT, "rev-parse", "HEAD");
-  const dirty = git(ROOT, "status", "--porcelain").length > 0;
+  // Results a run is writing aren't code, so they don't make the tree dirty.
+  const dirty = git(ROOT, "status", "--porcelain", "--", ".", ":(exclude,glob)evals/results/**", ":(exclude,glob)experiments/*/results/**").length > 0;
   return { commit, dirty };
 }
+
+// Tune on train cases only; test cases hold out whole kinds of task (docs/decisions/2026-10-05-eval-hillclimbing.md).
+export const SPLITS = ["train", "test"];
 
 export function loadCases(casesDir) {
   return readdirSync(casesDir, { withFileTypes: true })
@@ -27,21 +31,28 @@ export function loadCases(casesDir) {
       const dir = join(casesDir, d.name);
       const def = JSON.parse(readFileSync(join(dir, "case.json"), "utf8"));
       if (def.id !== d.name) throw new Error(`${dir}: id ${def.id} does not match its folder`);
-      return { mode: "agent", timeoutSec: 600, maxTurns: 40, needs: [], ...def, dir };
+      if (def.split !== undefined && !SPLITS.includes(def.split)) throw new Error(`${dir}: split must be ${SPLITS.join(" or ")}, not ${def.split}`);
+      return { mode: "agent", split: "train", timeoutSec: 600, maxTurns: 40, needs: [], ...def, dir };
     })
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
-// Tracked and new files of the working tree, minus eval cases and results so no agent can read the graders,
-// reference solutions, or earlier answers.
+// Of the repo's files, the ones an agent case's sandbox gets: none from an eval case folder (any folder holding a
+// case.json, wherever it lives: graders and reference solutions) or from a results folder of the evals or an
+// experiment (earlier answers, grader notes, and transcripts), so no agent can read how it will be graded.
+export function sandboxFiles(files) {
+  const caseDirs = files.filter((f) => /(^|\/)case\.json$/.test(f)).map((f) => f.slice(0, -"case.json".length)).filter(Boolean);
+  return files.filter((f) => f && !/^(evals|experiments\/[^/]+)\/results\//.test(f) && !/^evals\/cases\//.test(f) && !caseDirs.some((d) => f.startsWith(d)));
+}
+
+// Tracked and new files of the working tree, as sandboxFiles allows.
 export function makeSandbox(runDir, caseDef, rep) {
   const dir = mkdtempSync(join(runDir, `${caseDef.id}-${rep}-`));
   const work = join(dir, "work");
   mkdirSync(work);
   if (caseDef.mode === "agent") {
-    const files = git(ROOT, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-      .split("\0")
-      .filter((f) => f && !/^evals\/(cases|results)\//.test(f) && existsSync(join(ROOT, f)));
+    const files = sandboxFiles(git(ROOT, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0"))
+      .filter((f) => existsSync(join(ROOT, f)));
     const tar = execFileSync("tar", ["-c", "--null", "-T", "-", "-f", "-"], { cwd: ROOT, input: files.join("\0"), maxBuffer: 1 << 30 });
     execFileSync("tar", ["-x", "-f", "-"], { cwd: work, input: tar });
   }
@@ -58,10 +69,12 @@ export function makeSandbox(runDir, caseDef, rep) {
 }
 
 // Setup, reference, and grader scripts get the case folder, the grader helpers (source "$EVALS_LIB/check.sh"),
-// the repo root, and today's date.
+// the repo root, and today's date. They need no network, so not the runner's NODE_USE_ENV_PROXY either, whose
+// warning would push a Node grader's own message out of the recorded grader note.
 export function scriptEnv(caseDef, extra = {}) {
+  const { NODE_USE_ENV_PROXY, ...env } = process.env;
   return {
-    ...process.env,
+    ...env,
     CASE_DIR: caseDef.dir,
     EVALS_LIB: join(ROOT, "evals", "lib"),
     REPO_ROOT: ROOT,

@@ -1,0 +1,9 @@
+{
+  "id": "fix-moved-links",
+  "split": "train",
+  "title": "After a folder move, fix every relative Markdown link it broke across the repo, and only those",
+  "source": "PR #15 (the stock screener moved to projects/stock-screener and its links were fixed by hand); Conventions decision record (plain relative Markdown links)",
+  "prompt": "I moved docs/decisions to docs/records/adr. Fix every relative Markdown link that the move broke, in every Markdown file, so each one points at the same file or folder as before. Don't move anything back, and leave everything else as it is, including mentions of the path in prose or code, which I'll update separately.",
+  "timeoutSec": 900,
+  "maxTurns": 60
+}

@@ -11,3 +11,12 @@ devenv.local.yaml
 
 # Built eval and benchmark pages (site/build)
 _site/
+
+# Eval transcripts stay local (evals/results/ and experiments/*/results/); only results lines are committed
+**/results/transcripts/
+
+# Packages pi installs for this project from .pi/settings.json (pi writes its own .gitignore there)
+.pi/npm/
+
+# The scratch MLflow store `make mlflow` rebuilds from committed results (evals/README.md#mlflow)
+/.mlflow/
