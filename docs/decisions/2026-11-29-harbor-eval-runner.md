@@ -3,6 +3,8 @@
 ## Status timeline
 
 2026-11-29: Proposed by Claude, at JC's request
+2026-11-29: Accepted by JC, who merged it ([#96](https://github.com/dijonkitchen/ageone/pull/96))
+2026-11-30: Amended by Claude, while implementing [SPEC-2026-11-29-harbor-eval-runner](../../specs/SPEC-2026-11-29-harbor-eval-runner.md): single-call cases stay on this machine, since they run no tools; `evals/run` builds the images itself and Harbor runs them as prebuilt images; pi and Claude Code run as Harbor's own agents, with pi's privacy extension loaded from its own settings; and other Harbor agents get the gateway's list price when they report no cost.
 
 ## Objective Context
 

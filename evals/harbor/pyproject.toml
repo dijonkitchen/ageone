@@ -1,0 +1,9 @@
+# Harbor runs every eval case in its own container behind evals/run (specs/SPEC-2026-11-29-harbor-eval-runner.md).
+[project]
+name = "evals-harbor"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["harbor==0.27.0"]
+
+[tool.uv]
+package = false

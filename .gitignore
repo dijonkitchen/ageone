@@ -20,3 +20,7 @@ _site/
 
 # The scratch MLflow store `make mlflow` rebuilds from committed results (evals/README.md#mlflow)
 /.mlflow/
+
+# Harbor's locked environment and what evals/run builds for it: tasks, job folders, image contexts (evals/lib/harbor.mjs)
+/evals/harbor/.venv/
+/evals/harbor/build/
