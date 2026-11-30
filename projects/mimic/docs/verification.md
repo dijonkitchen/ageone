@@ -176,30 +176,34 @@ sample point drifted when slowed with the clock divider (now slowed with ticks p
 ## Hardening
 
 Tiny Tapeout's flow (LibreLane 3.1.0.dev4, IHP SG13CMOS5L, 8x4 tiles: 1724 x 711 µm) on this
-design, with the settings in `src/config.json` and the [area and timing decision](decisions/2026-11-13-mimic-area.md).
+design, with the settings in `src/config.json`, the [area and timing decision](decisions/2026-11-13-mimic-area.md)
+and the [slow-corner decision](decisions/2026-11-30-mimic-slow-corner.md).
 With four state machines the chip did not route; with three ([decision](decisions/2026-11-14-mimic-three-sms.md)) it does.
 
 | Stage | Result |
 |---|---|
 | Synthesis (Yosys, `AREA 0`) | 29,572 cells, 410,952 µm²: 1,880 flip-flops, 2,048 memory latches |
-| Placement (target density 55%) | 34% utilization; 38% after fanout buffers (the library allows a fanout of 8) and repeaters on wires over 400 µm |
+| Placement (target density 55%, timing-driven, [calibrated wire estimates](decisions/2026-11-30-mimic-slow-corner.md)) | 37% utilization; 38% after fanout buffers (the library allows a fanout of 8) and repeaters on wires over 400 µm |
 | Clock tree | 221 clock buffers, one tree |
-| Timing repair after the clock tree, all three corners at 16.6 ns (60 MHz) | 38,367 cells, 504,438 µm², 42% utilization |
-| Global routing (Metal2-Metal4) | 53 seconds; Metal3 57% used, about 100 overflow (four SMs: 5,210) |
-| Repair after global routing: slew, capacitance, long wires, setup with routing parasitics | 720 repeaters on 613 long wires; setup met at every corner on the estimate; 39,164 cells, 514,898 µm², 43% |
-| Detailed routing | **0 violations** after 19 passes (37,215 after the first), 1 h 9 min; 0 antenna violations after one repair round; 2.69 m of wire |
-| Sign-off timing at 60 MHz, extracted parasitics | Typical (1.20 V, 25 °C): setup +0.13 ns, hold +0.29 ns. Fast (1.32 V, −40 °C): setup +5.86 ns, hold +0.11 ns. Slow (1.08 V, 125 °C): setup −9.63 ns on 1,184 endpoints (about 38 MHz), hold +0.60 ns |
-| Electrical | 24 max-slew and 3 max-capacitance violations at the slow corner (272 and 29 before the post-routing repairs) |
+| Timing repair after the clock tree, all three corners at 16.6 ns (60 MHz) with a 1.5 ns margin | 37,812 cells, 503,081 µm², 42% utilization |
+| Global routing (Metal2-Metal4) | 47 seconds; Metal3 60% used, 3 overflow (four SMs: 5,210) |
+| Repair after global routing: slew, capacitance, long wires, setup with routing parasitics | 404 repeaters on 361 nets; setup met at the typical and fast corners on the estimate, −0.41 ns at the slow one; 38,859 cells, 520,914 µm², 43% |
+| Detailed routing | **0 violations** (29,886 after the first pass), 1 h 50 min beside another run on four cores; 0 antenna violations after one repair round; 2.65 m of wire |
+| Sign-off timing at 60 MHz, extracted parasitics | Typical (1.20 V, 25 °C): setup +6.12 ns, hold +0.22 ns. Fast (1.32 V, −40 °C): setup +9.59 ns, hold +0.06 ns. Slow (1.08 V, 125 °C): setup −0.03 ns on 2 endpoints against the 16.6 ns target (it needs 16.63 ns, 60.1 MHz), hold +0.51 ns |
+| Electrical | 0 max-slew and 0 max-capacitance violations at every corner (24 and 3 at the slow corner before the calibrated estimates) |
 | LVS (netgen) and overlaps | The layout matches the netlist; 0 errors, 0 illegal overlaps |
-| Power (typical, OpenSTA estimate) | 10.1 mW |
-| Gate level, routed netlist (fill, decap and antenna cells included) | All 41 scenarios pass in lockstep with the model |
-| Tiny Tapeout precheck (IHP's KLayout DRC deck, pins, boundary, layers, cell names, Verilog) | **Passes**: every check, 0 DRC violations (2 h 15 min, most of it the DRC deck's connectivity) |
+| Power (typical, OpenSTA estimate) | 10.3 mW |
+| Gate level, routed netlist (fill, decap and antenna cells included) | All 41 scenarios pass in lockstep with the model (29 min) |
+| Tiny Tapeout precheck (tt-support-tools of 2026-11-29: IHP's KLayout DRC deck, pins, boundary, layers, cell names, Verilog) | **Passes**: every check, 0 DRC violations (1 h 35 min with KLayout 0.30.14, most of it the DRC deck's connectivity) |
 
-The chip is rated for 60 MHz at the typical corner, where the demo board runs it, and LibreLane's
-setup check covers the typical and fast corners (`SETUP_VIOLATION_CORNERS`). At the slow corner
-it needs about 38 MHz: everything but 10BASE-T works there. The worst slow paths run through a
-few long nets that timing repair restructured after the repeaters went in (one is 2.4 mm from a
-single small gate); closing them is the next step.
+60 MHz holds at every corner. At the slow corner the chip needs 16.63 ns, inside 60 MHz's
+16.67 ns period but 28 ps over the flow's 16.6 ns target on two paths, so LibreLane's setup check
+(`SETUP_VIOLATION_CORNERS`) enforces the typical and fast corners and reports the slow one. Those
+two paths cross a chain of 44 buffers that OpenROAD's setup repair inserted after global routing
+and that no hold check needs. Until 2026-11-30 the slow corner needed about 38 MHz: every
+estimate before routing used half the wire capacitance that routes, because the PDK's LibreLane
+configuration gives none and the tech LEF leaves out coupling. The
+[slow-corner decision](decisions/2026-11-30-mimic-slow-corner.md) has the fit and every run.
 
 What the flow showed, each now a setting with a comment in `src/config.json` or a change to the
 RTL (the [area and timing decision](decisions/2026-11-13-mimic-area.md) has the measurements):
@@ -218,9 +222,12 @@ RTL (the [area and timing decision](decisions/2026-11-13-mimic-area.md) has the 
   and reran, for hours; the clock tree no longer uses it.
 - With four state machines, global routing converged but detailed routing did not (about 100,000
   conflicts after two passes, falling 12% a pass). Three state machines route.
-- Placement and global routing both underestimate long wires: the first routed chip lost 9 ns
+- Placement and global routing both underestimated long wires: the first routed chip lost 9 ns
   at the slow corner, with 292 slew violations, against its pre-route estimate. Repair after
-  global routing and repeaters on wires over 400 µm cleared most of the slew violations.
+  global routing and repeaters on wires over 400 µm cleared most of the slew violations, but the
+  cause was the estimate itself: with no `LAYERS_RC` from the PDK, OpenROAD used the tech LEF's
+  wire capacitance, half what OpenRCX extracts. Calibrated `LAYERS_RC`, timing-driven placement
+  and a 1.5 ns repair margin after the clock tree took the slow corner from −9.63 ns to −0.03 ns.
 - LibreLane's magic DRC ran for over 90 minutes without finishing on this design, so it is off;
   Tiny Tapeout's precheck runs IHP's own KLayout deck, about two hours here.
 

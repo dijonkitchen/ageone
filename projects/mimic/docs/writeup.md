@@ -74,12 +74,13 @@ the netlist (cocotb).
 ## The silicon
 
 Mimic fills 8x4 Tiny Tapeout tiles on IHP SG13CMOS5L: 411,000 µm² of cells after synthesis,
-515,000 µm² (43% of the core) after clock tree synthesis, repair and routing. Tiny Tapeout's flow
+521,000 µm² (43% of the core) after clock tree synthesis, repair and routing. Tiny Tapeout's flow
 runs end to end: detailed routing with zero violations, zero antenna violations, LVS clean, and a
-GDS. All 41 scenarios pass at gate level on the routed netlist. Timing at 60 MHz is met at the
-typical corner (+0.13 ns) and the fast corner; the slow corner (1.08 V, 125 °C) needs about
-38 MHz. Tiny Tapeout's precheck passes, with zero violations from IHP's DRC deck. [Verification](verification.md#hardening)
-has every number.
+GDS. All 41 scenarios pass at gate level on the routed netlist. 60 MHz holds at every corner:
++6.1 ns of setup slack at the typical corner, +9.6 ns at the fast one, and at the slow corner
+(1.08 V, 125 °C) the chip needs 16.63 ns of 60 MHz's 16.67, with no slew or capacitance
+violations anywhere. Tiny Tapeout's latest precheck passes, with zero violations from IHP's DRC
+deck. [Verification](verification.md#hardening) has every number.
 
 Routing was the hard part. A project on this process may use only Metal2 to Metal4, so it has a
 single horizontal routing layer, on a die 2.4 times as wide as tall. Four changes, each measured
@@ -89,6 +90,13 @@ and timing analysis in megabytes instead of gigabytes), global-routing settings 
 horizontal layer ([area and timing](decisions/2026-11-13-mimic-area.md)), and three state
 machines instead of four ([decision](decisions/2026-11-14-mimic-three-sms.md)): with four, the
 detailed router never converged.
+
+Timing at the slow corner came last. The first routed chip needed about 38 MHz there, and the
+cause was not the design: the PDK's LibreLane configuration gives no wire resistance and
+capacitance for the estimates before routing, so OpenROAD used the tech LEF's capacitance, half
+what OpenRCX extracts from the routed layout. Fitting the real values per layer and giving them
+to the flow, with timing-driven placement and a repair margin after the clock tree, took the slow
+corner from −9.6 ns to −0.03 ns ([slow-corner decision](decisions/2026-11-30-mimic-slow-corner.md)).
 
 ## Reprogramming it
 
@@ -119,8 +127,9 @@ models, not on trusting whoever wrote the RTL.
 
 - Three state machines, not four: three protocols at once, or a two-SM pipeline (USB receive, a
   UART baud converter) and one more. The register map keeps room for a fourth.
-- At the slow corner the chip needs about 38 MHz, too slow for 10BASE-T; a few long nets that
-  timing repair restructured after the repeaters went in carry the worst paths.
+- At the slow corner the chip meets 60 MHz with 39 ps to spare, 28 ps short of the flow's
+  16.6 ns target, so the flow enforces setup only at the typical and fast corners. The last two
+  paths cross a chain of buffers that OpenROAD's repair inserted and could leave out.
 - 64 words of program memory is the binding limit: a complete USB device does not fit. An IHP
   SRAM macro behind per-SM fetch buffers could hold several times more.
 - FIFOs of two words each way make the host keep up early; streaming at 10 Mb/s needs the host's

@@ -64,8 +64,10 @@ The first synthesis was 711,000 µm². These changes brought it to about 510,000
   corner still misses by 9.6 ns after routing (setup closes on global routing's estimate, then a
   few nets that timing repair restructured route long; one is 2.4 mm from a single small gate).
 - `SETUP_VIOLATION_CORNERS` typical and fast. LibreLane fails a flow with setup violations at any
-  corner by default; Mimic is rated for 60 MHz at the typical corner, where the demo board runs
-  it, and about 38 MHz at the slow corner, which sign-off still reports.
+  corner by default; Mimic was rated for 60 MHz at the typical corner, where the demo board runs
+  it, and about 38 MHz at the slow corner, which sign-off still reports. Since 2026-11-30 the
+  slow corner meets 60 MHz too, 28 ps short of the 16.6 ns target
+  ([slow-corner decision](2026-11-30-mimic-slow-corner.md)).
 - `RUN_MAGIC_DRC` off: magic's DRC ran for over 90 minutes without finishing, and would push
   Tiny Tapeout's 6-hour GitHub job; the precheck runs IHP's own KLayout deck on the GDS.
 
@@ -127,3 +129,5 @@ Ring routing loses arbitrary fan-in (two SMs feeding one), which no example need
 2026-11-14: with four state machines, synthesis 521,000 µm²; timing repaired for 60 MHz at every corner before routing (slow corner −0.16 ns); global routing converged and detailed routing did not.
 
 2026-11-15: with three, synthesis 411,000 µm²; detailed routing at zero violations, zero antenna violations, LVS clean; 60 MHz met at the typical (+0.13 ns) and fast corners, about 38 MHz at the slow corner.
+
+2026-11-30: with wire estimates calibrated to the routed layout ([slow-corner decision](2026-11-30-mimic-slow-corner.md)), 60 MHz at every corner (slow −0.03 ns against 16.6 ns) and no slew or capacitance violations.

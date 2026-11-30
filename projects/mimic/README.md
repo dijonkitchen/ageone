@@ -42,7 +42,7 @@ Ethernet, NRZI, bit stuffing and CRC5/CRC16 for USB, clock recovery for both.
 - [Protocols](docs/protocols.md): the example programs and their techniques.
 - [Verification](docs/verification.md): golden model in lockstep, tests from the spec, random
   programs, mutation testing, protocol models, gate level, hardening results.
-- [Decisions](docs/decisions/): the stack, the instruction memory, area and timing, three state machines.
+- [Decisions](docs/decisions/): the stack, the instruction memory, area and timing, three state machines, slow-corner timing.
 - [Datasheet page](docs/info.md) for Tiny Tapeout.
 
 ## Layout
@@ -99,6 +99,6 @@ Tiny Tapeout template) run the same flow, the tests, and precheck.
 
 Every scenario passes on the golden model, on the RTL, and on the routed gate-level netlist, each
 in lockstep with the model. Tiny Tapeout's flow runs end to end: detailed routing with zero
-violations, a GDS, and timing at 60 MHz met at the typical corner (the slow corner needs about
-38 MHz). Tiny Tapeout's precheck passes. The chip has not been fabricated. The
+violations, a GDS, and 60 MHz at every corner, including the slow one (1.08 V, 125 °C).
+Tiny Tapeout's latest precheck passes. The chip has not been fabricated. The
 [verification write-up](docs/verification.md#hardening) has the numbers.

@@ -8,7 +8,7 @@ The root [`AGENTS.md`](../../AGENTS.md) applies here too; this file adds only wh
 - [Spec](specs/SPEC-2026-11-13-mimic.md): what to build and the definition of done.
 - [README](README.md): what it is and how to run everything.
 - [ISA](docs/isa.md): the specification the RTL and the model are held to.
-- Decisions: [stack](docs/decisions/2026-11-13-mimic-stack.md), [instruction memory](docs/decisions/2026-11-13-mimic-imem.md), [area and timing](docs/decisions/2026-11-13-mimic-area.md), [three state machines](docs/decisions/2026-11-14-mimic-three-sms.md).
+- Decisions: [stack](docs/decisions/2026-11-13-mimic-stack.md), [instruction memory](docs/decisions/2026-11-13-mimic-imem.md), [area and timing](docs/decisions/2026-11-13-mimic-area.md), [three state machines](docs/decisions/2026-11-14-mimic-three-sms.md), [slow-corner timing](docs/decisions/2026-11-30-mimic-slow-corner.md).
 
 ## Commands
 
