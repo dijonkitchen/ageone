@@ -29,8 +29,6 @@ const USAGE = `usage: evals/run [options]
   --concurrency <n>   runs at a time through Harbor (default: 1; --self-check: up to 8, by this machine's CPUs)
   --env <name>        Harbor environment for agent cases (default: docker; others such as daytona or modal need
                       their own account)
-  --runner <name>     harbor (default) runs agent cases in containers through Harbor; local runs them on this machine
-                      in a copy of the repo, until the parity runs in SPEC-2026-11-29-harbor-eval-runner retire it
   --keep              keep sandboxes and Harbor's job folders for inspection
   --list              list cases and exit
   --self-check        run every case with the reference solution and any alternates, reference-*.sh (must pass),
@@ -59,7 +57,6 @@ const { values: opt } = parseArgs({
     variant: { type: "string" },
     concurrency: { type: "string" },
     env: { type: "string" },
-    runner: { type: "string", default: "harbor" },
     keep: { type: "boolean", default: false },
     list: { type: "boolean", default: false },
     "self-check": { type: "boolean", default: false },
@@ -113,12 +110,11 @@ function checkKeys(harness, models) {
 // The reference harness runs <name>.sh from each case folder: reference.sh, or an alternate such as reference-2.sh.
 const REFERENCE_NAME = /^reference(-[a-z0-9-]+)?$/;
 
-if (!["harbor", "local"].includes(opt.runner)) throw new Error(`--runner takes harbor or local, not ${opt.runner}`);
 const concurrency = Number(opt.concurrency ?? (opt["self-check"] ? Math.min(8, availableParallelism()) : 1));
 if (!(concurrency >= 1)) throw new Error(`--concurrency takes a number of runs, not ${opt.concurrency}`);
 const HARBOR = harborVersion();
 // Harbor runs agent cases; a single-call case has no tools, so nothing to isolate, and runs on this machine.
-const viaHarbor = (harness, c) => opt.runner === "harbor" && c.mode === "agent" && harness !== "direct";
+const viaHarbor = (harness, c) => c.mode === "agent" && harness !== "direct";
 
 // URLs on this machine that containers must reach: a test's mock model and an OpenTelemetry collector.
 function localUrls() {
@@ -131,7 +127,6 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
   // A harness evals/run has no adapter for runs only through Harbor, once harness/models.json pins its version.
   const adapter = ADAPTERS[harness] ?? (config.harnesses[harness] && { version: (cfg) => cfg.harnesses[harness].version, harborOnly: true });
   if (!adapter) throw new Error(`unknown harness: ${harness}; pin its version under "harnesses" in harness/models.json to run it through Harbor`);
-  if (adapter.harborOnly && opt.runner !== "harbor") throw new Error(`--harness ${harness} runs only through Harbor`);
   checkKeys(harness, models);
   const now = new Date();
   const date = now.toISOString().slice(0, 10);
@@ -151,7 +146,7 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
     const done = file ? gradedReps(file) : new Map();
     const transcripts = resultsDir && transcriptsDir(resultsDir, now, harness, model.full, opt.variant);
 
-    // One results line per run, the same from either runner.
+    // One results line per run, the same through Harbor or on this machine.
     const save = async ({ caseDef, rep, r, pass, grader_note, wall_ms, caseTelemetry, runner, trajectory }) => {
       const { output, transcript, transcript_ext, ...metrics } = r;
       let transcriptPath = null;
@@ -223,7 +218,7 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
       }
     }
 
-    // Everything else in a sandbox on this machine.
+    // Single-call cases in an empty directory on this machine: no tools, so nothing for a container to isolate.
     for (const caseDef of scope.filter((c) => !viaHarbor(harness, c))) {
       for (const rep of freeReps(done.get(caseDef.id), reps)) {
         const box = { ...makeSandbox(runDir, caseDef, rep), rep };

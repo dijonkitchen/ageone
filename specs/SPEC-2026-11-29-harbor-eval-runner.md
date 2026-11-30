@@ -44,12 +44,12 @@ Why Harbor, and what it costs: [Harbor Runs the Evals](../docs/decisions/2026-11
 ### Running
 
 - `evals/run` keeps its options, help, and examples, so CI, `experiments/run`, and the docs keep calling it.
-  New options: `--concurrency <n>` (default 1, one run at a time as today; `--self-check` uses up to 8), `--env <name>` for Harbor's other environments (Docker by default), and, until the old code is removed, `--runner local` for the parity run, which records `runner` as `local` (amended 2026-11-30).
+  New options: `--concurrency <n>` (default 1, one run at a time as today; `--self-check` uses up to 8), `--env <name>` for Harbor's other environments (Docker by default), and, until the old code was removed, `--runner local` for the parity run, which recorded `runner` as `local` (amended 2026-11-30).
 - In a cloud session without a running Docker daemon, `evals/run` starts one if it can, and passes the session's proxy and CA bundle into containers so they reach the gateway, npm, and the web.
   If Docker can't run it says why and exits 2.
 - Harbor's usage telemetry is off (`HARBOR_TELEMETRY=0`), and nothing is uploaded to Harbor's hub.
 - OpenTelemetry works as in [SPEC-2026-10-22-harness-opentelemetry](SPEC-2026-10-22-harness-opentelemetry.md): the same spans and attributes, with pi's spans under each case.
-- Once parity is shown (definition of done item 3), the sandbox and process code in `lib/sandbox.mjs` and the pi and Claude Code process handling in `lib/adapters.mjs` are removed; the billed-cost lookup and outcome rules stay.
+- Once parity is shown (definition of done item 3), the sandbox and process code in `lib/sandbox.mjs` and the pi and Claude Code process handling in `lib/adapters.mjs` are removed for agent cases; single-call cases keep them, and the billed-cost lookup and outcome rules stay (amended 2026-11-30).
 - [`evals/README.md`](../evals/README.md) (Run, Cases, Results) and [`harness/README.md`](../harness/README.md) describe the new runner, Docker, and how to add a harness.
 
 ## Non-functional requirements
@@ -68,7 +68,8 @@ Why Harbor, and what it costs: [Harbor Runs the Evals](../docs/decisions/2026-11
 3. Parity on `cheap` through pi, every case 3 times, Harbor against the current runner at the same commit: `evals/report --compare` finds no significant pass-rate difference on all cases, and the cost per passed task interval includes 1 (or the pull request explains the gap).
    Billed cost recorded for the Harbor run matches the drop in Vercel's `/v1/credits` balance within 1%.
 4. One Claude Code run of every agent case on `cheap` records `cost_source` `gateway` or `gateway+list`, showing its session files carry the generation IDs.
-5. One harness we don't run today (Codex or OpenCode) runs every case once on `cheap` with `--harness <name>`, with nothing added but its pinned version and gateway settings.
+5. One harness we don't run today (Codex or OpenCode) runs every agent case once on `cheap` with `--harness <name>`, with nothing added but its pinned version and gateway settings (amended 2026-11-30: single-call cases need one of our adapters).
 6. The old sandbox and process code is removed, and the READMEs describe the new runner.
 
 Items 3 to 5 cost about $6 on Vercel, good to about half either way (about $0.02 per pi run on `cheap`); the balance was $1.01 on 2026-11-29, so they need a top-up first.
+They cost $1.34 on 2026-11-30 (balance $15.29 after), about $0.007 per pi run; results are in the [decision record](../docs/decisions/2026-11-29-harbor-eval-runner.md#key-results-and-retrospective-feedback).

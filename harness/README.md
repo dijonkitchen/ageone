@@ -74,7 +74,7 @@ Any agent [Harbor](https://github.com/harbor-framework/harbor) runs (such as `op
 - It reaches the model through the gateway's OpenAI-compatible URL, with the gateway's key, under a provider named `ageone` so it calls only the model it's given.
   `api` sets the API, `openai_chat_completions` by default; `openai_responses` for Codex, which speaks only that.
 - It can't send per-request options, so it gets only the gateway's team-wide settings (zero data retention on Vercel), and `evals/run` refuses to give it an open-weight model, whose host allowlist must go with each request.
-- Its `cost_usd` is its own estimate, or the gateway's list price when it has none, until it gets a billed lookup, and it runs only agent cases; pi and Claude Code also run single-call cases.
+- Its `cost_usd` is its own estimate, or the gateway's list price when it has none (about a third low for OpenCode; see [evals](../evals/README.md#results)), until it gets a billed lookup, and it runs only agent cases; pi and Claude Code also run single-call cases.
 
 Run every case on `cheap` with it before relying on it ([evals](../evals/README.md#run)).
 

@@ -40,7 +40,7 @@ export async function ensureDocker() {
   }
   if (!dockerUp()) {
     console.error(`evals/run runs agent cases in Docker containers through Harbor, and ${dockerd ? "the Docker daemon isn't running and couldn't be started" : "Docker isn't installed"}.
-Start Docker and run again (see evals/README.md#run); --runner local runs them on this machine without containers.`);
+Start Docker and run again (see evals/README.md#run); single-call cases still run without it (--harness direct).`);
     process.exit(2);
   }
 }
@@ -294,14 +294,20 @@ export function harborAgent(harness, model, config, caseDef, env = process.env) 
   if (harness === "claude-code") {
     const route = claudeCodeEnv(config, model, env);
     if (!route) throw new Error(`claude-code runs through a gateway or anthropic:<model>, not ${model.full}`);
-    // The gateway's key as a reference, every call pinned to the requested model as the local runner does (Claude
-    // Code otherwise sends its Explore subagent to Opus and small tasks to Haiku), and the privacy settings in each
-    // request's body.
+    // Every call pinned to the requested model as the local runner does (Claude Code otherwise sends its Explore
+    // subagent to Opus and small tasks to Haiku), and the privacy settings in each request's body. A gateway's URL and
+    // key go through Harbor's own --base-url and --api-key-name: Harbor sets Claude Code's credentials itself, and an
+    // ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN passed as an agent variable is replaced by what it resolved (a run
+    // through a gateway then says "Not logged in"). The key, named ANTHROPIC_AUTH_TOKEN, goes as a bearer token.
     const pins = Object.fromEntries(["CLAUDE_CODE_SUBAGENT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"].map((k) => [k, model.id]));
-    const routeEnv = Object.fromEntries(Object.entries(route).map(([k, v]) => [k, k === "ANTHROPIC_AUTH_TOKEN" && model.keyEnv ? `\${${model.keyEnv}}` : v]));
+    const { ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_AUTH_TOKEN: _token, ANTHROPIC_API_KEY: _apiKey, ...routeEnv } = route;
+    const viaGateway = baseUrl && model.keyEnv;
+    const auth = viaGateway ? { ANTHROPIC_AUTH_TOKEN: `\${${model.keyEnv}}` } : {};
     const kwargs = { version: pin.version, skip_install: true, max_turns: caseDef.maxTurns };
     if (model.effort) kwargs.reasoning_effort = model.effort;
-    return { agent: "claude-code", model: model.id, flags, kwargs, env: { ...refs, ...routeEnv, ...pins } };
+    const routeFlags = viaGateway ? ["--base-url", baseUrl, "--api-key-name", "ANTHROPIC_AUTH_TOKEN"] : [];
+    const { [model.keyEnv]: _gatewayKey, ...otherRefs } = viaGateway ? refs : {};
+    return { agent: "claude-code", model: model.id, flags: [...flags, ...routeFlags], kwargs, env: { ...(viaGateway ? otherRefs : refs), ...auth, ...routeEnv, ...pins } };
   }
   // Any other Harbor agent (codex, opencode, gemini-cli, ...), from the image at its pinned version, on the route's
   // OpenAI-compatible API in the format its pin names (Chat Completions unless `api` says otherwise). Its provider is

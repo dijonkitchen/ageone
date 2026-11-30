@@ -274,6 +274,9 @@ for (const name of rest) {
   report("pi, Claude Code, and other Harbor agents get the route, the model, and keys only as references", [
     same([pi.agent, pi.model, pi.kwargs.version, pi.kwargs.skip_install], ["pi", `${closedModel.provider}/${closedModel.id}`, base.harnesses.pi.version, true], "pi"),
     same([cc.agent, cc.model, cc.kwargs.max_turns, cc.env.ANTHROPIC_AUTH_TOKEN, cc.env.CLAUDE_CODE_SUBAGENT_MODEL], ["claude-code", closedModel.id, 7, `\${${gw.keyEnv}}`, closedModel.id], "claude-code"),
+    // Harbor sets Claude Code's credentials from its own flags and replaces these variables with what it resolved.
+    same([flag(cc, "--base-url"), flag(cc, "--api-key-name")], [gw.claudeCodeBaseUrl, "ANTHROPIC_AUTH_TOKEN"], "claude-code route flags"),
+    ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"].some((k) => k in cc.env) && "claude-code gets credentials as agent variables",
     same([oc.agent, oc.model, oc.kwargs.version, flag(oc, "--base-url"), flag(oc, "--api-key-name"), flag(oc, "--api-format")], ["opencode", `ageone/${closedModel.id}`, "1.0.0", gw.openaiBaseUrl, gw.keyEnv, "openai_chat_completions"], "opencode"),
     JSON.stringify([pi, cc, oc]).includes("secret-") && "a key's value reached an agent's settings",
     same(pi.env.EXA_API_KEY, "\${EXA_API_KEY}", "search key reference"),
@@ -367,18 +370,6 @@ try {
     report(`requests for ${m.full} carry ${routing ? "the gateway's privacy and host fields" : "no gateway fields"}`, [
       sent.length < 4 && `${sent.length} requests, want 4`,
       ...sent.map((b, i) => (routing ? !fields(b).includes(JSON.stringify(routing)) : fields(b) !== "[null,null]") && `request ${i + 1}: ${fields(b)}`),
-    ]);
-  }
-
-  // The local runner still runs an agent case on this machine, until the Harbor parity runs retire it.
-  {
-    const out = join(tmp, "local-runner");
-    const child = spawn(join(here, "..", "run"), ["--runner", "local", "--model", routes.vercel.full, "--cases", join(here, "cases"), "--case", "mock-agent,mock-isolated", "--results", out, "--reps", "1"], { env, stdio: "inherit" });
-    const code = await new Promise((resolve) => child.on("close", resolve));
-    const local = existsSync(out) ? readRecords(readdirSync(out).filter((f) => f.endsWith(".jsonl")).map((f) => join(out, f))) : [];
-    report("--runner local runs agent cases on this machine", [
-      code !== 0 && `evals/run exited ${code}`,
-      same(local.map((r) => [r.case, r.pass, r.runner]).sort(), [["mock-agent", true, "local"], ["mock-isolated", true, "local"]], "records"),
     ]);
   }
 

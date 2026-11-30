@@ -1,4 +1,5 @@
-// One adapter per harness. Each runs one case in its sandbox and returns the same fields:
+// One adapter per harness for single-call cases, which run on this machine (agent cases run through Harbor,
+// evals/lib/harbor.mjs, which shares the outcome rules and billed-cost lookup here). Each returns the same fields:
 //   { status, served_model, served_hosts, tokens_in, tokens_out, cache_read, cost_usd, cost_source, turns, stop_reason, output, error,
 //     transcript, transcript_ext }
 // cost_source says where cost_usd came from: "gateway" (what the gateway billed, looked up per generation),
@@ -159,7 +160,8 @@ const pi = {
     // --no-extensions keeps the explicit --extension above.
     // The OpenTelemetry extension only with telemetry on; it nests its spans under the case through TRACEPARENT.
     if (telemetry) args.push("--extension", PI_OTEL_EXTENSION_PATH);
-    if (caseDef.mode === "direct") args.push("--no-tools", "--no-context-files", "--no-extensions", "--no-skills");
+    // One call with no tools: agent cases run through Harbor.
+    args.push("--no-tools", "--no-context-files", "--no-extensions", "--no-skills");
     args.push("--", caseDef.prompt);
     // PI_TELEMETRY is pi's own usage reporting, unrelated to OpenTelemetry, and stays off.
     const env = cleanEnv(join(runDir, "home"), { PI_CODING_AGENT_DIR: agentDir, PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0", ...telemetry?.env });
@@ -185,9 +187,8 @@ const pi = {
   },
 };
 
-// pi's JSON event stream (--mode json), one event a line, folded into a run's metrics as it comes. The local runner
-// reads pi's output live; the Harbor runner reads the copy Harbor keeps. `line` returns true once the run has
-// used its turns.
+// pi's JSON event stream (--mode json), one event a line, folded into a run's metrics as it comes: live from a
+// single-call run, or from the copy Harbor keeps. `line` returns true once the run has used its turns.
 export function piEvents(maxTurns) {
   const r = { turns: 0, tokens_in: 0, tokens_out: 0, cache_read: 0, cost_usd: 0, served_model: null, error: null };
   const events = {
@@ -252,19 +253,23 @@ const claudeCode = {
     // object as --output-format json; its assistant messages carry each response's ID.
     const args = ["-p", caseDef.prompt, "--output-format", "stream-json", "--verbose", "--model", model.id,
       "--max-turns", String(caseDef.maxTurns), "--dangerously-skip-permissions"];
-    if (caseDef.mode === "direct") args.push("--tools", "");
+    args.push("--tools", "");
     const proc = await runProcess(bin, args, { cwd: box.work, env: cleanEnv(home, extra), timeoutMs });
     return claudeCodeOutcome({ stdout: proc.stdout, stderr: proc.stderr, timedOut: proc.killedFor === "timeout", model, config });
   },
 };
 
 // A Claude Code run's outcome from its stream-json output, with what the gateway billed for the responses in it and
-// any more response IDs found elsewhere (its saved session files, under Harbor). Shared by both runners.
+// any more response IDs found elsewhere (its saved session files, under Harbor). Shared with the Harbor runner.
 export async function claudeCodeOutcome({ stdout, stderr = "", timedOut = false, model, config, moreIds = [] }) {
   const r = { ...empty(), cost_source: "claude-code", transcript: stdout + (stderr ? `\n${stderr}` : ""), transcript_ext: "jsonl" };
   const parsed = parseClaudeCode(stdout);
   const { out } = parsed;
-  if (timedOut) return { ...r, status: "timeout", stop_reason: "timeout" };
+  // A run that timed out still billed its calls; its stream holds their IDs up to where it stopped.
+  if (timedOut) {
+    const billed = await billedCost(config, model, [...new Set([...parsed.ids, ...moreIds])]);
+    return { ...r, status: "timeout", stop_reason: "timeout", ...(billed ? { cost_usd: billed.cost, cost_source: "gateway", served_hosts: billed.hosts } : {}) };
+  }
   if (!out || (out.is_error && out.subtype !== "error_max_turns")) {
     return { ...r, status: "infra_error", error: (out?.result ?? (stderr || stdout) ?? "").slice(-2000) };
   }

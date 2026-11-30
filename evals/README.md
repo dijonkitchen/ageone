@@ -27,7 +27,6 @@ make mlflow                                    # every committed result in MLflo
 `--gateway` routes roles and plain IDs through another gateway for one run.
 `--harness` is `pi` (default), `claude-code`, `direct` (one model call, no harness or tools), `reference`, `null`, or another Harbor agent once [`harness/models.json`](../harness/models.json) pins its version ([harness](../harness/README.md#add-a-harness)).
 `--concurrency <n>` runs that many cases at a time (default 1, as before; `--self-check` uses up to 8), and `--env <name>` picks another Harbor environment than Docker, such as `daytona` or `modal`, which need their own accounts.
-`--runner local` runs agent cases on this machine as before, without containers, until the parity runs in the spec retire it.
 `evals/run --help` lists the rest.
 
 The runner refuses to start unless the route's key is set (`AI_GATEWAY_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY`), so no run bills credentials it happens to find on the machine.
@@ -47,7 +46,7 @@ One folder per case in `cases/`, named by its kebab-case ID:
 - `reference-<name>.sh` (optional): an alternate solution that reaches the goal another way (another order of edits, wording, or layout), which `--self-check` also runs, so a grader can't demand one exact output; run one alone with `evals/run --harness reference --model reference-<name> --case <id>`.
 - Anything else in the folder, such as fixtures or a Node grader, is for these scripts.
 
-Each run gets a fresh container (or, with `--runner local`, a sandbox directory) holding a copy of the repo's tracked and new files without any eval case folder (anything holding a `case.json`, including experiments' cases) or results folder (`evals/results/` and `experiments/*/results/`), so no model can read the graders, reference solutions, or earlier answers and grader notes.
+Each run gets a fresh container holding a copy of the repo's tracked and new files without any eval case folder (anything holding a `case.json`, including experiments' cases) or results folder (`evals/results/` and `experiments/*/results/`), so no model can read the graders, reference solutions, or earlier answers and grader notes.
 The copy is committed to its own Git history as `base`, then the case's `setup.sh` as `setup`, so graders can diff against the start, `$start` in `lib/check.sh`, which stays put if the model commits its own work.
 Nothing from the machine is in the container besides the route's key, search API keys, and the proxy settings and CA bundle a cloud session needs.
 The grader runs in the same container after the agent finishes: Harbor uploads `check.sh`, a copy of the case folder (`$CASE_DIR`), `lib/check.sh` (`$EVALS_LIB`), and a copy of the repo snapshot (`$REPO_ROOT`) only then, and a pass is Harbor's reward.
@@ -59,12 +58,12 @@ Images from earlier trees stay until removed (`docker image rm $(docker image ls
 pi gets the gateway's privacy settings and the turn limit from extensions outside the workspace, and trust for the snapshot's own `.pi/settings.json` (pi skips untrusted project settings in JSON mode without saying so).
 
 Grade deterministically where possible.
-Add a case for every task a model fails, and turn completed tasks into regression cases; with `--keep`, each run's Harbor job folders (open them with `uv run --project evals/harbor harbor view <folder>`) or local sandboxes stay for that.
+Add a case for every task a model fails, and turn completed tasks into regression cases; with `--keep`, each run's Harbor job folders (open them with `uv run --project evals/harbor harbor view <folder>`) stay for that.
 
 ## Results
 
 `results/<date>-<harness>-<model>.jsonl` holds one JSON line per case, model, and repetition:
-`case` and its `split`, `pass`, `score`, `tokens_in` (cache reads and writes included), `tokens_out`, `cache_read`, `cost_usd`, `turns`, `wall_ms`, the `served_model` reported by the provider, `harness` and `harness_version`, `runner` (`harbor@<version>`, or `local` for a run on this machine), `date`, `commit`, and `dirty`, `transcript`, plus `experiment` and `variant` for [SPEC-2026-09-27-eval-benchmark-pages](../specs/SPEC-2026-09-27-eval-benchmark-pages.md) pages.
+`case` and its `split`, `pass`, `score`, `tokens_in` (cache reads and writes included), `tokens_out`, `cache_read`, `cost_usd`, `turns`, `wall_ms`, the `served_model` reported by the provider, `harness` and `harness_version`, `runner` (`harbor@<version>`, or `local` for a single-call case, which runs on this machine), `date`, `commit`, and `dirty`, `transcript`, plus `experiment` and `variant` for [SPEC-2026-09-27-eval-benchmark-pages](../specs/SPEC-2026-09-27-eval-benchmark-pages.md) pages.
 `model` includes its route (`vercel:anthropic/claude-sonnet-5`), and `route`, `role`, and `effort` are recorded too.
 A later run on the same day appends to the same file, and any later run numbers its repetitions after the graded ones already in the folder for that harness, model, and variant, whatever their day, so `--reps 2` after a one-repetition run adds repetitions 2 and 3; a repetition that couldn't be graded keeps its number when it runs again.
 
@@ -76,6 +75,7 @@ A run through Harbor also leaves Harbor's trajectory ([ATIF](https://github.com/
 Otherwise it's the harness's own estimate from list prices (`pi` or `claude-code`), or the API's own figure (`provider`).
 Claude Code runs are billed this way too, from the response IDs in its stream and saved sessions, subagents included, with every call pinned to the requested model.
 Another Harbor agent records its own estimate, with `cost_source` set to its name, or, when it has none, our estimate from the gateway's list prices (`list`), until it gets a billed lookup.
+`list` runs low: on 2026-11-30 OpenCode's 23 runs on `cheap` came to $0.126 at list price against $0.199 billed, mostly because Harbor leaves out the reasoning tokens OpenCode reports apart from its output (about $0.03) and the list leaves out Vercel's team-wide zero data retention charge per request (about $0.03); the last $0.02 isn't accounted for.
 Some calls don't appear in the stream (WebFetch summarizing a page); the usage Claude Code reports beyond what the billed responses account for is priced at the model's list price (`gateway+list`).
 Only when that's impossible does a run keep Claude Code's own figure (`claude-code`), which prices models it doesn't know at Claude rates, 25 to 50 times too high.
 OpenRouter's billed cost doesn't include its 5.5% fee on buying credits.
