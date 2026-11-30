@@ -78,6 +78,7 @@ Each was a full hardening run, signed off on extracted parasitics at 16.6 ns:
 | C | B + `PL_TIMING_DRIVEN` | +5.33 | −1.02 | 7 | +9.16 | 4 / 0 |
 | D | C + `PL_RESIZER_SETUP_SLACK_MARGIN` 1.5 | **+6.12** | **−0.03** | 2 | **+9.59** | **0 / 0** |
 | E | C + `MAX_TRANSITION_CONSTRAINT` 1.5 ns | +5.97 | −0.23 | 3 | +9.52 | 0 / 1 |
+| F | D + `MAX_TRANSITION_CONSTRAINT` 1.5 ns | +5.09 | −1.65 | 7 | +8.96 | 2 / 0 |
 
 Run D needs 16.63 ns at the slow corner: 60.1 MHz, inside 60 MHz's 16.67 ns period, and 28 ps
 over the flow's 16.6 ns target on two endpoints. Hold slack is +0.22 ns (typical), +0.51 ns
@@ -95,7 +96,9 @@ the chain does nothing useful. That is OpenROAD's repair, not the design, and a 
 could remove it.
 
 `MAX_TRANSITION_CONSTRAINT` 1.5 ns (run E) helped run C by 0.8 ns, by buffering small gates that
-drove 1 mm wires at 2.7-2.9 ns slews, but less than the repair margin did.
+drove 1 mm wires at 2.7-2.9 ns slews, but less than the repair margin did, and on top of the
+margin (run F) it cost 1.6 ns, so it is not used. Small changes move the slow corner by a
+nanosecond or so either way; the settings kept are the ones whose run measured best.
 
 The fitted capacitance belongs to this layout's density and layer use; a very different design
 would need its own fit (`LAYERS_RC` in `src/config.json` says how it was made).
