@@ -3,6 +3,8 @@
 ## Status timeline
 
 2026-11-29: Proposed by Claude, at JC's request
+2026-11-29: Accepted by JC, who merged it ([#96](https://github.com/dijonkitchen/ageone/pull/96))
+2026-11-30: Amended by Claude, while implementing [SPEC-2026-11-29-harbor-eval-runner](../../specs/SPEC-2026-11-29-harbor-eval-runner.md): single-call cases stay on this machine, since they run no tools; `evals/run` builds the images itself and Harbor runs them as prebuilt images; pi and Claude Code run as Harbor's own agents, with pi's privacy extension loaded from its own settings; and other Harbor agents get the gateway's list price when they report no cost.
 
 ## Objective Context
 
@@ -99,3 +101,19 @@ Harbor (Python 3.12 or later) in a uv project at `evals/harbor`, locked like `ev
 `evals/run` and its options, the results lines, and `evals/report` stay as they are.
 
 ## Key Results and retrospective feedback
+
+Measured 2026-11-30 in a cloud session, on `cheap` (GPT-6 Luna through Vercel), at the same commit for both runners:
+
+- **Parity through pi, every case 3 times.**
+  Harbor passed 71.4% (60 of 84 runs, no infra errors) at $0.0068 per passed task, in 17m48s with `--concurrency 4`.
+  The old runner passed 75.0% (63 of 84) at $0.0061, in 57m12s one run at a time.
+  Paired by case, the difference is not significant (p = 0.51), and the cost per pass ratio is 0.90 [0.76, 1.08].
+  Each run's billed cost matched the drop in Vercel's balance to the cent ($0.4103 and $0.3862).
+  Median input tokens per case are the same; Harbor's mean is higher only because two cases varied widely between runs.
+- **Claude Code, every agent case once:** 19 of the 22 graded runs passed, and one timed out.
+  21 runs recorded `gateway` and one `gateway+list`, from the IDs in Claude Code's saved sessions.
+  The first attempt failed to log in on all 23 cases, because Harbor replaces credentials passed as agent variables with what it resolves from its own `--base-url` and `--api-key-name`, which now carry them.
+- **OpenCode 1.19.6, with only its version pinned:** 17 of 23 agent cases passed, against pi's 66.7% on the same cases (not significant, p = 0.55).
+  At list price it cost $0.126, against $0.199 billed: Harbor drops the reasoning tokens OpenCode reports apart from its output, and the list has no zero data retention charge, so other agents' cost per pass reads low until they get a billed lookup.
+- **Overhead:** about 3 seconds per run for the container, the grader upload, and teardown, so `--self-check` takes 1m27s against 28s before; next to agent runs of 30 seconds or more it is small, and `--concurrency` more than repays it.
+- **Retrospective:** the mock model speaks only the OpenAI API, so the offline tests couldn't catch Claude Code's failed login; a one-case live check before each full run caught it for about a cent.

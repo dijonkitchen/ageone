@@ -4,6 +4,10 @@ Cases drawn from this repo's own tasks, run through a harness against any model,
 
 ## Run
 
+Agent cases run in Docker containers through [Harbor](https://github.com/harbor-framework/harbor), so `evals/run` needs Docker and [uv](https://docs.astral.sh/uv/), which installs Harbor from the lock in [`harbor/`](harbor/) ([SPEC-2026-11-29-harbor-eval-runner](../specs/SPEC-2026-11-29-harbor-eval-runner.md)).
+In a cloud session, where Docker is installed but not running, `evals/run` starts it.
+Single-call (`direct`) cases have no tools and run on this machine.
+
 ```sh
 evals/run --self-check                         # graders: reference solutions pass, the null baseline fails (no keys)
 evals/test/run                                 # both gateways' settings, and the runner against a mock model (no keys)
@@ -21,7 +25,8 @@ make mlflow                                    # every committed result in MLflo
 
 `--model` takes a role from [`harness/models.json`](../harness/models.json), a `creator/model` ID on the active gateway, or a `<route>:<model>` ID such as `openrouter:deepseek/deepseek-v4.1-flash` or `anthropic:claude-sonnet-5` (a vendor's own API), and repeats.
 `--gateway` routes roles and plain IDs through another gateway for one run.
-`--harness` is `pi` (default), `claude-code`, `direct` (one model call, no harness or tools), `reference`, or `null`.
+`--harness` is `pi` (default), `claude-code`, `direct` (one model call, no harness or tools), `reference`, `null`, or another Harbor agent once [`harness/models.json`](../harness/models.json) pins its version ([harness](../harness/README.md#add-a-harness)).
+`--concurrency <n>` runs that many cases at a time (default 1, as before; `--self-check` uses up to 8), and `--env <name>` picks another Harbor environment than Docker, such as `daytona` or `modal`, which need their own accounts.
 `evals/run --help` lists the rest.
 
 The runner refuses to start unless the route's key is set (`AI_GATEWAY_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY`), so no run bills credentials it happens to find on the machine.
@@ -41,30 +46,43 @@ One folder per case in `cases/`, named by its kebab-case ID:
 - `reference-<name>.sh` (optional): an alternate solution that reaches the goal another way (another order of edits, wording, or layout), which `--self-check` also runs, so a grader can't demand one exact output; run one alone with `evals/run --harness reference --model reference-<name> --case <id>`.
 - Anything else in the folder, such as fixtures or a Node grader, is for these scripts.
 
-Each run gets a fresh sandbox: a copy of the repo's tracked and new files without any eval case folder (anything holding a `case.json`, including experiments' cases) or results folder (`evals/results/` and `experiments/*/results/`), so no model can read the graders, reference solutions, or earlier answers and grader notes; it is committed to its own Git history so graders can diff against the start, `$start` in `lib/check.sh`, which stays put if the model commits its own work.
+Each run gets a fresh container holding a copy of the repo's tracked and new files without any eval case folder (anything holding a `case.json`, including experiments' cases) or results folder (`evals/results/` and `experiments/*/results/`), so no model can read the graders, reference solutions, or earlier answers and grader notes.
+The copy is committed to its own Git history as `base`, then the case's `setup.sh` as `setup`, so graders can diff against the start, `$start` in `lib/check.sh`, which stays put if the model commits its own work.
+Nothing from the machine is in the container besides the route's key, search API keys, and the proxy settings and CA bundle a cloud session needs.
+The grader runs in the same container after the agent finishes: Harbor uploads `check.sh`, a copy of the case folder (`$CASE_DIR`), `lib/check.sh` (`$EVALS_LIB`), and a copy of the repo snapshot (`$REPO_ROOT`) only then, and a pass is Harbor's reward.
 Direct cases get an empty directory.
 
+`evals/run` builds the images it needs and caches them: the harnesses at their pinned versions ([`harbor/image/Dockerfile`](harbor/image/Dockerfile)), then the repo snapshot with pi's settings, then each case's setup.
+It writes one Harbor task per case and repetition into the git-ignored `harbor/build/`, generated from the case folders on every run; the tasks are never edited or committed.
+Images from earlier trees stay until removed (`docker image rm $(docker image ls -q 'ageone-evals-*')`, then `docker builder prune`).
+pi gets the gateway's privacy settings and the turn limit from extensions outside the workspace, and trust for the snapshot's own `.pi/settings.json` (pi skips untrusted project settings in JSON mode without saying so).
+
 Grade deterministically where possible.
-Add a case for every task a model fails, and turn completed tasks into regression cases; with `--keep`, each run's sandboxes stay in its temporary directory for that.
+Add a case for every task a model fails, and turn completed tasks into regression cases; with `--keep`, each run's Harbor job folders (open them with `uv run --project evals/harbor harbor view <folder>`) stay for that.
 
 ## Results
 
 `results/<date>-<harness>-<model>.jsonl` holds one JSON line per case, model, and repetition:
-`case` and its `split`, `pass`, `score`, `tokens_in` (cache reads and writes included), `tokens_out`, `cache_read`, `cost_usd`, `turns`, `wall_ms`, the `served_model` reported by the provider, `harness` and `harness_version`, `date`, `commit`, and `dirty`, `transcript`, plus `experiment` and `variant` for [SPEC-2026-09-27-eval-benchmark-pages](../specs/SPEC-2026-09-27-eval-benchmark-pages.md) pages.
+`case` and its `split`, `pass`, `score`, `tokens_in` (cache reads and writes included), `tokens_out`, `cache_read`, `cost_usd`, `turns`, `wall_ms`, the `served_model` reported by the provider, `harness` and `harness_version`, `runner` (`harbor@<version>`, or `local` for a single-call case, which runs on this machine), `date`, `commit`, and `dirty`, `transcript`, plus `experiment` and `variant` for [SPEC-2026-09-27-eval-benchmark-pages](../specs/SPEC-2026-09-27-eval-benchmark-pages.md) pages.
 `model` includes its route (`vercel:anthropic/claude-sonnet-5`), and `route`, `role`, and `effort` are recorded too.
 A later run on the same day appends to the same file, and any later run numbers its repetitions after the graded ones already in the folder for that harness, model, and variant, whatever their day, so `--reps 2` after a one-repetition run adds repetitions 2 and 3; a repetition that couldn't be graded keeps its number when it runs again.
 
 Every run also saves its transcript (the pi session JSONL, Claude Code's stream-json output, the direct request and response, or the reference script's output) to `results/transcripts/<start time>-<harness>-<model>/<case>-<rep>.<ext>`, which is git-ignored; `transcript` is that path relative to the results folder.
+A run through Harbor also leaves Harbor's trajectory ([ATIF](https://github.com/harbor-framework/harbor)) beside it as `<case>-<rep>.trajectory.json`.
 
 `cost_source` says where `cost_usd` came from.
 `gateway` is what the gateway billed, looked up by each response's generation ID, including surcharges such as Vercel's team-wide zero data retention; `served_hosts` then lists the hosts that served the run.
 Otherwise it's the harness's own estimate from list prices (`pi` or `claude-code`), or the API's own figure (`provider`).
-Claude Code runs are billed this way too, from the response IDs in its stream, subagents included, with every call pinned to the requested model.
+Claude Code runs are billed this way too, from the response IDs in its stream and saved sessions, subagents included, with every call pinned to the requested model.
+Another Harbor agent records its own estimate, with `cost_source` set to its name, or, when it has none, our estimate from the gateway's list prices (`list`), until it gets a billed lookup.
+`list` runs low: on 2026-11-30 OpenCode's 23 runs on `cheap` came to $0.126 at list price against $0.199 billed, mostly because Harbor leaves out the reasoning tokens OpenCode reports apart from its output (about $0.03) and the list leaves out Vercel's team-wide zero data retention charge per request (about $0.03); the last $0.02 isn't accounted for.
 Some calls don't appear in the stream (WebFetch summarizing a page); the usage Claude Code reports beyond what the billed responses account for is priced at the model's list price (`gateway+list`).
 Only when that's impossible does a run keep Claude Code's own figure (`claude-code`), which prices models it doesn't know at Claude rates, 25 to 50 times too high.
 OpenRouter's billed cost doesn't include its 5.5% fee on buying credits.
 
 Runs that could not be graded go to the matching `.infra.jsonl` with a `status` of `infra_error`, `timeout`, `truncated`, `refused`, or `model_mismatch` (the served model differs from the requested one), and never count as model failures.
+Through Harbor, a container that failed to start, a grader that didn't finish, and a run Harbor never finished are `infra_error` too.
+Harbor never retries a run.
 Running out of turns is a model failure.
 A turn that ends in an API error doesn't count toward the limit, so pi can retry it; a run whose last call failed is an `infra_error`.
 
