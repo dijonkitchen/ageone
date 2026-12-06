@@ -24,12 +24,12 @@ Freehand didn't get `AGENTS.md` in its first message in these runs (most runs op
 - `harness/models.json` pins Freehand under `harnesses.freehand` as a Python package (`freehand-ai` at an exact version) with its Harbor agent's import path.
   Freehand's adapter runs on the host and uploads its standard-library runtime into the task container, so the package goes into the `evals/harbor` uv project, locked and updated weekly by Dependabot, not into the image.
 - `evals/run --harness freehand` runs every agent case through Harbor with that adapter.
-  A subclass in `evals/harbor/` declares the `reasoning_effort` capability, which Harbor 0.27 checks and the 0.1.2 adapter (written for Harbor 0.22) doesn't declare; nothing else in Freehand is patched.
+  A subclass in `evals/harbor/agents/` declares the `reasoning_effort` capability, which Harbor 0.27 checks and the 0.1.2 adapter (written for Harbor 0.22) doesn't declare, and puts `AGENTS.md` in front of the task (below); nothing else in Freehand is patched.
 - Each run gets: the gateway's OpenAI-compatible URL as `api_base`, the route's key variable as `api_key_env`, `reasoning_effort` from the effort, `max_turns` from the case's `maxTurns`, and `unbounded_connection_retries` off, so a lost network ends as an infra error instead of waiting out Harbor's timeout.
   The adapter drops everything before the first `/` of the model name, so the runner passes `ageone/<creator>/<model>`.
-- Freehand's command-line tool puts the folder's `AGENTS.md` in the first message when the folder is trusted, but its Harbor runtime doesn't; the runner prepends the snapshot's `AGENTS.md` to the instruction the same way, so the harness is measured as it would be used, as pi (which loads `AGENTS.md` itself) is.
-- `openai/*` models use the Responses API, which Vercel serves.
-  `anthropic/*` models use Vercel's Anthropic Messages API through Freehand's `anthropic` provider, which imports the `anthropic` SDK, so the evals image installs it at the version Freehand's own pin allows; the first Claude run checks that cache reads are recorded (Freehand sets `cache_control` at the top level, which [some gateways drop](https://github.com/microsoft/FreeHand/issues/30)).
+- Freehand's command-line tool puts the folder's `AGENTS.md` in the first message when the folder is trusted, but its Harbor runtime doesn't; the subclass reads the container's `/app/AGENTS.md` (or `CLAUDE.md`) and prepends it to the instruction in the command-line tool's `<project_instructions>` tag and 40,000-character limit, so the harness is measured as it would be used, as pi (which loads `AGENTS.md` itself) is.
+- `openai/*` models use the Responses API, which Vercel serves, and are the only ones the runner gives Freehand until the Claude search runs.
+  `anthropic/*` models would use Vercel's Anthropic Messages API through Freehand's `anthropic` provider, whose runtime imports the `anthropic` SDK inside the container, so the evals image installs it at the version Freehand's own pin allows when (and only if) the Claude search runs; its first run checks that cache reads are recorded (Freehand sets `cache_control` at the top level, which [some gateways drop](https://github.com/microsoft/FreeHand/issues/30)).
 - Like other Harbor agents it can't send per-request gateway options on these APIs, so it gets only Vercel's team-wide zero data retention and never runs an open-weight model.
 
 ### Cost
@@ -42,7 +42,8 @@ Freehand didn't get `AGENTS.md` in its first message in these runs (most runs op
 
 ### Search
 
-- An experiment folder, `experiments/freehand-crossover/`, compares variants `pi` and `freehand` on the agent cases of [`evals/cases`](../evals/cases); single-call cases are left out, since they use no harness.
+- An experiment folder, `experiments/freehand-crossover/`, compares variants `pi` and `freehand` on the 13 agent cases of [`evals/cases`](../evals/cases) that came with the harder cases (PR #78), listed in its `experiment.json` under `case`, which `experiments/run` now honors.
+  Single-call cases are left out, since they use no harness, and so are the 10 older agent cases: every role passes nearly all of them, so they would add cost and almost no cases where the harnesses differ.
 - The ladder orders each family's rungs, a model at an effort, by expected capability:
   - GPT: Luna medium, Terra low, Terra medium (the `default` role), Terra high, Terra xhigh, Astra medium (the `frontier` role), Astra high, Astra xhigh.
   - Claude: Haiku 5.5 medium, Haiku 5.5 max, Opus 5.5 medium, Opus 5.5 high, Opus 5.5 xhigh.

@@ -1,0 +1,26 @@
+{
+  "question": "On which models and efforts does Freehand beat pi on this repo's own tasks, on cost per passed task without losing pass rate?",
+  "answer": null,
+  "decision": "docs/decisions/2026-09-26-vendor-neutral-ai-harness.md",
+  "models": ["default"],
+  "reps": 3,
+  "case": [
+    "block-and-claim-next", "continue-rep-numbers", "drop-spec-by-decision", "finish-and-claim-next", "fix-moved-links",
+    "port-gateway-roles", "reflow-with-structure", "rename-clashing-spec", "resolve-priorities-conflict", "site-workflow-conflict",
+    "spec-before-code", "spec-from-decision", "supersede-decision"
+  ],
+  "variants": [
+    { "id": "pi", "label": "pi", "harness": "pi", "cases": "evals/cases" },
+    { "id": "freehand", "label": "Freehand", "harness": "freehand", "cases": "evals/cases" }
+  ],
+  "outside": [
+    {
+      "source": "Freehand paper (arXiv 2612.02442, v1 2026-12-01, not peer reviewed): pass rate, Freehand against pi, pooled over 11 frontier settings at high effort",
+      "url": "https://arxiv.org/abs/2612.02442",
+      "rows": [
+        ["Pooled gain over pi", "+3.9 points (p < 0.001); no single setting significant after Holm correction"],
+        ["Cost against pi", "0.48 to 0.95 times, 28% lower on average, at list prices from the harness's own token counts"]
+      ]
+    }
+  ]
+}

@@ -24,7 +24,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeCodeEnv, directRequest, gatewayRouting, loadConfig, piAgentModels, piProjectSettings, piRequestFields, resolveModel } from "../../harness/config.mjs";
 import { claudeCodeCost, parseClaudeCode } from "../lib/adapters.mjs";
-import { harborAgent, harborVersion, trialRecord, writeTask } from "../lib/harbor.mjs";
+import { AGENTS_DIR, harborAgent, harborVersion, trialRecord, writeTask } from "../lib/harbor.mjs";
 import { sandboxFiles } from "../lib/sandbox.mjs";
 import { readRecords } from "../lib/results.mjs";
 import { signFlipP } from "../lib/compare.mjs";
@@ -255,6 +255,38 @@ for (const name of rest) {
     !priced.transcript.includes('"steps"') && "no trajectory as the transcript",
     same([unpriced.cost_usd, unpriced.cost_source], [null, null], "no estimate and no gateway price list"),
   ]);
+  // Freehand: its session folder (journal, transcript) and the usage it reported, plus the gateway's request fee.
+  const fhModel = { id: "openai/gpt-6-luna:high", full: "vercel:openai/gpt-6-luna:high", gateway: "vercel", effort: null };
+  const fee = base.gateways.vercel.zdrRequestFee;
+  const fhTrial = async ({ status = "done", served = "openai/gpt-6-luna", reward = 1, summary = "Done." } = {}) => {
+    const t = join(dir, `trial-${++n}`);
+    mkdirSync(join(t, "agent", "harness", "log"), { recursive: true });
+    const call = { kind: "model_call", model: served, input_tokens: 150, cached_tokens: 50, output_tokens: 15 };
+    writeFileSync(join(t, "agent", "harness", "log", "journal.jsonl"), [call, { kind: "tool_call", tool: "bash" }, call, { kind: "finish", status, summary }].map((e) => JSON.stringify(e)).join("\n") + "\n");
+    writeFileSync(join(t, "agent", "harness", "transcript.json"), JSON.stringify({ items: [{ role: "user", content: "go" }] }));
+    const result = {
+      agent_execution: { started_at: "2026-12-06T00:00:01Z", finished_at: "2026-12-06T00:00:04Z" },
+      agent_result: { n_input_tokens: 300, n_cache_tokens: 100, n_output_tokens: 30, cost_usd: 0.002, metadata: { model_calls: 2, turn: 2, status } },
+      verifier_result: { rewards: { reward } },
+    };
+    return trialRecord({ harness: "freehand", model: fhModel, config: base, caseDef, trialDir: t, result });
+  };
+  const fh = await fhTrial();
+  const fhTurns = await fhTrial({ status: "stopped_max_turns", reward: 0 });
+  const fhErr = await fhTrial({ status: "error", summary: "503 from the service" });
+  const fhOther = await fhTrial({ served: "openai/gpt-6-sol" });
+  const fhRefused = await fhTrial({ status: "stopped_refusal" });
+  report("a Freehand trial records its usage, its list-price cost plus the request fee, and how it ended", [
+    typeof fee !== "number" && "no zdrRequestFee for vercel in harness/models.json",
+    same([fh.status, fh.pass, fh.turns, fh.tokens_in, fh.tokens_out, fh.cache_read, fh.served_model, fh.stop_reason, fh.output, fh.wall_ms], ["ok", true, 2, 300, 30, 100, "openai/gpt-6-luna", "stop", "Done.", 3000], "fields"),
+    same([Number(fh.cost_usd.toFixed(6)), fh.cost_source], [Number((0.002 + 2 * fee).toFixed(6)), "list+zdr"], "cost"),
+    !fh.transcript.includes('"journal"') || !fh.transcript.includes('"items"') ? "transcript lacks the journal or the transcript" : null,
+    same([fhTurns.status, fhTurns.stop_reason, fhTurns.pass], ["ok", "max_turns", false], "out of turns is a model failure"),
+    same([fhErr.status, fhErr.pass], ["infra_error", null], "an API error after retries"),
+    !String(fhErr.error).includes("503 from the service") && `error: ${fhErr.error}`,
+    same([fhOther.status, fhOther.pass], ["model_mismatch", null], "another model served"),
+    same([fhRefused.status, fhRefused.pass], ["refused", null], "a refusal"),
+  ]);
   rmSync(dir, { recursive: true, force: true });
 }
 
@@ -282,6 +314,26 @@ for (const name of rest) {
     same(pi.env.EXA_API_KEY, "\${EXA_API_KEY}", "search key reference"),
     !throws(() => harborAgent("opencode", resolveModel(base, `${gwName}:${openWeight}`), config, caseDef, env)) && "another agent ran an open-weight model without its host allowlist",
     !throws(() => harborAgent("codex", closedModel, config, caseDef, env)) && "an unpinned agent ran",
+  ]);
+  // Freehand: its own adapter from evals/harbor/agents, the Responses API, the effort taken off the model ID, the
+  // case's turn limit, and the list price it records cost at.
+  const prices = { input: 1e-6, output: 5e-6, cacheRead: 5e-8, cacheWrite: 1.25e-6 };
+  const fhModel = resolveModel(base, `${gwName}:openai/gpt-6.1-terra:high`);
+  const fh = harborAgent("freehand", fhModel, base, caseDef, env, { prices });
+  const pin = base.harnesses.freehand;
+  const [module] = pin.agent.split(":");
+  const lock = readFileSync(join(here, "..", "harbor", "pyproject.toml"), "utf8");
+  report("Freehand runs its pinned adapter on the gateway's Responses API with the case's limits and list price", [
+    same([fh.agent, fh.model, fh.pythonPath], [pin.agent, "ageone/openai/gpt-6.1-terra", AGENTS_DIR], "agent"),
+    same([fh.kwargs.api_base, fh.kwargs.api_key_env, fh.kwargs.provider, fh.kwargs.reasoning_effort, fh.kwargs.max_turns, fh.kwargs.unbounded_connection_retries], [gw.openaiBaseUrl, gw.keyEnv, "openai-responses", "high", 7, false], "kwargs"),
+    same(JSON.parse(fh.kwargs.pricing_per_token), { input: 1e-6, cached_input: 5e-8, cache_write: 1.25e-6, output: 5e-6 }, "pricing"),
+    same(fh.env[gw.keyEnv], `\${${gw.keyEnv}}`, "key reference"),
+    JSON.stringify(fh).includes("secret-") && "a key's value reached Freehand's settings",
+    !lock.includes(`"${pin.pypi}==${pin.version}"`) && `evals/harbor/pyproject.toml doesn't pin ${pin.pypi}==${pin.version}`,
+    !existsSync(join(AGENTS_DIR, `${module}.py`)) && `no ${module}.py in evals/harbor/agents`,
+    !throws(() => harborAgent("freehand", fhModel, base, caseDef, env)) && "ran with no price to record cost at",
+    !throws(() => harborAgent("freehand", resolveModel(base, `${gwName}:${openWeight}`), base, caseDef, env, { prices })) && "ran an open-weight model without its host allowlist",
+    !throws(() => harborAgent("freehand", resolveModel(base, `${gwName}:anthropic/claude-haiku-5.5`), base, caseDef, env, { prices })) && "ran a Claude model without the anthropic SDK in the image",
   ]);
 }
 

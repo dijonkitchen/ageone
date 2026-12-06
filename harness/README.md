@@ -8,7 +8,7 @@ How agentic work in this repo reaches a model, as decided in [Vendor-Neutral AI 
   - `gateway` picks the route for every role: `vercel` ([Vercel AI Gateway](https://vercel.com/docs/ai-gateway), the default) or `openrouter`.
   - `roles` maps `default`, `cheap`, `frontier`, and `judge` to gateway-neutral `creator/model` IDs (Vercel's names), and `effort` sets a role's reasoning effort, passed to pi as `--thinking`.
   - `openWeightModels` lists the models that may run only on the US and EU host allowlist.
-  - `gateways` holds everything specific to each gateway: pi's provider name, the key's environment variable, its OpenAI-compatible and Claude Code URLs, its price list, its privacy settings, its names for the allowlisted hosts, and `modelIds` where it names a model differently.
+  - `gateways` holds everything specific to each gateway: pi's provider name, the key's environment variable, its OpenAI-compatible and Claude Code URLs, its price list, its privacy settings and their fee per request (`zdrRequestFee`, Vercel's $0.10 per 1,000 requests for team-wide zero data retention), its names for the allowlisted hosts, and `modelIds` where it names a model differently.
   - `harnesses` pins each harness's version.
 - [`gateway-options.ts`](gateway-options.ts): a pi extension that adds the gateway's privacy and host options to each request pi can't route itself.
   pi's built-in Vercel provider speaks the Anthropic Messages API and sends no Vercel options, so this is what sends zero data retention and the host allowlist on Vercel; OpenRouter's routing goes through pi's `models.json` instead.
@@ -75,6 +75,20 @@ Any agent [Harbor](https://github.com/harbor-framework/harbor) runs (such as `op
   `api` sets the API, `openai_chat_completions` by default; `openai_responses` for Codex, which speaks only that.
 - It can't send per-request options, so it gets only the gateway's team-wide settings (zero data retention on Vercel), and `evals/run` refuses to give it an open-weight model, whose host allowlist must go with each request.
 - Its `cost_usd` is its own estimate, or the gateway's list price when it has none (about a third low for OpenCode; see [evals](../evals/README.md#results)), until it gets a billed lookup, and it runs only agent cases; pi and Claude Code also run single-call cases.
+
+A Python agent is pinned by its PyPI package and the class Harbor imports instead:
+
+```json
+"harnesses": {
+  "freehand": { "pypi": "freehand-ai", "version": "0.1.2", "agent": "freehand_agent:FreehandAgent" }
+}
+```
+
+- The package goes in the [`evals/harbor`](../evals/harbor) uv project beside Harbor, at the same version, and `agent` names a class in [`evals/harbor/agents`](../evals/harbor/agents), which `evals/run` puts on Harbor's `PYTHONPATH`.
+  That class is where the agent is fitted to our cases: [`freehand_agent.py`](../evals/harbor/agents/freehand_agent.py) declares the reasoning effort Freehand already takes, and puts `AGENTS.md` in front of the task as Freehand's own command line does, since its Harbor adapter reads no project file.
+- [Freehand](https://github.com/microsoft/FreeHand) runs on the host and drives the case's container with one bash tool.
+  It runs only `openai/*` models for now, on the gateway's Responses API: its Claude provider needs the `anthropic` SDK, which the evals image doesn't have.
+  It gets the case's turn limit, no endless retries, and the gateway's list prices, so its own cost is right; `evals/run` adds the gateway's fee per request (`cost_source` `list+zdr`), which came to the balance drop to the cent on 2026-12-06.
 
 Run every case on `cheap` with it before relying on it ([evals](../evals/README.md#run)).
 
