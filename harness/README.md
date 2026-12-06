@@ -18,6 +18,8 @@ How agentic work in this repo reaches a model, as decided in [Vendor-Neutral AI 
 - [`../.pi/settings.json`](../.pi/settings.json): pi's project settings, holding the `default` role, its effort, the gateway and telemetry extensions, and the web search package; `harness/sync` writes the first four and keeps the other keys, so the package pin is edited by hand.
 - `config.mjs`, `sync`, `pi`: the scripts below. `config.mjs` is the only code that knows how a gateway takes its options.
 
+The evals run each harness inside a Docker container through [Harbor](https://github.com/harbor-framework/harbor) ([evals](../evals/README.md#run)): its image has every harness in `harnesses` at its pinned version, and pi there loads `gateway-options.ts` from its own settings, outside the workspace, so the privacy settings never depend on the snapshot's `.pi/settings.json` or on pi trusting it.
+
 ## Use
 
 ```sh
@@ -57,6 +59,24 @@ The span tree, metrics, and privacy rules are in [evals/README.md](../evals/READ
 
 An open-weight model gets the host allowlist only when its ID is in `openWeightModels`.
 The allowlist is a hard filter on both gateways: if no listed host can serve the model, the request fails instead of falling back.
+
+## Add a harness
+
+Any agent [Harbor](https://github.com/harbor-framework/harbor) runs (such as `opencode`, `codex`, or `gemini-cli`; `harbor run --help` lists them) runs the agent cases as `evals/run --harness <name>`, once `models.json` pins it:
+
+```json
+"harnesses": {
+  "opencode": { "package": "opencode-ai", "version": "1.19.6", "bin": "opencode" }
+}
+```
+
+- `package` and `version` are its npm package, which the evals image installs, so Harbor finds it at that version and doesn't install it again in every container.
+- It reaches the model through the gateway's OpenAI-compatible URL, with the gateway's key, under a provider named `ageone` so it calls only the model it's given.
+  `api` sets the API, `openai_chat_completions` by default; `openai_responses` for Codex, which speaks only that.
+- It can't send per-request options, so it gets only the gateway's team-wide settings (zero data retention on Vercel), and `evals/run` refuses to give it an open-weight model, whose host allowlist must go with each request.
+- Its `cost_usd` is its own estimate, or the gateway's list price when it has none (about a third low for OpenCode; see [evals](../evals/README.md#results)), until it gets a billed lookup, and it runs only agent cases; pi and Claude Code also run single-call cases.
+
+Run every case on `cheap` with it before relying on it ([evals](../evals/README.md#run)).
 
 ## Switch gateway
 

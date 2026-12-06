@@ -3,6 +3,7 @@
 ## Status timeline
 
 2026-11-23: Proposed by Claude, at JC's request
+2026-12-06: Accepted by JC, after the replays on real data ([#95](https://github.com/dijonkitchen/ageone/pull/95))
 
 ## Objective Context
 
