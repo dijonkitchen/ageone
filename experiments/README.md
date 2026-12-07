@@ -15,6 +15,7 @@ site/build                             # rebuild _site/ from committed files
 Without `--yes`, a run stops after printing the estimate.
 A run tops up each case to the experiment's repetitions for every variant and model, counting the graded runs already in `results/`, so the same command finishes a run that stopped part way (a budget cap, a lost machine) and does nothing once it's complete; runs that couldn't be graded run again.
 `--model`, `--reps` (the graded runs each case should have), and `--variant` override the experiment's defaults; frontier models and extra repetitions are opt-in this way.
+`--concurrency <n>` runs that many agent cases at a time.
 `--gateway openrouter` runs the same models through another gateway.
 The estimate prices each model from its gateway's public model list at list prices, before any gateway fee or surcharge.
 An agent case counts 8 turns on a growing context (a 6,000-token system prompt and tools, then 800 output and 1,200 tool-result tokens a turn), with each turn after the first reading the earlier context from the prompt cache.
@@ -30,7 +31,8 @@ An agent case counts 8 turns on a growing context (a 6,000-token system prompt a
   - `answer`: a one-line answer for the index, or `null` until it has run.
   - `decision`: the repo path of the decision record it informs.
   - `models`: roles or model IDs (anything `evals/run --model` takes) to run by default, and `reps`: repetitions per case.
-  - `variants`: `id`, `label`, `harness` (`pi`, `claude-code`, or `direct`), and `cases`, a folder of eval cases relative to the experiment, or `evals/...` to reuse the repo's cases.
+  - `variants`: `id`, `label`, `harness` (`pi`, `claude-code`, `direct`, or another harness `evals/run --harness` takes), and `cases`, a folder of eval cases relative to the experiment, or `evals/...` to reuse the repo's cases.
+  - `case` (optional): the IDs of the cases to run from those folders, when not all of them.
   - `outside` (optional): results from outside benchmarks, shown apart from ours, each with `source`, `url`, and `rows` of `[label, result]`.
 - `README.md`: `# Title`, then `## Question`, `## Setup`, `## Conclusion`, and `## Not measured`, rendered on the page.
 - Case folders in the [eval case format](../evals/README.md#cases), with a reference solution each.

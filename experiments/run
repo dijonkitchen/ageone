@@ -17,6 +17,7 @@ const USAGE = `usage: experiments/run <experiment> [options]
   --reps <n>       graded runs per case, variant, and model (default: the experiment's reps); a run adds only
                    the ones still missing from results/, so a run that stopped part way picks up where it stopped
   --variant <ids>  comma-separated variants (default: all)
+  --concurrency <n> agent cases at a time, passed to evals/run (default: 1)
   --estimate       print the estimated cost and exit
   --yes            run after printing the estimate (without it, a run stops at the estimate)
   --self-check     run each variant's reference solutions (must pass) and null baseline (must fail), and record them
@@ -31,6 +32,7 @@ const { values: opt, positionals } = parseArgs({
     gateway: { type: "string" },
     reps: { type: "string" },
     variant: { type: "string" },
+    concurrency: { type: "string" },
     estimate: { type: "boolean", default: false },
     yes: { type: "boolean", default: false },
     "self-check": { type: "boolean", default: false },
@@ -107,7 +109,7 @@ if (existsSync(results)) {
 }
 const plan = [];
 for (const v of variants) {
-  const cases = loadCases(casesDir(v)).filter((c) => v.harness !== "direct" || c.mode === "direct");
+  const cases = loadCases(casesDir(v)).filter((c) => (v.harness !== "direct" || c.mode === "direct") && (!exp.case || exp.case.includes(c.id)));
   resolved.forEach((model, i) => {
     for (const c of cases) {
       const missing = Math.max(0, reps - (graded.get(`${v.id}|${model.full}|${c.id}`) ?? 0));
@@ -164,7 +166,8 @@ for (const p of plan) {
 let failed = 0;
 for (const b of batches.values()) {
   failed += evalsRun(["--harness", b.variant.harness, "--cases", casesDir(b.variant), "--results", results, "--experiment", id, "--variant", b.variant.id,
-    "--reps", String(b.missing), "--case", b.cases.join(","), ...(opt.gateway ? ["--gateway", opt.gateway] : []), "--model", b.model]) ? 1 : 0;
+    "--reps", String(b.missing), "--case", b.cases.join(","), ...(opt.gateway ? ["--gateway", opt.gateway] : []),
+    ...(opt.concurrency ? ["--concurrency", opt.concurrency] : []), "--model", b.model]) ? 1 : 0;
 }
 console.log(`# next: site/build, then open _site/${id}/index.html`);
 process.exit(failed ? 1 : 0);

@@ -25,7 +25,7 @@ make mlflow                                    # every committed result in MLflo
 
 `--model` takes a role from [`harness/models.json`](../harness/models.json), a `creator/model` ID on the active gateway, or a `<route>:<model>` ID such as `openrouter:deepseek/deepseek-v4.1-flash` or `anthropic:claude-sonnet-5` (a vendor's own API), and repeats.
 `--gateway` routes roles and plain IDs through another gateway for one run.
-`--harness` is `pi` (default), `claude-code`, `direct` (one model call, no harness or tools), `reference`, `null`, or another Harbor agent once [`harness/models.json`](../harness/models.json) pins its version ([harness](../harness/README.md#add-a-harness)).
+`--harness` is `pi` (default), `claude-code`, `direct` (one model call, no harness or tools), `reference`, `null`, or another Harbor agent once [`harness/models.json`](../harness/models.json) pins its version, such as `opencode` or `freehand` ([harness](../harness/README.md#add-a-harness)).
 `--concurrency <n>` runs that many cases at a time (default 1, as before; `--self-check` uses up to 8), and `--env <name>` picks another Harbor environment than Docker, such as `daytona` or `modal`, which need their own accounts.
 `evals/run --help` lists the rest.
 
@@ -75,6 +75,7 @@ A run through Harbor also leaves Harbor's trajectory ([ATIF](https://github.com/
 Otherwise it's the harness's own estimate from list prices (`pi` or `claude-code`), or the API's own figure (`provider`).
 Claude Code runs are billed this way too, from the response IDs in its stream and saved sessions, subagents included, with every call pinned to the requested model.
 Another Harbor agent records its own estimate, with `cost_source` set to its name, or, when it has none, our estimate from the gateway's list prices (`list`), until it gets a billed lookup.
+Freehand prices its own calls at the gateway's list prices, which `evals/run` gives it, and the runner adds the gateway's zero data retention fee for each model call (`list+zdr`); Freehand keeps no generation IDs to look up.
 `list` runs low: on 2026-11-30 OpenCode's 23 runs on `cheap` came to $0.126 at list price against $0.199 billed, mostly because Harbor leaves out the reasoning tokens OpenCode reports apart from its output (about $0.03) and the list leaves out Vercel's team-wide zero data retention charge per request (about $0.03); the last $0.02 isn't accounted for.
 Some calls don't appear in the stream (WebFetch summarizing a page); the usage Claude Code reports beyond what the billed responses account for is priced at the model's list price (`gateway+list`).
 Only when that's impossible does a run keep Claude Code's own figure (`claude-code`), which prices models it doesn't know at Claude rates, 25 to 50 times too high.
