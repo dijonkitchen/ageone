@@ -250,4 +250,5 @@ A sandbox (container) for eval runs, built with `devenv container build`.
   A tie on every rung: GPT-6 Luna medium, GPT-6.1 Terra medium (`default`), and GPT-6.2 Astra medium and high, with at most 5 cases differing and cost per passed task between 0.91 and 1.08 times pi's (no interval excluding 1).
   Freehand took fewer turns and tokens, but the tokens it saved were cache reads at 5% to 10% of the input price, and it never pruned its transcript on tasks this short.
   So pi stays on every role, and the Claude rungs weren't run.
+  Revisit when a new model takes a role, when longer cases exist, or when either harness changes its prompt, tools, or context handling ([when to rerun](../../experiments/freehand-crossover/README.md#when-to-rerun)).
   The experiment also found that pi's effort never reached GPT models on Vercel: pi sent a thinking budget, which Vercel runs at medium effort whatever its size. pi's Vercel provider now uses adaptive thinking, which sends the effort by name; xhigh and max still reach GPT models as high.

@@ -62,3 +62,11 @@ Claude models: Freehand's Claude provider needs the `anthropic` SDK in the image
 Terra at low, high, and xhigh, and Astra at xhigh: the search didn't need them, and xhigh isn't reachable in either harness.
 The 10 older agent cases, which nearly every role passes, and single-call cases, which use no harness.
 Interactive use, long sessions where Freehand's transcript pruning would matter (our cases take 5 to 10 turns on average), and its desktop and web apps.
+
+## When to rerun
+
+Rerunning these 13 cases with nothing changed would only repeat the tie, so rerun on an event, not on a schedule:
+
+- A new model takes the `default` or `frontier` role: rerun its rung with the effort named, such as `experiments/run freehand-crossover --model <id>:medium`, since Freehand's own default is high (Terra medium at three repetitions cost $3.00 for both harnesses, Astra medium at two $9.31).
+- Longer cases exist, such as the 40 frontier code cases that [spec PR #93](https://github.com/dijonkitchen/ageone/pull/93) proposes: those are where transcript pruning could matter, so run them with both harnesses on the frontier role.
+- Freehand or pi ships a release that changes its prompt, tools, or context handling: bump the pin in [`harness/models.json`](../../harness/models.json) and rerun the `default` rung.
