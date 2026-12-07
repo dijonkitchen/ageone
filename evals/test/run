@@ -61,8 +61,9 @@ for (const [name, gw] of Object.entries(base.gateways)) {
   const ccOw = claudeCodeEnv(config, ow, env);
   // Each gateway reaches pi one of two ways: routing in models.json, or the extension's request fields.
   const piModels = piAgentModels(config).providers[gw.piProvider];
-  const owPi = piModels ? piModels.modelOverrides?.[ow.id]?.compat : piRequestFields(config, gw.piProvider, ow.id);
-  const closedPi = piModels ? piModels.compat : piRequestFields(config, gw.piProvider, def.id);
+  const viaModels = Boolean(piModels?.modelOverrides);
+  const owPi = viaModels ? piModels.modelOverrides[ow.id]?.compat : piRequestFields(config, gw.piProvider, ow.id);
+  const closedPi = viaModels ? piModels.compat : piRequestFields(config, gw.piProvider, def.id);
   report(`gateway ${name}: settings, keys, requests, and Claude Code`, [
     same(settings.defaultProvider, gw.piProvider, "pi defaultProvider"),
     same(settings.defaultModel, gw.modelIds?.[closed] ?? closed, "pi defaultModel"),
@@ -87,6 +88,16 @@ for (const [name, gw] of Object.entries(base.gateways)) {
     same(cc.ANTHROPIC_API_KEY, "", "Claude Code ANTHROPIC_API_KEY"),
     cc.CLAUDE_CODE_EXTRA_BODY && !cc.CLAUDE_CODE_EXTRA_BODY.includes(JSON.stringify(closedRouting)) && "Claude Code extra body lacks the routing",
     ccOw.CLAUDE_CODE_EXTRA_BODY && !ccOw.CLAUDE_CODE_EXTRA_BODY.includes(JSON.stringify(owRouting)) && "Claude Code open-weight extra body lacks the routing",
+  ]);
+}
+// pi sends models outside its own list a thinking budget, which Vercel runs at medium effort on GPT models whatever
+// the budget; adaptive thinking makes it send the named effort, so a role's effort reaches the model.
+{
+  const config = loadConfig();
+  const vercel = piAgentModels(config).providers[config.gateways.vercel.piProvider];
+  report("pi sends Vercel a named reasoning effort, not a thinking budget", [
+    same(vercel?.compat?.forceAdaptiveThinking, true, "Vercel provider compat.forceAdaptiveThinking"),
+    vercel?.modelOverrides && "Vercel's routing moved into pi's models.json",
   ]);
 }
 // Switching gateway changes only the pi provider and model name, and nothing about the roles.

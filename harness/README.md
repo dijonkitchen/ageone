@@ -7,6 +7,7 @@ How agentic work in this repo reaches a model, as decided in [Vendor-Neutral AI 
 - [`models.json`](models.json): the one place models and the gateway are chosen.
   - `gateway` picks the route for every role: `vercel` ([Vercel AI Gateway](https://vercel.com/docs/ai-gateway), the default) or `openrouter`.
   - `roles` maps `default`, `cheap`, `frontier`, and `judge` to gateway-neutral `creator/model` IDs (Vercel's names), and `effort` sets a role's reasoning effort, passed to pi as `--thinking`.
+    On Vercel, pi's provider is set to adaptive thinking so it sends that effort by name; otherwise it sends models outside its own list (every GPT model) a thinking budget, which Vercel runs at medium effort on OpenAI models whatever the budget. `xhigh` and `max` still reach those models as `high`.
   - `openWeightModels` lists the models that may run only on the US and EU host allowlist.
   - `gateways` holds everything specific to each gateway: pi's provider name, the key's environment variable, its OpenAI-compatible and Claude Code URLs, its price list, its privacy settings and their fee per request (`zdrRequestFee`, Vercel's $0.10 per 1,000 requests for team-wide zero data retention), its names for the allowlisted hosts, and `modelIds` where it names a model differently.
   - `harnesses` pins each harness's version.

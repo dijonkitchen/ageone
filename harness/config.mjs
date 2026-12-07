@@ -39,6 +39,11 @@ const GATEWAY_API = {
     // `only` is a hard filter: if no listed host can serve the model, the request fails.
     routing: (gw, openWeight) => ({ ...gw.routing, ...(openWeight ? { only: gw.openWeightHosts } : {}) }),
     piCompat: null,
+    // pi sends models outside its own list (every GPT model) a thinking budget, which Vercel runs at medium effort on
+    // OpenAI models whatever the budget (checked 2026-12-07), so `--thinking high` changed nothing. Adaptive thinking
+    // sends the named effort instead (output_config.effort), which Vercel honors for OpenAI, Google, DeepSeek, and Kimi
+    // models; Claude models already get it. pi still sends xhigh and max as high for models outside its list.
+    piProviderCompat: { forceAdaptiveThinking: true },
     directFields: (routing) => ({ providerOptions: { gateway: routing } }),
     extraBody: (routing) => ({ providerOptions: { gateway: routing } }),
   },
@@ -94,11 +99,13 @@ export function gatewayRouting(config, model) {
 }
 
 // pi's user-level models.json: pi only reads it from its agent directory, so the eval runner
-// and `harness/sync --agent-dir` write it there. Only gateways whose routing pi sends itself appear.
+// and `harness/sync --agent-dir` write it there. Gateways whose routing pi sends itself appear with it, and a gateway
+// whose pi provider needs other settings (Vercel's adaptive thinking) appears with those.
 export function piAgentModels(config) {
   const providers = {};
   for (const [name, gw] of Object.entries(config.gateways)) {
-    const { piCompat } = gatewayApi(name);
+    const { piCompat, piProviderCompat } = gatewayApi(name);
+    if (piProviderCompat) providers[gw.piProvider] = { compat: { ...piProviderCompat } };
     if (!piCompat) continue;
     const modelOverrides = {};
     for (const canonical of config.openWeightModels) {
