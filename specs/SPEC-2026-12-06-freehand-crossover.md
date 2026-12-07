@@ -84,4 +84,12 @@ Freehand didn't get `AGENTS.md` in its first message in these runs (most runs op
 
 Cost per probe (13 agent cases, both harnesses), measured or from pi's billed cost per run on these cases, good to about half either way: Luna medium $0.54 and Terra medium $3.20 (measured 2026-12-06), Opus 5.5 medium $5.70 (2 runs), Astra medium $8.30 (2 runs), Opus 5.5 xhigh $12 (2 runs); higher efforts not yet measured, likely $10 to $20 each.
 The rest of the GPT search (Terra medium again, Astra medium, one or two more) comes to about $25 to $35, and the Claude search, if it runs, $15 to $30 more.
-The Vercel balance was $4.87 after the scratch probes on 2026-12-06; JC approved the spec on 2026-12-06 for that balance only, which ran the check on `cheap` ($0.16) and the Terra medium probe ($3.00, a tie) and left $1.70, so the Astra rungs need a top-up first.
+The Vercel balance was $4.87 after the scratch probes on 2026-12-06; JC approved the spec on 2026-12-06 for that balance only, which ran the check on `cheap` ($0.16) and the Terra medium probe ($3.00, a tie).
+JC topped up $20 on 2026-12-07 to climb the ladder while the balance lasted: Astra medium ($9.31, two repetitions), Astra high ($9.84 with the rerun below, one repetition), and Luna medium ($0.61) at the low end, all ties.
+
+## Outcome (2026-12-07)
+
+- No rung shows Freehand winning, so the GPT search ended with ties on Luna medium, Terra medium, Astra medium, and Astra high, and the Claude search was skipped as planned; the [experiment](../experiments/freehand-crossover/README.md) has the numbers.
+- Astra xhigh, the last rung up, isn't a harness comparison we can run: Freehand's configuration takes low, medium, or high, and pi sends xhigh to GPT models as high.
+- pi's effort hadn't been reaching GPT models: pi sent a thinking budget, which Vercel runs at medium effort on OpenAI models whatever its size, so the first Astra high run compared Freehand at high with pi at medium.
+  [`harness/config.mjs`](../harness/config.mjs) now sets pi's Vercel provider to adaptive thinking, which sends the effort by name, with a test in `evals/test/run`, and pi's Astra high run was repeated that way; the first one is kept in the experiment's `results/superseded/`.

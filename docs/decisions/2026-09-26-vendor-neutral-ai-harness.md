@@ -27,7 +27,7 @@ Fixed the repo link and where pi reads model config, added web search and open-w
 
 2026-11-23: Amended by Claude, while implementing [SPEC-2026-09-27-eval-benchmark-pages](../../specs/SPEC-2026-09-27-eval-benchmark-pages.md): the [harness experiment](../../experiments/harnesses/README.md) backs pi over Claude Code on our tasks (the same pass rate at 40% of the cost per passed task); see Key Results.
 
-2026-12-06: Amended by Claude, while implementing [SPEC-2026-12-06-freehand-crossover](../../specs/SPEC-2026-12-06-freehand-crossover.md): Microsoft's Freehand runs as an eval harness, and the [Freehand crossover experiment](../../experiments/freehand-crossover/README.md) finds it tied with pi on the `default` role; pi stays; see Key Results.
+2026-12-06: Amended by Claude, while implementing [SPEC-2026-12-06-freehand-crossover](../../specs/SPEC-2026-12-06-freehand-crossover.md): Microsoft's Freehand runs as an eval harness, and the [Freehand crossover experiment](../../experiments/freehand-crossover/README.md) finds it tied with pi on every rung of models and efforts run, so pi stays on every role, and pi's reasoning effort now reaches GPT models on Vercel; see Key Results.
 
 ## Objective Context
 
@@ -246,7 +246,8 @@ A sandbox (container) for eval runs, built with `devenv container build`.
   pi cost 0.41 times as much per passed task (95% interval 0.36 to 0.46), the same on both models, because Claude Code reads 3.5 times the input tokens per task.
   So pi stays the default harness, and the choice in section 1 now rests on measured cost as well as on being small and vendor neutral.
   Claude Code stays a comparison point; OpenCode is next once it has an adapter.
-- Freehand crossover, 2026-12-06 ([page](../../experiments/freehand-crossover/README.md)): Freehand 0.1.2 (one bash tool, a short prompt, a transcript the model can prune) against pi on the 13 harder agent cases, GPT-6.1 Terra at medium effort, three repetitions, 78 runs for $3.00.
-  A tie: pass rates 87% and 85% with only one case differing, and cost per passed task 0.97 times pi's (95% interval 0.87 to 1.07).
-  Freehand took fewer turns and tokens, but the tokens it saved were cache reads at 5% of the input price, and it never pruned its transcript on tasks this short.
-  So pi stays on every role; higher rungs wait on a top-up, and a role would change harness only through the gate on its own rung.
+- Freehand crossover, 2026-12-06 and 07 ([page](../../experiments/freehand-crossover/README.md)): Freehand 0.1.2 (one bash tool, a short prompt, a transcript the model can prune) against pi on the 13 harder agent cases, 249 runs for $22.70.
+  A tie on every rung: GPT-6 Luna medium, GPT-6.1 Terra medium (`default`), and GPT-6.2 Astra medium and high, with at most 5 cases differing and cost per passed task between 0.91 and 1.08 times pi's (no interval excluding 1).
+  Freehand took fewer turns and tokens, but the tokens it saved were cache reads at 5% to 10% of the input price, and it never pruned its transcript on tasks this short.
+  So pi stays on every role, and the Claude rungs weren't run.
+  The experiment also found that pi's effort never reached GPT models on Vercel: pi sent a thinking budget, which Vercel runs at medium effort whatever its size. pi's Vercel provider now uses adaptive thinking, which sends the effort by name; xhigh and max still reach GPT models as high.

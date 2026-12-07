@@ -1,6 +1,6 @@
 {
   "question": "On which models and efforts does Freehand beat pi on this repo's own tasks, on cost per passed task without losing pass rate?",
-  "answer": null,
+  "answer": "None: Freehand ties pi on every rung run (Luna medium, Terra medium, Astra medium and high), so pi stays on every role.",
   "decision": "docs/decisions/2026-09-26-vendor-neutral-ai-harness.md",
   "models": ["default"],
   "reps": 3,
