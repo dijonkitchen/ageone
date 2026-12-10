@@ -169,5 +169,5 @@ for (const b of batches.values()) {
     "--reps", String(b.missing), "--case", b.cases.join(","), ...(opt.gateway ? ["--gateway", opt.gateway] : []),
     ...(opt.concurrency ? ["--concurrency", opt.concurrency] : []), "--model", b.model]) ? 1 : 0;
 }
-console.log(`# next: site/build, then open _site/${id}/index.html`);
+console.log(`# next: site/build, then commit experiments/${id}/`);
 process.exit(failed ? 1 : 0);

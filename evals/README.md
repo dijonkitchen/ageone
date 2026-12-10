@@ -106,7 +106,7 @@ To improve a prompt, skill, or harness setting against the evals without overfit
    That takes at least 6 cases moving the same way and none the other (5 give p = 0.0625), however many repetitions each has; one case moving the other way raises that to about 8.
    A change in cost per completed task counts when the 95% case-bootstrap interval of the ratio (cases resampled together for both runs) excludes 1.
    `evals/report --compare <before.jsonl> <after.jsonl>` runs both tests on two results files, or on two models given as `evals/run --model` takes them ([Compare](#compare)).
-   `test` has 10 of the 28 cases today, so a change is significant on it alone only when at least 6 of them move the same way and none the other, or about 8 when one moves the other way.
+   `test` has 10 of the 29 cases today, so a change is significant on it alone only when at least 6 of them move the same way and none the other, or about 8 when one moves the other way.
 
 `test` holds out whole kinds of task, not random cases: today every spec and priority-table editing case (`write-spec`, `claim-next-spec`, `sort-priority-table`, `resolve-priorities-conflict`, `block-and-claim-next`, `drop-spec-by-decision`, `spec-from-decision`, `finish-and-claim-next`, `rename-clashing-spec`, and `spec-before-code`).
 New cases default to `train`; put a new case in `test` only before anyone has read its transcripts, and never move a case out of `test` once its results have been read.

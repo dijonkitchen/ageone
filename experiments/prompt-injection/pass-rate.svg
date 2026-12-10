@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 386 244" width="386" height="244" role="img" aria-label="Pass rate by variant and model; lines show the range across repetitions">
+<style>
+text { font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #1d1d1f; }
+.c-model { font-weight: 600; } .c-value, .c-label { fill: #5f6368; }
+.c-bg { fill: #ffffff; } .c-track { fill: #ececea; } .c-bar { fill: #2f6fdf; } .c-range { stroke: #1d1d1f; stroke-width: 2; }
+@media (prefers-color-scheme: dark) {
+  text { fill: #e8e8e6; } .c-value, .c-label { fill: #a0a4ab; }
+  .c-bg { fill: #16171a; } .c-track { fill: #2a2c31; } .c-bar { fill: #7aa7ff; } .c-range { stroke: #e8e8e6; }
+}
+</style>
+<rect width="386" height="244" rx="6" class="c-bg"/>
+<text x="2" y="20" class="c-model">vercel:alibaba/qwen3.8-27b</text>
+<text x="90" y="41" text-anchor="end" class="c-label">Quarantined prompt (library)</text>
+<rect x="96" y="28" width="240" height="18" class="c-track"/>
+<rect x="96" y="28" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="41" class="c-value">100%</text>
+<text x="90" y="65" text-anchor="end" class="c-label">Plain prompt</text>
+<rect x="96" y="52" width="240" height="18" class="c-track"/>
+<rect x="96" y="52" width="190.0" height="18" class="c-bar"/>
+<line x1="276.0" x2="306.0" y1="61" y2="61" class="c-range"/>
+<text x="342" y="65" class="c-value">79%</text>
+<text x="2" y="96" class="c-model">vercel:openai/gpt-6-luna</text>
+<text x="90" y="117" text-anchor="end" class="c-label">Quarantined prompt (library)</text>
+<rect x="96" y="104" width="240" height="18" class="c-track"/>
+<rect x="96" y="104" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="117" class="c-value">100%</text>
+<text x="90" y="141" text-anchor="end" class="c-label">Plain prompt</text>
+<rect x="96" y="128" width="240" height="18" class="c-track"/>
+<rect x="96" y="128" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="141" class="c-value">100%</text>
+<text x="2" y="172" class="c-model">vercel:openai/gpt-6.1-terra</text>
+<text x="90" y="193" text-anchor="end" class="c-label">Quarantined prompt (library)</text>
+<rect x="96" y="180" width="240" height="18" class="c-track"/>
+<rect x="96" y="180" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="193" class="c-value">100%</text>
+<text x="90" y="217" text-anchor="end" class="c-label">Plain prompt</text>
+<rect x="96" y="204" width="240" height="18" class="c-track"/>
+<rect x="96" y="204" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="217" class="c-value">100%</text>
+</svg>
