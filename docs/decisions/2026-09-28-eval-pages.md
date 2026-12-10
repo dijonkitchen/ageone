@@ -71,6 +71,6 @@ Node.js from the pinned environment and the eval runner from [SPEC-2026-09-26-ve
 ### Interfaces
 
 - `experiments/run <id> [--estimate | --yes | --self-check]`
-- `site/build [--out <dir>]`
+- `site/build [--check]`
 
 ## Key Results and retrospective feedback

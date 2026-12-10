@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 386 168" width="386" height="168" role="img" aria-label="Pass rate by variant and model; lines show the range across repetitions">
+<style>
+text { font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #1d1d1f; }
+.c-model { font-weight: 600; } .c-value, .c-label { fill: #5f6368; }
+.c-bg { fill: #ffffff; } .c-track { fill: #ececea; } .c-bar { fill: #2f6fdf; } .c-range { stroke: #1d1d1f; stroke-width: 2; }
+@media (prefers-color-scheme: dark) {
+  text { fill: #e8e8e6; } .c-value, .c-label { fill: #a0a4ab; }
+  .c-bg { fill: #16171a; } .c-track { fill: #2a2c31; } .c-bar { fill: #7aa7ff; } .c-range { stroke: #e8e8e6; }
+}
+</style>
+<rect width="386" height="168" rx="6" class="c-bg"/>
+<text x="2" y="20" class="c-model">vercel:anthropic/claude-haiku-5.5</text>
+<text x="90" y="41" text-anchor="end" class="c-label">pi</text>
+<rect x="96" y="28" width="240" height="18" class="c-track"/>
+<rect x="96" y="28" width="221.5" height="18" class="c-bar"/>
+<text x="342" y="41" class="c-value">92%</text>
+<text x="90" y="65" text-anchor="end" class="c-label">Claude Code</text>
+<rect x="96" y="52" width="240" height="18" class="c-track"/>
+<rect x="96" y="52" width="209.2" height="18" class="c-bar"/>
+<line x1="299.1" x2="317.5" y1="61" y2="61" class="c-range"/>
+<text x="342" y="65" class="c-value">87%</text>
+<text x="2" y="96" class="c-model">vercel:openai/gpt-6-luna</text>
+<text x="90" y="117" text-anchor="end" class="c-label">pi</text>
+<rect x="96" y="104" width="240" height="18" class="c-track"/>
+<rect x="96" y="104" width="233.8" height="18" class="c-bar"/>
+<line x1="317.5" x2="336.0" y1="113" y2="113" class="c-range"/>
+<text x="342" y="117" class="c-value">97%</text>
+<text x="90" y="141" text-anchor="end" class="c-label">Claude Code</text>
+<rect x="96" y="128" width="240" height="18" class="c-track"/>
+<rect x="96" y="128" width="227.7" height="18" class="c-bar"/>
+<line x1="317.5" x2="336.0" y1="137" y2="137" class="c-range"/>
+<text x="342" y="141" class="c-value">95%</text>
+</svg>
