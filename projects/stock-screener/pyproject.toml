@@ -3,7 +3,7 @@ name = "screener"
 version = "0.1.0"
 description = "Stock screener on SEC EDGAR XBRL data (SPEC-2026-10-03-stock-screener)."
 readme = "README.md"
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.12,<3.14"
 dependencies = [
     # Pinned: our tests record its standardized output, and the spot check reruns on each upgrade.
     "openbb-sec==2.0.0",
