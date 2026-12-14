@@ -81,7 +81,7 @@ A Python agent is pinned by its PyPI package and the class Harbor imports instea
 
 ```json
 "harnesses": {
-  "freehand": { "pypi": "freehand-ai", "version": "0.1.2", "agent": "freehand_agent:FreehandAgent" }
+  "freehand": { "pypi": "freehand-ai", "version": "0.1.5", "agent": "freehand_agent:FreehandAgent" }
 }
 ```
 
