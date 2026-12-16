@@ -224,7 +224,10 @@ export function piOutcome(events, { stopped = null, exitOk, stderr = "", request
   const m = events.last;
   const r = { ...events.r, status: "ok", cost_source: "pi" };
   r.output = (m?.content ?? []).filter((c) => c.type === "text").map((c) => c.text).join("");
-  r.stop_reason = stopped ?? m?.stopReason ?? null;
+  // The runner stops pi once its turns are used up. A last turn that asked for no tool had finished anyway (every
+  // single-call case), so its own stop reason stands; only a turn cut off mid-task is a turn-limit stop.
+  const finished = stopped === "max_turns" && m && m.stopReason !== "toolUse";
+  r.stop_reason = (finished ? null : stopped) ?? m?.stopReason ?? null;
   if (stopped === "timeout") r.status = "timeout";
   else if (stopped === "max_turns") r.status = "ok";
   else if (!m || m.stopReason === "error" || !exitOk) {
@@ -283,6 +286,8 @@ export async function claudeCodeOutcome({ stdout, stderr = "", timedOut = false,
   r.cost_usd = out.total_cost_usd ?? 0;
   r.turns = out.num_turns ?? 0;
   r.stop_reason = out.subtype === "error_max_turns" ? "max_turns" : out.stop_reason ?? out.subtype;
+  // A safety classifier's refusal isn't the model failing the task, so it isn't graded (as on pi and Freehand).
+  if (out.stop_reason === "refusal") r.status = "refused";
   r.output = out.result ?? "";
   // Claude Code also calls a small model for housekeeping; the requested model must be among those served.
   const served = Object.keys(out.modelUsage ?? {});

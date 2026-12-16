@@ -311,15 +311,17 @@ export function harborAgent(harness, model, config, caseDef, env = process.env, 
     // key go through Harbor's own --base-url and --api-key-name: Harbor sets Claude Code's credentials itself, and an
     // ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN passed as an agent variable is replaced by what it resolved (a run
     // through a gateway then says "Not logged in"). The key, named ANTHROPIC_AUTH_TOKEN, goes as a bearer token.
-    const pins = Object.fromEntries(["CLAUDE_CODE_SUBAGENT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"].map((k) => [k, model.id]));
+    // Claude Code takes effort as its own setting, so a ":xhigh" suffix comes off the model name.
+    const { id, effort } = splitEffort(model);
+    const pins = Object.fromEntries(["CLAUDE_CODE_SUBAGENT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"].map((k) => [k, id]));
     const { ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_AUTH_TOKEN: _token, ANTHROPIC_API_KEY: _apiKey, ...routeEnv } = route;
     const viaGateway = baseUrl && model.keyEnv;
     const auth = viaGateway ? { ANTHROPIC_AUTH_TOKEN: `\${${model.keyEnv}}` } : {};
     const kwargs = { version: pin.version, skip_install: true, max_turns: caseDef.maxTurns };
-    if (model.effort) kwargs.reasoning_effort = model.effort;
+    if (effort) kwargs.reasoning_effort = effort;
     const routeFlags = viaGateway ? ["--base-url", baseUrl, "--api-key-name", "ANTHROPIC_AUTH_TOKEN"] : [];
     const { [model.keyEnv]: _gatewayKey, ...otherRefs } = viaGateway ? refs : {};
-    return { agent: "claude-code", model: model.id, flags: [...flags, ...routeFlags], kwargs, env: { ...(viaGateway ? otherRefs : refs), ...auth, ...routeEnv, ...pins } };
+    return { agent: "claude-code", model: id, flags: [...flags, ...routeFlags], kwargs, env: { ...(viaGateway ? otherRefs : refs), ...auth, ...routeEnv, ...pins } };
   }
   if (harness === "freehand") {
     // Freehand's own adapter (with the shim in evals/harbor/agents), on the gateway's Responses API. It drops the

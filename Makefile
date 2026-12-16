@@ -13,7 +13,7 @@ NIX_FLAGS := --extra-experimental-features 'nix-command flakes'
 
 all: setup check ## Default: install what is missing, build the environment, and run its tests.
 
-help: ## List targets (everything but `make` is for debugging).
+help: ## List targets (everything but `make` is for debugging and maintenance).
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
 
 setup: tools links ## Install what is missing, repair entry-point symlinks, and build the environment.

@@ -17,7 +17,7 @@ Links are plain relative Markdown links: open each one you need to read.
 
 Run `make`.
 It installs Nix (asking first) and devenv if missing, builds the pinned environment, and checks it; rerunning is safe.
-`make help` lists the other targets, which are for debugging.
+`make help` lists the other targets, which are for debugging and maintenance.
 `make new PROJECT=<slug>` starts a project's code from the [project template](projects/README.md).
 
 ## Models and evals
