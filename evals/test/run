@@ -332,6 +332,11 @@ for (const name of rest) {
     !throws(() => harborAgent("codex", closedModel, config, caseDef, env)) && "an unpinned agent ran",
     same([ccXhigh.model, ccXhigh.kwargs.reasoning_effort, ccXhigh.env.ANTHROPIC_DEFAULT_HAIKU_MODEL], [closedModel.id, "xhigh", closedModel.id], "claude-code takes the effort off the model ID"),
   ]);
+  // A gateway's own name for a model applies with an effort suffix too.
+  const mapped = Object.entries(base.gateways).flatMap(([name, g]) => Object.entries(g.modelIds ?? {}).map(([ours, theirs]) => [name, ours, theirs]))[0];
+  report("a gateway's model ID mapping keeps an effort suffix", mapped ? [
+    same(resolveModel(base, `${mapped[0]}:${mapped[1]}:high`).id, `${mapped[2]}:high`, "mapped ID"),
+  ] : ["no gateway maps a model ID to test with"]);
   // Freehand: its own adapter from evals/harbor/agents, the Responses API, the effort taken off the model ID, the
   // case's turn limit, and the list price it records cost at.
   const prices = { input: 1e-6, output: 5e-6, cacheRead: 5e-8, cacheWrite: 1.25e-6 };

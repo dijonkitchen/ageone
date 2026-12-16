@@ -11,7 +11,7 @@
 // "infra_error", "timeout", "truncated", "refused", "model_mismatch", which never count as model failures.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { GATEWAY_EXTENSION_PATH, PI_OTEL_EXTENSION_PATH, WEB_SEARCH_PATH, claudeCodeEnv, directRequest, ensureTool, generationUrl, piAgentModels, tokenPrices } from "../../harness/config.mjs";
+import { GATEWAY_EXTENSION_PATH, PI_OTEL_EXTENSION_PATH, WEB_SEARCH_PATH, claudeCodeEnv, directRequest, ensureTool, generationUrl, piAgentModels, splitEffort, tokenPrices } from "../../harness/config.mjs";
 import { runProcess, scriptEnv } from "./sandbox.mjs";
 
 // Only these variables reach a harness: no cloud credentials, tokens, or the caller's own model settings.
@@ -250,11 +250,13 @@ const claudeCode = {
     if (!route) return { ...empty(), status: "infra_error", error: `claude-code runs through a gateway or anthropic:<model>, not ${model.full}` };
     // Every call goes to the requested model: Claude Code otherwise sends its Explore subagent to Opus and small
     // tasks to Haiku (seen 2026-11-23: a GPT-6 Luna run whose Explore subagent ran on Opus 5.5).
-    const pin = Object.fromEntries(["CLAUDE_CODE_SUBAGENT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"].map((k) => [k, model.id]));
-    const extra = { CLAUDE_CONFIG_DIR: join(home, ".claude"), IS_SANDBOX: "1", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", ...pin, ...route, ...claudeCodeTelemetryEnv(telemetry) };
+    // Effort is Claude Code's own setting (the variable Harbor sets too), so a ":xhigh" suffix comes off the model name.
+    const { id, effort } = splitEffort(model);
+    const pin = Object.fromEntries(["CLAUDE_CODE_SUBAGENT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"].map((k) => [k, id]));
+    const extra = { CLAUDE_CONFIG_DIR: join(home, ".claude"), IS_SANDBOX: "1", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", ...pin, ...(effort ? { CLAUDE_CODE_EFFORT_LEVEL: effort } : {}), ...route, ...claudeCodeTelemetryEnv(telemetry) };
     // stream-json (which needs --verbose) is the whole conversation, one event a line, ending with the same result
     // object as --output-format json; its assistant messages carry each response's ID.
-    const args = ["-p", caseDef.prompt, "--output-format", "stream-json", "--verbose", "--model", model.id,
+    const args = ["-p", caseDef.prompt, "--output-format", "stream-json", "--verbose", "--model", id,
       "--max-turns", String(caseDef.maxTurns), "--dangerously-skip-permissions"];
     args.push("--tools", "");
     const proc = await runProcess(bin, args, { cwd: box.work, env: cleanEnv(home, extra), timeoutMs });
@@ -264,7 +266,9 @@ const claudeCode = {
 
 // A Claude Code run's outcome from its stream-json output, with what the gateway billed for the responses in it and
 // any more response IDs found elsewhere (its saved session files, under Harbor). Shared with the Harbor runner.
-export async function claudeCodeOutcome({ stdout, stderr = "", timedOut = false, model, config, moreIds = [] }) {
+export async function claudeCodeOutcome({ stdout, stderr = "", timedOut = false, model: requested, config, moreIds = [] }) {
+  // Claude Code was sent the model without its effort suffix, and the gateway prices it under that name.
+  const model = { ...requested, id: splitEffort(requested).id };
   const r = { ...empty(), cost_source: "claude-code", transcript: stdout + (stderr ? `\n${stderr}` : ""), transcript_ext: "jsonl" };
   const parsed = parseClaudeCode(stdout);
   const { out } = parsed;

@@ -7,9 +7,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { availableParallelism, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ROOT, loadConfig, resolveModel } from "../harness/config.mjs";
+import { ROOT, loadConfig, resolveModel, splitEffort } from "../harness/config.mjs";
 import { ADAPTERS, emptyRun, listPrices } from "./lib/adapters.mjs";
-import { containerNetwork, ensureDocker, harborAgent, harborVersion, prepare as prepareHarbor, runJob, splitEffort, trialRecord } from "./lib/harbor.mjs";
+import { containerNetwork, ensureDocker, harborAgent, harborVersion, prepare as prepareHarbor, runJob, trialRecord } from "./lib/harbor.mjs";
 import { append, freeReps, gradedReps, resultsFile, summarize, table, transcriptsDir } from "./lib/results.mjs";
 import { loadCases, makeSandbox, repoCommit, scriptEnv } from "./lib/sandbox.mjs";
 

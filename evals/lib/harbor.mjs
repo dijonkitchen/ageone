@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { ROOT, claudeCodeEnv, isOpenWeight } from "../../harness/config.mjs";
+import { ROOT, claudeCodeEnv, isOpenWeight, splitEffort } from "../../harness/config.mjs";
 import { billedCost, claudeCodeOutcome, listPrices, piAgentFiles, piEvents, piOutcome } from "./adapters.mjs";
 import { git, sandboxFiles } from "./sandbox.mjs";
 
@@ -276,13 +276,6 @@ const SEARCH_KEYS = ["EXA_API_KEY", "PARALLEL_API_KEY", "BRAVE_API_KEY", "TAVILY
 
 // Python Harbor agents (a pin with `pypi` and `agent`) are imported from here, beside the ones the uv project installs.
 export const AGENTS_DIR = join(HARBOR_DIR, "agents");
-
-// A model ID can carry its effort as pi takes it, "openai/gpt-6-luna:high"; other harnesses get the two apart.
-// A role's own effort (harness/models.json `effort`) wins.
-export function splitEffort(model) {
-  const m = model.id.match(/^(.+):(off|none|minimal|low|medium|high|xhigh|max)$/);
-  return { id: m ? m[1] : model.id, effort: model.effort ?? m?.[2] ?? null };
-}
 
 // Runs whose agents differ (Claude Code takes its turn limit as an option) go in separate Harbor jobs.
 // `prices` is the gateway's list price for the model ({ input, output, cacheRead, cacheWrite } per token), which

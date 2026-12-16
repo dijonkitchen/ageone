@@ -8,9 +8,8 @@
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ROOT, loadConfig, resolveModel } from "../harness/config.mjs";
+import { ROOT, loadConfig, resolveModel, splitEffort } from "../harness/config.mjs";
 import { compare, compareText, gate } from "./lib/compare.mjs";
-import { splitEffort } from "./lib/harbor.mjs";
 import { failures, failuresText, readRecords, summarize, table } from "./lib/results.mjs";
 import { SPLITS, loadCases } from "./lib/sandbox.mjs";
 
