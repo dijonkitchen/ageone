@@ -62,7 +62,9 @@ Reverting the squash commit undoes it.
 A newly published version merges without anyone reading it.
 Socket Security's check is the guard against a malicious release.
 
-Merges are one at a time, so a batch of fixes takes about ten minutes each and one more run of `main`'s checks each, which count toward the account's GitHub Actions minutes.
+Merges are one at a time, so a batch lands about ten minutes apart.
+Each merge runs `main`'s checks, about 19 billed GitHub Actions minutes, and about 13 more for every other pull request Dependabot then has to rebase.
+If the account runs out of minutes, checks can't start, so nothing merges.
 
 Fixes to GitHub Actions themselves wait for the weekly sweep, because the workflow's token can't merge changes to workflows.
 
