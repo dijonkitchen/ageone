@@ -6,6 +6,8 @@
 
 2026-10-28: Accepted by JC
 
+2026-12-22: Amended by Claude, at JC's request: security fixes rated critical or high merge without waiting for the sweep; see [Auto-merge critical and high security fixes](2026-12-22-auto-merge-security-fixes.md).
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves

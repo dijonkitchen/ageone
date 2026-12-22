@@ -1,0 +1,60 @@
+# Merge Dependabot security pull requests rated critical or high, one at a time, once every check passes.
+# Moderate and low fixes, and anything this leaves, wait for the weekly sweep.
+# See docs/decisions/2026-12-22-auto-merge-security-fixes.md.
+name: Merge security fixes
+
+on:
+  # The two slowest workflows: whichever finishes last on a pull request, or on main after a merge, sees the rest done.
+  workflow_run:
+    workflows: [Evals, Projects]
+    types: [completed]
+  # Daily, for anything the runs above missed, such as an alert rated after its checks finished.
+  schedule:
+    - cron: "17 13 * * *"
+  workflow_dispatch:
+  # Changes to this workflow get its tests and a dry run, with a read-only token.
+  pull_request:
+    paths: [.github/workflows/merge-security-fixes.yml, .github/scripts/**]
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.head_branch == 'main' || startsWith(github.event.workflow_run.head_branch, 'dependabot/')))
+    runs-on: ubuntu-latest
+    concurrency:
+      group: merge-security-fixes
+    permissions:
+      actions: write # start main's checks after a merge
+      checks: read
+      contents: write # merge
+      pull-requests: read
+      vulnerability-alerts: read
+    steps:
+      # Always main's copy of the script, never a pull request's.
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - run: node .github/scripts/merge-security-fixes.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  dry-run:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+      vulnerability-alerts: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: node --test '.github/scripts/*.test.mjs'
+      - run: node .github/scripts/merge-security-fixes.mjs --dry-run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
