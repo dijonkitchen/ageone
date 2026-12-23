@@ -1,8 +1,10 @@
-// One adapter per harness. Each runs one case in its sandbox and returns the same fields:
+// One adapter per harness for single-call cases, which run on this machine (agent cases run through Harbor,
+// evals/lib/harbor.mjs, which shares the outcome rules and billed-cost lookup here). Each returns the same fields:
 //   { status, served_model, served_hosts, tokens_in, tokens_out, cache_read, cost_usd, cost_source, turns, stop_reason, output, error,
 //     transcript, transcript_ext }
 // cost_source says where cost_usd came from: "gateway" (what the gateway billed, looked up per generation),
-// "provider" (the API's own figure in its response), or the harness's estimate from list prices ("pi", "claude-code").
+// "provider" (the API's own figure in its response), the harness's estimate from list prices ("pi", "claude-code", or
+// another Harbor agent's name), or ours from the gateway's list prices when the harness has none ("list").
 // transcript is the run's full record (pi session, Claude Code output, or the direct request and response),
 // which the runner saves outside the results lines.
 // status is "ok" when the run finished and can be graded, else one of
@@ -34,6 +36,10 @@ export function cleanEnv(home, extra = {}) {
 export function sameModel(requested, served) {
   const norm = (s) => s.split("/").pop().replace(/:.*$/, "").replace(/\[.*\]$/, "").replace(/-\d{8}$/, "").replace(/\./g, "-").toLowerCase();
   return norm(requested) === norm(served);
+}
+
+export function emptyRun() {
+  return empty();
 }
 
 function empty() {
@@ -86,7 +92,7 @@ function generationTokens(d) {
 
 // Prices per token from each gateway's public model list, fetched once per run.
 const priceLists = new Map();
-async function listPrices(config, model) {
+export async function listPrices(config, model) {
   if (!model.gateway) return null;
   if (!priceLists.has(model.gateway)) {
     priceLists.set(model.gateway, (async () => {
@@ -122,6 +128,21 @@ export function claudeCodeCost({ modelUsage = {}, ownCost = 0, requested, billed
   return { cost_usd: billed.cost + extra, cost_source: "gateway+list" };
 }
 
+// The files pi reads from its agent directory in an eval run: the gateways' models.json and the web search settings.
+export function piAgentFiles(config, env = process.env) {
+  const models = piAgentModels(config);
+  // Tests add a local mock provider, or point a gateway's provider at one, through this file; real runs leave it unset.
+  if (env.EVALS_PI_EXTRA_MODELS) {
+    for (const [id, p] of Object.entries(JSON.parse(readFileSync(env.EVALS_PI_EXTRA_MODELS, "utf8")).providers)) {
+      models.providers[id] = { ...models.providers[id], ...p };
+    }
+  }
+  const web = JSON.parse(readFileSync(WEB_SEARCH_PATH, "utf8"));
+  // Behind an HTTP proxy, let the extension skip its local DNS check for proxied hosts.
+  if (env.HTTPS_PROXY) web.ssrf = { trustEnvProxy: true };
+  return { "models.json": models, "web-search.json": web };
+}
+
 const pi = {
   name: "pi",
   version: (config) => config.harnesses.pi.version,
@@ -130,18 +151,7 @@ const pi = {
     const agentDir = join(runDir, "pi-agent");
     if (!existsSync(join(agentDir, "models.json"))) {
       mkdirSync(agentDir, { recursive: true });
-      const models = piAgentModels(config);
-      // Tests add a local mock provider, or point a gateway's provider at one, through this file; real runs leave it unset.
-      if (process.env.EVALS_PI_EXTRA_MODELS) {
-        for (const [id, p] of Object.entries(JSON.parse(readFileSync(process.env.EVALS_PI_EXTRA_MODELS, "utf8")).providers)) {
-          models.providers[id] = { ...models.providers[id], ...p };
-        }
-      }
-      writeFileSync(join(agentDir, "models.json"), JSON.stringify(models, null, 2));
-      const web = JSON.parse(readFileSync(WEB_SEARCH_PATH, "utf8"));
-      // Behind an HTTP proxy, let the extension skip its local DNS check for proxied hosts.
-      if (process.env.HTTPS_PROXY) web.ssrf = { trustEnvProxy: true };
-      writeFileSync(join(agentDir, "web-search.json"), JSON.stringify(web, null, 2));
+      for (const [name, body] of Object.entries(piAgentFiles(config))) writeFileSync(join(agentDir, name), JSON.stringify(body, null, 2));
     }
     const sessionDir = join(runDir, "sessions", `${model.full.replace(/[^a-zA-Z0-9.-]+/g, "_")}-${caseDef.id}-${box.rep}`);
     const args = ["--mode", "json", "--print", "--approve", "--provider", model.provider, "--model", model.id,
@@ -150,57 +160,81 @@ const pi = {
     // --no-extensions keeps the explicit --extension above.
     // The OpenTelemetry extension only with telemetry on; it nests its spans under the case through TRACEPARENT.
     if (telemetry) args.push("--extension", PI_OTEL_EXTENSION_PATH);
-    if (caseDef.mode === "direct") args.push("--no-tools", "--no-context-files", "--no-extensions", "--no-skills");
+    // One call with no tools: agent cases run through Harbor.
+    args.push("--no-tools", "--no-context-files", "--no-extensions", "--no-skills");
     args.push("--", caseDef.prompt);
     // PI_TELEMETRY is pi's own usage reporting, unrelated to OpenTelemetry, and stays off.
     const env = cleanEnv(join(runDir, "home"), { PI_CODING_AGENT_DIR: agentDir, PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0", ...telemetry?.env });
 
-    const r = { ...empty(), cost_source: "pi" };
-    let lastAssistant = null;
-    const responseIds = [];
+    const events = piEvents(caseDef.maxTurns);
     const proc = await runProcess(bin, args, {
       cwd: box.work, env, timeoutMs,
       onLine(line, kill) {
-        let ev;
-        try { ev = JSON.parse(line); } catch { return; }
-        // A turn that ended in an API error isn't a model turn: pi may retry it, and it mustn't use up the turn budget.
-        if (ev.type === "turn_end" && ev.message?.stopReason !== "error") {
-          r.turns++;
-          if (r.turns >= caseDef.maxTurns) kill("max_turns");
-        }
-        if (ev.type === "auto_retry_end" && ev.success === false) r.error = ev.finalError;
-        if (ev.type === "message_end" && ev.message?.role === "assistant") {
-          const m = ev.message;
-          lastAssistant = m;
-          r.tokens_in += (m.usage?.input ?? 0) + (m.usage?.cacheRead ?? 0) + (m.usage?.cacheWrite ?? 0);
-          r.cache_read += m.usage?.cacheRead ?? 0;
-          r.tokens_out += m.usage?.output ?? 0;
-          r.cost_usd += m.usage?.cost?.total ?? 0;
-          if (m.responseId) responseIds.push(m.responseId);
-          if (m.stopReason !== "error") r.served_model ??= m.responseModel ?? m.model;
-        }
+        if (events.line(line)) kill("max_turns");
       },
     });
     // The pi session file is the transcript; fall back to the JSON event stream if pi wrote none.
     const sessions = existsSync(sessionDir) ? readdirSync(sessionDir).filter((f) => f.endsWith(".jsonl")).sort() : [];
-    r.transcript = sessions.length ? sessions.map((f) => readFileSync(join(sessionDir, f), "utf8")).join("") : proc.stdout;
-    r.transcript_ext = "jsonl";
-    const m = lastAssistant;
-    r.output = (m?.content ?? []).filter((c) => c.type === "text").map((c) => c.text).join("");
-    r.stop_reason = proc.killedFor ?? m?.stopReason ?? null;
-    if (proc.killedFor === "timeout") r.status = "timeout";
-    else if (proc.killedFor === "max_turns") r.status = "ok";
-    else if (!m || m.stopReason === "error" || proc.code !== 0) {
-      r.status = "infra_error";
-      r.error = m?.errorMessage ?? r.error ?? proc.stderr.slice(-2000);
-    } else if (m.stopReason === "length") r.status = "truncated";
-    else if (/refus|content_filter|safety/i.test(m.rawStopReason ?? "")) r.status = "refused";
-    if (r.status === "ok" && r.served_model && !sameModel(model.id, r.served_model)) r.status = "model_mismatch";
-    const billed = await billedCost(config, model, responseIds);
+    const r = {
+      ...empty(),
+      ...piOutcome(events, { stopped: proc.killedFor, exitOk: proc.code === 0, stderr: proc.stderr, requested: model.id }),
+      transcript: sessions.length ? sessions.map((f) => readFileSync(join(sessionDir, f), "utf8")).join("") : proc.stdout,
+      transcript_ext: "jsonl",
+    };
+    const billed = await billedCost(config, model, events.responseIds);
     if (billed) Object.assign(r, { cost_usd: billed.cost, cost_source: "gateway", served_hosts: billed.hosts });
     return r;
   },
 };
+
+// pi's JSON event stream (--mode json), one event a line, folded into a run's metrics as it comes: live from a
+// single-call run, or from the copy Harbor keeps. `line` returns true once the run has used its turns.
+export function piEvents(maxTurns) {
+  const r = { turns: 0, tokens_in: 0, tokens_out: 0, cache_read: 0, cost_usd: 0, served_model: null, error: null };
+  const events = {
+    r, last: null, responseIds: [], limitReached: false,
+    line(line) {
+      let ev;
+      try { ev = JSON.parse(line); } catch { return events.limitReached; }
+      // A turn that ended in an API error isn't a model turn: pi may retry it, and it mustn't use up the turn budget.
+      if (ev?.type === "turn_end" && ev.message?.stopReason !== "error") {
+        r.turns++;
+        if (r.turns >= maxTurns) events.limitReached = true;
+      }
+      if (ev?.type === "auto_retry_end" && ev.success === false) r.error = ev.finalError;
+      if (ev?.type === "message_end" && ev.message?.role === "assistant") {
+        const m = ev.message;
+        events.last = m;
+        r.tokens_in += (m.usage?.input ?? 0) + (m.usage?.cacheRead ?? 0) + (m.usage?.cacheWrite ?? 0);
+        r.cache_read += m.usage?.cacheRead ?? 0;
+        r.tokens_out += m.usage?.output ?? 0;
+        r.cost_usd += m.usage?.cost?.total ?? 0;
+        if (m.responseId) events.responseIds.push(m.responseId);
+        if (m.stopReason !== "error") r.served_model ??= m.responseModel ?? m.model;
+      }
+      return events.limitReached;
+    },
+  };
+  return events;
+}
+
+// A pi run's outcome from its events and how it ended: `stopped` is "timeout" or "max_turns" when the runner stopped
+// it, and `exitOk` whether pi exited cleanly. Running out of turns is graded, so it stays a model failure.
+export function piOutcome(events, { stopped = null, exitOk, stderr = "", requested }) {
+  const m = events.last;
+  const r = { ...events.r, status: "ok", cost_source: "pi" };
+  r.output = (m?.content ?? []).filter((c) => c.type === "text").map((c) => c.text).join("");
+  r.stop_reason = stopped ?? m?.stopReason ?? null;
+  if (stopped === "timeout") r.status = "timeout";
+  else if (stopped === "max_turns") r.status = "ok";
+  else if (!m || m.stopReason === "error" || !exitOk) {
+    r.status = "infra_error";
+    r.error = m?.errorMessage ?? r.error ?? stderr.slice(-2000);
+  } else if (m.stopReason === "length") r.status = "truncated";
+  else if (/refus|content_filter|safety/i.test(m.rawStopReason ?? "")) r.status = "refused";
+  if (r.status === "ok" && r.served_model && !sameModel(requested, r.served_model)) r.status = "model_mismatch";
+  return r;
+}
 
 // Claude Code in print mode, through a gateway's Claude Code endpoint or Anthropic's own API.
 const claudeCode = {
@@ -219,37 +253,48 @@ const claudeCode = {
     // object as --output-format json; its assistant messages carry each response's ID.
     const args = ["-p", caseDef.prompt, "--output-format", "stream-json", "--verbose", "--model", model.id,
       "--max-turns", String(caseDef.maxTurns), "--dangerously-skip-permissions"];
-    if (caseDef.mode === "direct") args.push("--tools", "");
+    args.push("--tools", "");
     const proc = await runProcess(bin, args, { cwd: box.work, env: cleanEnv(home, extra), timeoutMs });
-    const r = { ...empty(), cost_source: "claude-code", transcript: proc.stdout + (proc.stderr ? `\n${proc.stderr}` : ""), transcript_ext: "jsonl" };
-    const { out, ids } = parseClaudeCode(proc.stdout);
-    if (proc.killedFor === "timeout") return { ...r, status: "timeout", stop_reason: "timeout" };
-    if (!out || (out.is_error && out.subtype !== "error_max_turns")) {
-      return { ...r, status: "infra_error", error: (out?.result ?? proc.stderr ?? "").slice(-2000) };
-    }
-    // Tokens across every model and subagent; `usage` alone counts only the main conversation.
-    const sum = (k) => Object.values(out.modelUsage ?? {}).reduce((a, m) => a + (m[k] ?? 0), 0);
-    const u = out.usage ?? {};
-    const byModel = out.modelUsage && Object.keys(out.modelUsage).length;
-    r.cache_read = byModel ? sum("cacheReadInputTokens") : u.cache_read_input_tokens ?? 0;
-    r.tokens_in = (byModel ? sum("inputTokens") + sum("cacheCreationInputTokens") : (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)) + r.cache_read;
-    r.tokens_out = byModel ? sum("outputTokens") : u.output_tokens ?? 0;
-    r.cost_usd = out.total_cost_usd ?? 0;
-    r.turns = out.num_turns ?? 0;
-    r.stop_reason = out.subtype === "error_max_turns" ? "max_turns" : out.stop_reason ?? out.subtype;
-    r.output = out.result ?? "";
-    // Claude Code also calls a small model for housekeeping; the requested model must be among those served.
-    const served = Object.keys(out.modelUsage ?? {});
-    r.served_model = served.find((s) => sameModel(model.id, s)) ?? served.join(",");
-    if (!served.some((s) => sameModel(model.id, s))) r.status = "model_mismatch";
-    // Through a gateway those IDs are generation IDs, so the run records what was billed.
-    const billed = await billedCost(config, model, ids);
-    const prices = billed ? await listPrices(config, model) : null;
-    Object.assign(r, claudeCodeCost({ modelUsage: out.modelUsage, ownCost: r.cost_usd, requested: model.id, billed, prices }));
-    if (billed) r.served_hosts = billed.hosts;
-    return r;
+    return claudeCodeOutcome({ stdout: proc.stdout, stderr: proc.stderr, timedOut: proc.killedFor === "timeout", model, config });
   },
 };
+
+// A Claude Code run's outcome from its stream-json output, with what the gateway billed for the responses in it and
+// any more response IDs found elsewhere (its saved session files, under Harbor). Shared with the Harbor runner.
+export async function claudeCodeOutcome({ stdout, stderr = "", timedOut = false, model, config, moreIds = [] }) {
+  const r = { ...empty(), cost_source: "claude-code", transcript: stdout + (stderr ? `\n${stderr}` : ""), transcript_ext: "jsonl" };
+  const parsed = parseClaudeCode(stdout);
+  const { out } = parsed;
+  // A run that timed out still billed its calls; its stream holds their IDs up to where it stopped.
+  if (timedOut) {
+    const billed = await billedCost(config, model, [...new Set([...parsed.ids, ...moreIds])]);
+    return { ...r, status: "timeout", stop_reason: "timeout", ...(billed ? { cost_usd: billed.cost, cost_source: "gateway", served_hosts: billed.hosts } : {}) };
+  }
+  if (!out || (out.is_error && out.subtype !== "error_max_turns")) {
+    return { ...r, status: "infra_error", error: (out?.result ?? (stderr || stdout) ?? "").slice(-2000) };
+  }
+  // Tokens across every model and subagent; `usage` alone counts only the main conversation.
+  const sum = (k) => Object.values(out.modelUsage ?? {}).reduce((a, m) => a + (m[k] ?? 0), 0);
+  const u = out.usage ?? {};
+  const byModel = out.modelUsage && Object.keys(out.modelUsage).length;
+  r.cache_read = byModel ? sum("cacheReadInputTokens") : u.cache_read_input_tokens ?? 0;
+  r.tokens_in = (byModel ? sum("inputTokens") + sum("cacheCreationInputTokens") : (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)) + r.cache_read;
+  r.tokens_out = byModel ? sum("outputTokens") : u.output_tokens ?? 0;
+  r.cost_usd = out.total_cost_usd ?? 0;
+  r.turns = out.num_turns ?? 0;
+  r.stop_reason = out.subtype === "error_max_turns" ? "max_turns" : out.stop_reason ?? out.subtype;
+  r.output = out.result ?? "";
+  // Claude Code also calls a small model for housekeeping; the requested model must be among those served.
+  const served = Object.keys(out.modelUsage ?? {});
+  r.served_model = served.find((s) => sameModel(model.id, s)) ?? served.join(",");
+  if (!served.some((s) => sameModel(model.id, s))) r.status = "model_mismatch";
+  // Through a gateway those IDs are generation IDs, so the run records what was billed.
+  const billed = await billedCost(config, model, [...new Set([...parsed.ids, ...moreIds])]);
+  const prices = billed ? await listPrices(config, model) : null;
+  Object.assign(r, claudeCodeCost({ modelUsage: out.modelUsage, ownCost: r.cost_usd, requested: model.id, billed, prices }));
+  if (billed) r.served_hosts = billed.hosts;
+  return r;
+}
 
 // Claude Code's stream-json output: the final result object and the IDs of the responses its assistant messages
 // came from, once each (a response with several content blocks streams as several messages with one ID).
