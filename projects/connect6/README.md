@@ -33,7 +33,7 @@ With an LLM player it first prints the estimated cost from the gateway's price l
 [`results/2026-10-04-mcts-vs-heuristic.ndjson`](results/2026-10-04-mcts-vs-heuristic.ndjson): MCTS (300 playouts a turn) won 100 of 100 games against the heuristic player, 50 as each colour.
 
 [`results/2026-12-23-llm-cheap.ndjson`](results/2026-12-23-llm-cheap.ndjson): the LLM player on the `cheap` role (GPT-6 Luna) in 10 games against each other player, 5 as each colour, for $0.18 billed.
-Every game finished; the 3 it forfeited, after three replies in a turn without a legal move, count as losses.
+Every game finished; the 3 it forfeited, after three tries in a turn without a legal move (a failed model call counts as a try), count as losses.
 
 | Opponent | LLM wins | LLM forfeits | Average stones | Cost per game |
 |---|---|---|---|---|
