@@ -79,3 +79,7 @@ None at runtime; Biome, TypeScript, and `@types/bun` for development.
 - Environment: `YOUTUBE_API_KEY`, the active gateway's key (`AI_GATEWAY_API_KEY` for Vercel), optional `SONAL_ROLE`, `SONAL_CACHE`, `SONAL_MODELS`.
 
 ## Key Results and retrospective feedback
+
+2026-12-23: the live eval (`evals/run --harness direct --model default --model cheap --case sonal-classify`) passed 3 of 3 on both the `default` and `cheap` roles, at $0.0022 and $0.0004 a run.
+Every run labeled 15 or 16 of the 16 comments correctly, against the word list's 9; the only miss was the ambivalent "Can't say I loved the ending but the middle was gold."
+A real video end to end still needs a `YOUTUBE_API_KEY`.
