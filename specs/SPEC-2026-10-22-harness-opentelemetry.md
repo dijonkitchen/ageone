@@ -30,7 +30,9 @@ Projects add their own telemetry in their own specs if they grow a long-running 
 - No secrets in telemetry: API keys, `Authorization` headers, and environment values are never attributes; a test checks this against the mock provider.
 - The sandbox rules hold: harnesses get only the OTLP and `TRACEPARENT` variables added to their allowlist, never collector credentials beyond an `OTEL_EXPORTER_OTLP_HEADERS` the user sets.
 - Off costs nothing: with telemetry off, `evals/run` loads no OpenTelemetry code and its run time and results are unchanged.
-- OpenTelemetry packages are pinned devDependencies of the runner, loaded only when telemetry is on, since only one OpenTelemetry SDK can own a process.
+- OpenTelemetry code is loaded only when telemetry is on, since only one OpenTelemetry SDK can own a process.
+  It is either pinned devDependencies of the runner or a small exporter of our own with no dependencies; the decision record says which.
+  (Amended 2026-11-22 from "OpenTelemetry packages are pinned devDependencies of the runner": the runner has no package install step today, see [Harness OpenTelemetry](../docs/decisions/2026-11-22-harness-opentelemetry.md).)
 - Telemetry failures never fail a run: an unreachable collector logs one warning and the run goes on.
 
 ## Definition of done

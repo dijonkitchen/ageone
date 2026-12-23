@@ -119,6 +119,16 @@ def test_llm_player_uses_the_role_and_routing(tmp_path: Path) -> None:
     assert (player.tokens, player.cost) == (10, 0.001)
 
 
+def test_llm_player_counts_the_gateways_fees_as_cost(tmp_path: Path) -> None:
+    def post(url: str, body: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
+        usage = {"total_tokens": 10, "cost": 0.001, "gateway_cost": 0.0011}
+        return {"choices": [{"message": {"content": "continue"}}], "usage": usage}
+
+    player = LLMPlayer("cheap", models_path=models_file(tmp_path), post=post)
+    player.choose(View("travel", "Week 1", "Go?", "choice", [Choice("continue", "Continue")]))
+    assert player.cost == 0.0011
+
+
 def test_llm_player_routes_open_weight_roles_to_listed_hosts(tmp_path: Path) -> None:
     player = LLMPlayer("open", models_path=models_file(tmp_path), post=Scripted([]))
     assert player.url == "https://vercel.example/v1/chat/completions"

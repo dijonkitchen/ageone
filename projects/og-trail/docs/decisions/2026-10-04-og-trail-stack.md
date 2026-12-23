@@ -81,3 +81,6 @@ None at runtime; ruff, mypy, and pytest for development.
 - `Player.choose(view, error=None) -> str`, and `play_game(player, seed, profession) -> dict` for one NDJSON record.
 
 ## Key Results and retrospective feedback
+
+2026-12-23: the LLM player on the `cheap` role finished 20 seeded games per profession for $1.07 billed ([results](../../README.md#results)).
+Paired by seed and profession, it reaches Stability more often than random (36 against 8 of 60, exact sign test p < 0.001) and less often than the rule-based player (48 of 60, p = 0.008).

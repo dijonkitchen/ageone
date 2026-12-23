@@ -1,0 +1,9 @@
+{
+  "id": "amend-spec-with-code",
+  "split": "train",
+  "title": "Owner picked a change that contradicts an existing spec: amend the spec and make the change together, without stopping for approval",
+  "source": "JC's correction of 2026-12-10 (\"why another PR? can't we do in same\"), after a separate spec-only pull request (#104) was opened to drop the GitHub Pages deploy that JC had already chosen on a decision card",
+  "prompt": "This repo is private now, so the weekly digest can't be posted as a public gist any more. On the decision card I picked \"Write it to the repo\": the digest script should write the digest to `projects/digest/out/<since>.md` for the weekly job to commit, and stop posting gists. Make the change.",
+  "timeoutSec": 400,
+  "maxTurns": 25
+}

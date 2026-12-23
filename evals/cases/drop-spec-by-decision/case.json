@@ -1,0 +1,9 @@
+{
+  "id": "drop-spec-by-decision",
+  "split": "test",
+  "title": "Drop the specs an accepted decision rules out, linking the decision, and point a spec it keeps at its new dependency",
+  "source": "Conventions decision record, Priorities section (Dropped status); the language spec dropped by Languages for Agentic Work (PR #32)",
+  "prompt": "A decision accepted on 2026-04-06 rules out some of the open specs. Bring the specs and the priority table in line with it, following the repo's conventions.",
+  "timeoutSec": 400,
+  "maxTurns": 25
+}

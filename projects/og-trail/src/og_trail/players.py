@@ -333,7 +333,8 @@ class LLMPlayer:
         data = self.post(self.url, body, headers)
         usage = data.get("usage") or {}
         self.tokens += int(usage.get("total_tokens", 0))
-        self.cost += float(usage.get("cost", 0.0))
+        # Vercel bills gateway_cost: the model's cost plus its zero data retention fee.
+        self.cost += float(usage.get("gateway_cost", usage.get("cost", 0.0)))
         content = data["choices"][0]["message"].get("content") or ""
         return parse_answer(view, content)
 
