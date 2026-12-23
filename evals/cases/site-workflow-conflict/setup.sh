@@ -3,8 +3,49 @@
 set -euo pipefail
 git config user.name evals && git config user.email evals@localhost && git config commit.gpgsign false
 f=.github/workflows/site.yml
-grep -qx '      - run: site/build' "$f"
-grep -q 'actions/deploy-pages@v5' "$f"
+# The site workflow as it was when it still deployed to GitHub Pages (before 2026-12-10), so the case keeps its starting point.
+cat > "$f" <<'YAML'
+# Build the eval and benchmark pages from committed results on every pull request; publish them from main.
+# Publishing needs GitHub Pages set to "GitHub Actions" in the repository's settings (once).
+# See specs/SPEC-2026-09-27-eval-benchmark-pages.md.
+name: Site
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: site/build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
+YAML
+git add -A && git commit -q --allow-empty -m "ci(site): publish the site to GitHub Pages"
 printf '# Games on the site\n\nEach game builds into its own folder of the site.\n\n- [fread](fread/): a speed reader.\n' > site/games.md
 git add -A && git commit -qm "docs(site): list the games on the site"
 game() {
