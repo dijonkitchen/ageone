@@ -170,6 +170,16 @@ describe("Gateway access", () => {
 		});
 	});
 
+	it("counts the gateway's fees as cost", async () => {
+		const chat = gatewayChat(modelForRole("cheap", config), "key", async () =>
+			Response.json({
+				choices: [{ message: { content: "MOVE: J10" } }],
+				usage: { total_tokens: 42, cost: 0.0001, gateway_cost: 0.0002 },
+			}),
+		);
+		expect((await chat([{ role: "user", content: "hi" }])).cost).toBe(0.0002);
+	});
+
 	it("AC-TOURNAMENT-4: estimates cost from the public price list", async () => {
 		const prices = async () =>
 			Response.json({

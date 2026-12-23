@@ -121,12 +121,13 @@ export const gatewayChat = (
 		}
 		const data = (await response.json()) as {
 			choices?: { message?: { content?: string | null } }[];
-			usage?: { total_tokens?: number; cost?: number };
+			usage?: { total_tokens?: number; cost?: number; gateway_cost?: number };
 		};
 		return {
 			content: data.choices?.[0]?.message?.content ?? "",
 			tokens: data.usage?.total_tokens ?? 0,
-			cost: data.usage?.cost ?? 0,
+			// Vercel bills gateway_cost: the model's cost plus its zero data retention fee.
+			cost: data.usage?.gateway_cost ?? data.usage?.cost ?? 0,
 		};
 	};
 };

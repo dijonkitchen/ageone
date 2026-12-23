@@ -80,3 +80,6 @@ None at runtime; Biome, TypeScript, and `@types/bun` for development.
 - `bun run tournament --players a,b[,c] --games N --seed S [--size 19] [--iterations 300] [--role cheap] [--out file]`.
 
 ## Key Results and retrospective feedback
+
+2026-12-23: the LLM player on the `cheap` role finished 30 tournament games and a browser game with no crash.
+It beat random 9 of 10 and lost all 20 games to the heuristic and MCTS players, so it reads the rules but doesn't see threats ([results](../../results/2026-12-23-llm-cheap.ndjson)).
