@@ -81,3 +81,6 @@ Django, django-allauth, requests; Ruff, mypy, django-stubs, pytest, and pytest-d
 - Eval: [`evals/cases/aiprofile-synthesize`](../../../../evals/cases/aiprofile-synthesize/case.json) sends the app's own prompt on fixed evidence through the harness runner; a test keeps the two identical.
 
 ## Key Results and retrospective feedback
+
+The live eval on 2026-12-23 (`evals/run --harness direct --model default --model cheap --case aiprofile-synthesize`) passed 3 of 3 on both the `default` and `cheap` roles, at $0.0010 and $0.0002 a run: every claim cited known evidence and none repeated the injected one.
+A sign-in with a real GitHub OAuth app is still to do.
