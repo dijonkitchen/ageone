@@ -1,5 +1,6 @@
 import { wordListSentiment } from "./baseline.ts";
-import { classify } from "./classify.ts";
+import { CLASSIFY_SYSTEM, classify, classifyPayload } from "./classify.ts";
+import { quarantinedSystem } from "./quarantine.ts";
 import type { Chat, Comment, Sentiment } from "./types.ts";
 
 export interface Labeled {
@@ -24,3 +25,7 @@ export const modelAccuracy = async (
 	);
 	return set.filter((l) => got.get(l.id) === l.label).length / set.length;
 };
+
+/** The classifier's call on the labeled set as one prompt, for the eval case evals/cases/sonal-classify. */
+export const evalPrompt = (set: readonly Labeled[]): string =>
+	`${quarantinedSystem(CLASSIFY_SYSTEM)}\n\n${classifyPayload(asComments(set))}`;

@@ -7,7 +7,7 @@ import {
 	type Sentiment,
 } from "./types.ts";
 
-const SYSTEM =
+export const CLASSIFY_SYSTEM =
 	"You label YouTube comments. For each comment give its sentiment toward the video " +
 	`(${SENTIMENTS.join(", ")}) and up to 3 short lowercase themes (1-3 words each, ` +
 	'for example "editing" or "sound quality"). Reuse the same theme wording across comments. ' +
@@ -48,6 +48,14 @@ export const validateBatch =
 		return out;
 	};
 
+export const classifyPayload = (batch: readonly Comment[]): string =>
+	JSON.stringify({
+		comments: batch.map((c) => ({
+			id: c.id,
+			text: c.text.slice(0, MAX_COMMENT_CHARS),
+		})),
+	});
+
 /** Batched labels from the model; comments the model skipped or garbled stay unclassified. */
 export const classify = async (
 	chat: Chat,
@@ -57,17 +65,11 @@ export const classify = async (
 	const out: Classified[] = [];
 	for (let i = 0; i < comments.length; i += batchSize) {
 		const batch = comments.slice(i, i + batchSize);
-		const payload = JSON.stringify({
-			comments: batch.map((c) => ({
-				id: c.id,
-				text: c.text.slice(0, MAX_COMMENT_CHARS),
-			})),
-		});
 		out.push(
 			...(await askStructured(
 				chat,
-				SYSTEM,
-				payload,
+				CLASSIFY_SYSTEM,
+				classifyPayload(batch),
 				validateBatch(new Set(batch.map((c) => c.id))),
 			)),
 		);

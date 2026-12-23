@@ -6,6 +6,8 @@
 
 2026-11-21: Amended by Claude: call the model through the configured gateway instead of OpenRouter only, after `main` moved the roles to the Vercel gateway.
 
+2026-12-23: Amended by Claude: the classifier's accuracy is measured through the eval runner, with the case [`sonal-classify`](../../../../evals/cases/sonal-classify/case.json).
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -73,6 +75,7 @@ None at runtime; Biome, TypeScript, and `@types/bun` for development.
 
 - `bun run src/cli.ts <url>` prints the analysis JSON; `bun run src/cli.ts --serve [port]` serves the page.
 - `bun run src/eval.ts [role ...] [--append]` measures classifier accuracy on `src/fixtures/labeled.json` against the word list.
+- [`evals/cases/sonal-classify`](../../../../evals/cases/sonal-classify/case.json) sends the classifier's own prompt on the same labeled set through the harness runner and passes when the labels beat the word list's 9 of 16; a test keeps its prompt and labels identical to the app's.
 - Environment: `YOUTUBE_API_KEY`, the active gateway's key (`AI_GATEWAY_API_KEY` for Vercel), optional `SONAL_ROLE`, `SONAL_CACHE`, `SONAL_MODELS`.
 
 ## Key Results and retrospective feedback
