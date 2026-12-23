@@ -15,6 +15,9 @@ export const WEB_SEARCH_PATH = join(ROOT, "harness", "web-search.json");
 // The pi extension that adds gateway options pi can't send itself; .pi/settings.json lists it relative to .pi.
 export const GATEWAY_EXTENSION_PATH = join(ROOT, "harness", "gateway-options.ts");
 const GATEWAY_EXTENSION_SETTING = "../harness/gateway-options.ts";
+// OpenTelemetry for pi, a no-op unless an OTLP endpoint is set (docs/decisions/2026-11-22-harness-opentelemetry.md).
+export const PI_OTEL_EXTENSION_PATH = join(ROOT, "harness", "pi-otel.ts");
+const PI_OTEL_EXTENSION_SETTING = "../harness/pi-otel.ts";
 
 export function loadConfig(path = CONFIG_PATH) {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -36,6 +39,11 @@ const GATEWAY_API = {
     // `only` is a hard filter: if no listed host can serve the model, the request fails.
     routing: (gw, openWeight) => ({ ...gw.routing, ...(openWeight ? { only: gw.openWeightHosts } : {}) }),
     piCompat: null,
+    // pi sends models outside its own list (every GPT model) a thinking budget, which Vercel runs at medium effort on
+    // OpenAI models whatever the budget (checked 2026-12-07), so `--thinking high` changed nothing. Adaptive thinking
+    // sends the named effort instead (output_config.effort), which Vercel honors for OpenAI, Google, DeepSeek, and Kimi
+    // models; Claude models already get it. pi still sends xhigh and max as high for models outside its list.
+    piProviderCompat: { forceAdaptiveThinking: true },
     directFields: (routing) => ({ providerOptions: { gateway: routing } }),
     extraBody: (routing) => ({ providerOptions: { gateway: routing } }),
   },
@@ -91,11 +99,13 @@ export function gatewayRouting(config, model) {
 }
 
 // pi's user-level models.json: pi only reads it from its agent directory, so the eval runner
-// and `harness/sync --agent-dir` write it there. Only gateways whose routing pi sends itself appear.
+// and `harness/sync --agent-dir` write it there. Gateways whose routing pi sends itself appear with it, and a gateway
+// whose pi provider needs other settings (Vercel's adaptive thinking) appears with those.
 export function piAgentModels(config) {
   const providers = {};
   for (const [name, gw] of Object.entries(config.gateways)) {
-    const { piCompat } = gatewayApi(name);
+    const { piCompat, piProviderCompat } = gatewayApi(name);
+    if (piProviderCompat) providers[gw.piProvider] = { compat: { ...piProviderCompat } };
     if (!piCompat) continue;
     const modelOverrides = {};
     for (const canonical of config.openWeightModels) {
@@ -165,8 +175,21 @@ export function piProjectSettings(config, current = {}) {
   const out = { ...current, defaultProvider: model.provider, defaultModel: model.id };
   if (model.effort) out.defaultThinkingLevel = model.effort;
   else delete out.defaultThinkingLevel;
-  out.extensions = [...new Set([...(current.extensions ?? []), GATEWAY_EXTENSION_SETTING])];
+  out.extensions = [...new Set([...(current.extensions ?? []), GATEWAY_EXTENSION_SETTING, PI_OTEL_EXTENSION_SETTING])];
   return out;
+}
+
+// Per-token prices from a gateway's model list, which name them differently (OpenRouter: prompt and completion;
+// Vercel: input and output). A missing cache-read price is charged as input; a cache write costs at least input.
+// Null when the list has no usable price. Tiers above the base price (long prompts) aren't applied.
+export function tokenPrices(p) {
+  if (!p) return null;
+  const input = Number(p.prompt ?? p.input);
+  const output = Number(p.completion ?? p.output);
+  if (!Number.isFinite(input) || !Number.isFinite(output)) return null;
+  const read = Number(p.input_cache_read);
+  const write = Number(p.input_cache_write);
+  return { input, output, cacheRead: Number.isFinite(read) && read > 0 ? read : input, cacheWrite: Math.max(input, Number.isFinite(write) ? write : 0) };
 }
 
 // npm packages are installed once per version under ~/.cache/ageone/tools; returns the install folder.

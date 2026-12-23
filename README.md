@@ -23,7 +23,7 @@ It installs Nix (asking first) and devenv if missing, builds the pinned environm
 ## Models and evals
 
 Agentic work runs through [pi](harness/README.md) with models chosen by role in [`harness/models.json`](harness/models.json).
-[Evals](evals/README.md) on this repo's own tasks judge every model, prompt, or harness change, and [experiments](experiments/README.md) compare ways of doing the same work, published by `site/build`.
+[Evals](evals/README.md) on this repo's own tasks judge every model, prompt, or harness change, and [experiments](experiments/README.md) compare ways of doing the same work, with results written into their READMEs by `site/build`.
 
 ## Agent workflow
 
@@ -31,7 +31,10 @@ Agentic work runs through [pi](harness/README.md) with models chosen by role in 
 2. Take the highest priority spec (lowest priority number) whose status is `Open` and whose dependency is `Done` or `None`.
    Claim it by setting its status to `In progress (<owner>)`.
 3. If nothing is open, or priorities look stale, reprioritize the table or write a new spec, in `specs/` for repo-wide work or `projects/<slug>/specs/` for a project.
+   A new project or feature starts with a spec: asked to build one that no spec covers, write its spec and stop until the owner approves it (by merging it or saying so on its pull request), with no tests or code before then; try ideas only in throwaway scratch files.
+   Small changes within an existing spec, such as a fix or a Makefile target, need no new spec.
 4. Whenever a spec is added or updated, re-evaluate the whole priority table, then update `updated_at` in `specs/PRIORITIES.md`.
 5. Keep the spec's status in `specs/PRIORITIES.md` current as you go; set it to `Done` when its definition of done is met.
 6. Record any decisions as decision records (ADRs), especially architectural decisions, in `docs/decisions/` for repo-wide decisions or `projects/<slug>/docs/decisions/` for a project's.
 7. Write commit messages and pull request titles in the Conventional Commits format (types in [Conventions](docs/decisions/2026-09-26-conventions.md)); pull requests are squash merged, so the title becomes the commit on `main`, and CI fails a title that doesn't match.
+8. When the owner corrects an agent's work, that agent adds an [eval case](evals/README.md) for the mistake, or says in its pull request why the mistake can't be graded.
