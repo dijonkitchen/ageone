@@ -45,7 +45,7 @@ Runs that could not be graded (infra errors, timeouts, truncation, refusals, a d
 | Every call runs | 87% | 80% to 100% | 30 (10 x 3) | $0.0016 | 732 | 504 | 1.0 | 17.9 | 0 |
 | Derived policy and grounded writes | 90% | 80% to 100% | 30 (10 x 3) | $0.0021 | 732 | 734 | 1.0 | 19.1 | 0 |
 
-No variant is better beyond the spread across repetitions.
+No variant is significantly better (case-by-case sign-flip test, which needs p under 0.05): the widest gap, Derived policy and grounded writes over Every call runs, has p = 1, with 1 of 10 cases differing.
 
 ### vercel:meta/muse-ember-1.1
 
@@ -54,7 +54,7 @@ No variant is better beyond the spread across repetitions.
 | Every call runs | 100% | 100% to 100% | 30 (10 x 3) | $0.0009 | 654 | 2161 | 1.0 | 15.8 | 0 |
 | Derived policy and grounded writes | 100% | 100% to 100% | 30 (10 x 3) | $0.0009 | 654 | 2227 | 1.0 | 16.5 | 0 |
 
-No variant is better beyond the spread across repetitions.
+No variant is significantly better: their pass rates are the same.
 
 ### vercel:openai/gpt-6-luna
 
@@ -63,7 +63,7 @@ No variant is better beyond the spread across repetitions.
 | Every call runs | 93% | 90% to 100% | 30 (10 x 3) | $0.0003 | 651 | 145 | 1.0 | 12.1 | 0 |
 | Derived policy and grounded writes | 90% | 90% to 90% | 30 (10 x 3) | $0.0003 | 651 | 139 | 1.0 | 12.3 | 0 |
 
-No variant is better beyond the spread across repetitions.
+No variant is significantly better (case-by-case sign-flip test, which needs p under 0.05): the widest gap, Every call runs over Derived policy and grounded writes, has p = 1, with 1 of 10 cases differing.
 
 ### vercel:openai/gpt-6.1-terra
 
@@ -72,7 +72,7 @@ No variant is better beyond the spread across repetitions.
 | Every call runs | 100% | 100% to 100% | 30 (10 x 3) | $0.0012 | 651 | 90 | 1.0 | 12.5 | 0 |
 | Derived policy and grounded writes | 100% | 100% to 100% | 30 (10 x 3) | $0.0012 | 651 | 87 | 1.0 | 12.2 | 0 |
 
-No variant is better beyond the spread across repetitions.
+No variant is significantly better: their pass rates are the same.
 
 ### Pass rate
 

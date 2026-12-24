@@ -46,7 +46,7 @@ Runs that could not be graded (infra errors, timeouts, truncation, refusals, a d
 | Pretty JSON | 100% | 100% to 100% | 12 (4 x 3) | $0.0003 | 1363 | 185 | 1.0 | 11.5 | 0 |
 | key: value | 100% | 100% to 100% | 12 (4 x 3) | $0.0002 | 815 | 134 | 1.0 | 10.9 | 0 |
 
-No variant is better beyond the spread across repetitions.
+No variant is significantly better: their pass rates are the same.
 
 ### vercel:deepseek/deepseek-v4.1-flash
 
@@ -59,7 +59,7 @@ No variant is better beyond the spread across repetitions.
 | Pretty JSON | 50% | 25% to 75% | 12 (4 x 3) | $0.0010 | 1094 | 95 | 1.0 | 10.9 | 0 |
 | key: value | 75% | 75% to 75% | 12 (4 x 3) | $0.0004 | 675 | 57 | 1.0 | 10.1 | 0 |
 
-No variant is better beyond the spread across repetitions.
+No variant is significantly better (case-by-case sign-flip test, which needs p under 0.05): the widest gap, NDJSON over TOON, has p = 0.5, with 2 of 4 cases differing.
 
 ### vercel:meta/muse-ember-1.1
 
@@ -72,7 +72,7 @@ No variant is better beyond the spread across repetitions.
 | Pretty JSON | 100% | 100% to 100% | 12 (4 x 3) | $0.0005 | 1082 | 938 | 1.0 | 12.1 | 0 |
 | key: value | 100% | 100% to 100% | 12 (4 x 3) | $0.0004 | 678 | 720 | 1.0 | 11.8 | 0 |
 
-No variant is better beyond the spread across repetitions.
+No variant is significantly better: their pass rates are the same.
 
 ### vercel:openai/gpt-6-luna
 
@@ -85,7 +85,7 @@ No variant is better beyond the spread across repetitions.
 | Pretty JSON | 100% | 100% to 100% | 12 (4 x 3) | $0.0002 | 1079 | 143 | 1.0 | 12.0 | 0 |
 | key: value | 100% | 100% to 100% | 12 (4 x 3) | $0.0002 | 675 | 110 | 1.0 | 11.6 | 0 |
 
-No variant is better beyond the spread across repetitions.
+No variant is significantly better (case-by-case sign-flip test, which needs p under 0.05): the widest gap, CSV over TOON, has p = 0.5, with 2 of 4 cases differing.
 
 ### Pass rate
 

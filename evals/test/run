@@ -15,7 +15,7 @@
 //    lines, no content unless asked for, no secrets, and a run that goes on when the collector is down.
 // 4. evals/report --compare on fixture results lines: the sign-flip p-values at 6 and 5 cases, a cost ratio
 //    whose interval excludes 1, unpaired cases listed and left out, the warning under 6 differing cases, and
-//    --gate's exit codes.
+//    --gate's exit codes; and the same test deciding which variant the experiment pages call better.
 import { execFileSync, spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -27,7 +27,7 @@ import { claudeCodeCost, parseClaudeCode } from "../lib/adapters.mjs";
 import { AGENTS_DIR, harborAgent, harborVersion, trialRecord, writeTask } from "../lib/harbor.mjs";
 import { sandboxFiles } from "../lib/sandbox.mjs";
 import { readRecords } from "../lib/results.mjs";
-import { signFlipP } from "../lib/compare.mjs";
+import { bestVariant, signFlipP } from "../lib/compare.mjs";
 import { MOCK_BILLED, MOCK_HOST, startMock } from "./mock-provider.mjs";
 import { attrs as attrsOf, startReceiver } from "../lib/otlp-receiver.mjs";
 import { SEMCONV_VERSION, createTelemetry } from "../../harness/otel.mjs";
@@ -715,6 +715,17 @@ function compareTests() {
     ]);
     const many = signFlipP(Array.from({ length: 25 }, () => 1));
     report("sign-flip uses a seeded Monte Carlo above 20 differing cases", [many.exact && "exact", many.p >= 0.001 && `p ${many.p}`, same(signFlipP(Array.from({ length: 25 }, () => 1)).p, many.p, "same p twice")]);
+
+    // Eight cases, three repetitions each; a variant fails every repetition of its first `fails` cases.
+    const variant = (label, fails) => ({ label, records: Array.from({ length: 24 }, (_, i) => ({ case: `case-${i % 8}`, pass: i % 8 >= fails, cost_usd: 0.01 })) });
+    const near = bestVariant([variant("near", 3), variant("clean", 0)]);
+    report("the pages call a variant better only when it significantly beats every other one", [
+      same(near.best, null, "3 of 8 cases differ"),
+      same([near.widest.top, near.widest.p, near.widest.nonZero], ["clean", 0.25, 3], "the widest gap"),
+      same(bestVariant([variant("far", 6), variant("clean", 0)]).best, "clean", "6 of 8 cases differ"),
+      same(bestVariant([variant("far", 6), variant("near", 3), variant("clean", 0)]).best, null, "one rival isn't beaten"),
+      same(bestVariant([variant("clean", 0), { label: "empty", records: [] }]).ran, 1, "variants without runs are skipped"),
+    ]);
 
     const better = run(fixture("better.jsonl", { extraA: true }), "mock:a", "mock:b", "--gate");
     report("6 cases all better: p = 0.0313, B better, and the gate passes", [
