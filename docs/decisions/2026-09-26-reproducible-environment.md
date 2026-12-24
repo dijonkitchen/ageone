@@ -12,6 +12,8 @@
 
 2026-09-27: Amended by Claude, at JC's request: devenv is installed from the pinned nixpkgs, after a local run with a newer devenv rewrote the lock.
 
+2026-12-24: Amended by Claude, at JC's request: say where the evals, CI, and npm tools get their versions now, that Renovate isn't used, and that nothing runs the weekly update yet.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -34,7 +36,7 @@ Simple enough for people to use daily, not only for CI.
 
 #### Functional
 
-Automated update PRs from Renovate.
+Automated update PRs.
 
 The eval sandbox image built from the same pins as the dev shell.
 
@@ -45,7 +47,7 @@ The eval sandbox image built from the same pins as the dev shell.
 #### Functional
 
 Packaging fast-moving npm tools (pi, its extensions) in Nix.
-`package-lock.json` pins them.
+[`harness/models.json`](../../harness/models.json) and [`.pi/settings.json`](../../.pi/settings.json) pin them by exact version.
 
 Writing our own Nix modules or overlays before a package is actually missing.
 
@@ -60,34 +62,37 @@ Use [devenv](https://devenv.sh) (Nix underneath) for the environment, with nixpk
 - Node.js is nixpkgs' `nodejs`, which tracks the current LTS line (24 in September 2026), not a pinned major: each lock bump follows LTS and the evals catch breakage.
 - devenv itself comes from the nixpkgs commit pinned in `devenv.lock`: devenv versions write different lock formats, so an unpinned devenv makes machines rewrite each other's lock.
 - `nixos-unstable` instead of devenv's default `cachix/devenv-nixpkgs/rolling`: security fixes arrive sooner, and our evals test each bump instead of devenv's testing.
-- npm packages stay pinned by `package-lock.json`, not Nix: nixpkgs lags or lacks fast-moving npm tools.
+- npm tools (the harnesses and pi's extensions) stay pinned by exact version in `harness/models.json` and `.pi/settings.json`, not Nix: nixpkgs lags or lacks fast-moving npm tools.
 - Updates: `make update` (`devenv update`) on a weekly schedule, opened as a PR, merged only if `make check` and the evals pass.
   One lockfile diff per bump.
-- Eval sandbox: build it with `devenv container build` once `evals/` exists, so the image is determined by `devenv.lock`.
+  Nothing runs this yet: no workflow does, and `devenv.lock` still holds its first pins, committed on 2026-09-27 (checked 2026-12-24).
+- Eval sandbox: a pinned Node 22 image that Harbor runs ([Harbor Runs the Evals](2026-11-29-harbor-eval-runner.md)), not one built by `devenv container build` as first planned here.
+  CI's eval and page checks use Node 22 too, while devenv follows the LTS (24), so the two differ by a major version; both meet pi's minimum of 22.19.
+  The Projects workflow does run in devenv.
 
 ### Reproducible bugs
 
 Nix pins the build, not the run.
 A bug is reproducible from these together:
 
-- `devenv.lock` and `package-lock.json`.
-- The model that actually served each call, its exact ID, and the OpenRouter host (hosts can differ in quantization).
+- `devenv.lock`, or for an eval run its image: [`evals/harbor/`](../../evals/harbor/), the Node image named in `evals/lib/harbor.mjs`, and the harness versions in `harness/models.json`.
+- The model that actually served each call, its exact ID, and the host the gateway used (hosts can differ in quantization).
 - Recorded web search and fetch results, since live results change.
 - pi's session JSONL, which is also the raw material for eval cases.
 
 ### High-level C4(context/container/component/code) diagram
 
 ```
-devenv.yaml + devenv.lock ──> devenv ──> dev shell (people, agents, CI)
-package-lock.json ──────────────┘   └──> container image (eval sandbox)
-weekly `make update` PR ──> `make check` + evals ──> merge
+devenv.yaml + devenv.lock ──> devenv ──> dev shell (people, agents, the Projects workflow)
+harness/models.json + evals/harbor/ ──> container image (eval sandbox)
+weekly `make update` PR (not running yet) ──> `make check` + evals ──> merge
 ```
 
 ### Choices and Tradeoffs/Risks
 
 - devenv over a plain flake: short config, tasks, tests, git hooks, and containers built in, with full Nix still available inside `devenv.nix`.
   Costs one more tool with its own releases; pin it.
-- devenv over Devbox: one nixpkgs pin for everything (one glibc, one openssl) and a sandbox image built by Nix.
+- devenv over Devbox: one nixpkgs pin for everything (one glibc, one openssl) and, if wanted, a container image built by Nix.
   Devbox pins each package separately through Jetify's Nixhub service, which can mix nixpkgs commits, and exports a Dockerfile-built image.
   Devbox needs no Nix knowledge and has Renovate support today.
 - Nix over Docker with apt: `apt-get update` builds something different every week; Nix builds the same thing from the same lock.
@@ -98,8 +103,8 @@ weekly `make update` PR ──> `make check` + evals ──> merge
   Its `nix` manager only matches `flake.nix` and always updates a sibling `flake.lock`.
   Support is in [renovatebot/renovate#40060](https://github.com/renovatebot/renovate/pull/40060), a draft blocked on devenv support in Renovate's tool images, [containerbase/base#7373](https://github.com/containerbase/base/pull/7373).
   As of 2026-09-26 that PR is open and in review; a token-handling helper it depends on, [containerbase/base#7425](https://github.com/containerbase/base/pull/7425), merged 2026-09-21.
-  Until both land, a scheduled CI job runs `make update` and opens the PR.
-  Renovate still updates `package-lock.json`.
+  Until both land, a scheduled job is meant to run `make update` and open the PR; it isn't built yet.
+  Renovate isn't used for anything else either: Dependabot was chosen for Actions and uv ([Dependency updates](2026-10-27-dependency-updates.md)).
 - Risk: some bumps of core libraries take a week or more to reach `nixos-unstable`.
   Accepted: the lock still moves as a whole and is tested.
 
@@ -116,4 +121,4 @@ Network access to GitHub archives and cache.nixos.org.
 
 ## Key Results and retrospective feedback
 
-To be filled after the first weekly update PR and the first eval sweep in the devenv container.
+To be filled after the first weekly update PR.
