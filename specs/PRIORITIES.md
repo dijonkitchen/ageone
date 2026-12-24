@@ -9,7 +9,7 @@ Status is one of `Open`, `In progress (<owner>)`, `Blocked (<reason>)`, `Dropped
 
 Whenever a spec is added or updated, re-evaluate every row's priority, then update `updated_at`.
 
-Project specs live in `projects/<slug>/specs/` and use the template and per-project CI from [SPEC-2026-09-30-projects-scaffold](SPEC-2026-09-30-projects-scaffold.md) once it is `Done` ([Projects in ageone](../docs/decisions/2026-09-30-projects-in-ageone.md)).
+Project specs live in `projects/<slug>/specs/` and use the template and per-project CI from [SPEC-2026-09-30-projects-scaffold](SPEC-2026-09-30-projects-scaffold.md) ([Projects in ageone](../docs/decisions/2026-09-30-projects-in-ageone.md)).
 
 | Spec | Dependency | Priority | Description | Difficulty | Status |
 |--------|------------|----------|-------------|------------|--------|
