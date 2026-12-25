@@ -1,6 +1,6 @@
 # Priorities
 
-updated_at: 2026-12-10
+updated_at: 2026-12-25
 
 Table of specs, listing their ID, dependency (if any), priority, description, difficulty, and status.
 Priority 1 is the highest.
@@ -19,6 +19,7 @@ Project specs live in `projects/<slug>/specs/` and use the template and per-proj
 | [SPEC-2026-09-26-vendor-neutral-ai-harness](SPEC-2026-09-26-vendor-neutral-ai-harness.md) | SPEC-2026-09-25-agent-todo-repo | 2 | Vendor-neutral AI harness: pi + model roles config + web search + private open-weight models + evals on our own tasks, with a runner that swaps harnesses or calls models directly | Medium | Blocked (needs one vendor API key, such as ANTHROPIC_API_KEY, for definition of done item 2; AI_GATEWAY_API_KEY is in the cloud environment for the rest) |
 | [SPEC-2026-11-21-first-mate](SPEC-2026-11-21-first-mate.md) | None | 2 | First mate per project: a bootstrapped always-on box running T3 Code, steered from the phone over Tailscale, with a pi coordinating thread per project that delegates worker threads, watches their pull requests, schedules work, and keeps project memory in git, checked on GitHub and Forgejo and compared for a week with Claude Code Projects | Medium | Open |
 | [SPEC-2026-09-30-prompt-injection-skill](SPEC-2026-09-30-prompt-injection-skill.md) | SPEC-2026-09-30-projects-scaffold | 3 | Prompt injection skill: shared skill and library for projects that feed untrusted text to models, with CaMeL's value tags and CapLite's policy from tool definitions and grounded writes, restarted from the skills repo | Low | Blocked (library, tests, and both evals' live results are in; aiprofile, needle, or sonal has to adopt it for definition of done item 3) |
+| [SPEC-2026-12-24-spec-code-check](SPEC-2026-12-24-spec-code-check.md) | SPEC-2026-09-30-projects-scaffold | 3 | Spec check: a change to a project's code fails unless it also updates one of that project's specs or decision records, or a commit message says why neither needs to change | Low | In progress (Claude, project thread; built, and Done once it has run on a pull request, since GitHub Actions is stopped on billing) |
 | [SPEC-2026-11-23-eval-gate](SPEC-2026-11-23-eval-gate.md) | None | 3 | Eval gate: `evals/report --compare` runs the per-case significance test on pass rate and the case bootstrap on cost per passed task, and `--gate` lets a role change only when the candidate is no worse and better or cheaper | Low | Done |
 | [SPEC-2026-09-27-eval-benchmark-pages](SPEC-2026-09-27-eval-benchmark-pages.md) | SPEC-2026-09-26-vendor-neutral-ai-harness | 3 | Eval and benchmark pages: Markdown and SVG pages in the repo for our experiments comparing ways to do things (output formats like TOON vs CSV vs JSON, tool interfaces, harnesses) across models, with no Pages deploy since the repo is private | Medium | Done |
 | [SPEC-2026-10-05-eval-hillclimbing](SPEC-2026-10-05-eval-hillclimbing.md) | None | 3 | Eval hill-climbing: held-out test cases, transcripts kept for every run, and a failures view, so prompts and harnesses can be tuned without overfitting | Medium | Done |
