@@ -121,6 +121,7 @@ With fewer than 6 cases that differ, no pass-rate result can reach p < 0.05, so 
 A fixed seed means the same results always print the same numbers.
 
 `--gate` treats A as the current model and B as the candidate, and exits 0 only when B's pass rate isn't significantly worse and B is either significantly better on pass rate or significantly cheaper per passed task, on all cases; otherwise it exits 1 and says which condition failed, and a usage error, such as a side with no runs, exits 2.
+The gate is for swapping a model: a prompt or harness change tuned on `train` cases is judged on the `test` row instead (step 4 of [Tuning](#tuning)), because all cases include the ones it was tuned on.
 A role change runs it and puts the output in the pull request ([harness](../harness/README.md#change-a-model)).
 On the results behind PR #71, `--compare google/gemini-3.8-flash openai/gpt-6-luna --gate` passes on pass rate (p = 0.0078), and `--compare anthropic/claude-sonnet-5 openai/gpt-6.1-terra --gate` passes on cost alone (ratio 0.36 [0.22, 0.55]; only 5 cases differ in pass rate).
 

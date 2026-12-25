@@ -4,6 +4,8 @@
 
 2026-10-04: Proposed by Claude, implementing [SPEC-2026-09-30-projects-scaffold](../../specs/SPEC-2026-09-30-projects-scaffold.md)
 
+2026-10-04: Accepted by JC, who merged it ([#23](https://github.com/dijonkitchen/ageone/pull/23))
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves

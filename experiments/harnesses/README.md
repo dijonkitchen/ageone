@@ -34,7 +34,7 @@ Runs that could not be graded (infra errors, timeouts, truncation, refusals, a d
 | pi | 92% | 92% to 92% | 39 (13 x 3) | $0.0038 | 57380 | 2301 | 5.0 | 30.8 | 0 |
 | Claude Code | 87% | 85% to 92% | 39 (13 x 3) | $0.0093 | 228111 | 4198 | 5.9 | 32.7 | 0 |
 
-No variant is better beyond the spread across repetitions.
+No variant is significantly better (case-by-case sign-flip test, which needs p under 0.05): the widest gap, pi over Claude Code, has p = 0.75, with 3 of 13 cases differing.
 
 ### vercel:openai/gpt-6-luna
 
@@ -43,7 +43,7 @@ No variant is better beyond the spread across repetitions.
 | pi | 97% | 92% to 100% | 39 (13 x 3) | $0.0026 | 42867 | 979 | 4.6 | 29.0 | 0 |
 | Claude Code | 95% | 92% to 100% | 39 (13 x 3) | $0.0062 | 124737 | 2362 | 9.6 | 36.4 | 0 |
 
-No variant is better beyond the spread across repetitions.
+No variant is significantly better (case-by-case sign-flip test, which needs p under 0.05): the widest gap, pi over Claude Code, has p = 1, with 3 of 13 cases differing.
 
 ### Pass rate
 
