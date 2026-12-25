@@ -35,6 +35,7 @@ Agentic work runs through [pi](harness/README.md) with models chosen by role in 
    A new project or feature starts with a spec: asked to build one that no spec covers, write its spec and stop until the owner approves it (by merging it or saying so on its pull request), with no tests or code before then; try ideas only in throwaway scratch files.
    Small changes within an existing spec, such as a fix or a Makefile target, need no new spec.
    When the owner has already chosen the direction for a change to an existing spec, put the spec edit and the code in one pull request.
+   When you change a project's code, update the spec or decision record it affects in the same pull request, or give the reason in a commit message line, `Spec-Unchanged: <reason>`; `projects/spec-check` checks this once you commit.
 4. Whenever a spec is added or updated, re-evaluate the whole priority table, then update `updated_at` in `specs/PRIORITIES.md`.
 5. Keep the spec's status in `specs/PRIORITIES.md` current as you go; set it to `Done` when its definition of done is met.
 6. Record any decisions as decision records (ADRs), especially architectural decisions, in `docs/decisions/` for repo-wide decisions or `projects/<slug>/docs/decisions/` for a project's.
