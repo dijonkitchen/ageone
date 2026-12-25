@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Tests of projects/spec-check on throwaway git repos: no network and no packages.
+
+Usage: projects/spec-check-test
+The first class is the "Done when" table of specs/SPEC-2026-12-24-spec-code-check.md, one test per row.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent / "spec-check"
+# Ignore the person's own git settings, such as commit signing.
+ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+for role in ("AUTHOR", "COMMITTER"):
+    ENV |= {f"GIT_{role}_NAME": "Test", f"GIT_{role}_EMAIL": "test@example.com"}
+
+SPEC = "projects/alpha/specs/SPEC-2026-01-01-alpha.md"
+RECORD = "projects/alpha/docs/decisions/2026-01-01-alpha-stack.md"
+CODE = "projects/alpha/src/app.py"
+PYPROJECT = """[project]
+name = "alpha"
+requires-python = ">=3.12"
+dependencies = [
+    # Pinned on purpose.
+    "duckdb==2.0.0",
+    "uvicorn[standard]>=0.30,<1; python_version >= '3.12'",
+]
+[dependency-groups]
+dev = ["pytest>=9.1"]
+[tool.ruff]
+line-length = 120
+"""
+PACKAGE = {"name": "beta", "scripts": {"start": "bun src/index.ts"}, "devDependencies": {"typescript": "^7.0.2"}}
+
+
+class Repo(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.git("init", "-q", "-b", "main")
+        (self.root / "projects").mkdir()
+        shutil.copy(SCRIPT, self.root / "projects")
+        for slug in ("alpha", "beta"):
+            self.write(f"projects/{slug}/specs/SPEC-2026-01-01-{slug}.md", "# Spec\n")
+            self.write(f"projects/{slug}/docs/decisions/2026-01-01-{slug}-stack.md", "# Stack\n")
+        self.write(CODE, "print(1)\n")
+        self.write("projects/beta/src/index.ts", "console.log(1);\n")
+        self.write("projects/alpha/pyproject.toml", PYPROJECT)
+        self.write("projects/beta/package.json", json.dumps(PACKAGE))
+        self.commit("feat: start")
+        self.git("checkout", "-q", "-b", "work")
+
+    def git(self, *args, cwd=None):
+        done = subprocess.run(["git", *args], cwd=cwd or self.root, env=ENV, check=True, capture_output=True, text=True)
+        return done.stdout.strip()
+
+    def write(self, path, text):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+
+    def commit(self, *paragraphs):
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", *(part for text in paragraphs for part in ("-m", text)))
+
+    def change(self, *paths, message=("feat: change",)):
+        for path in paths:
+            self.write(path, "changed\n")
+        self.commit(*message)
+
+    def check(self, code, *args, root=None):
+        """Run the check, expect this exit code, and return everything it printed."""
+        root = root or self.root
+        done = subprocess.run([root / "projects/spec-check", *args], cwd="/", env=ENV, capture_output=True, text=True)
+        output = done.stdout + done.stderr
+        self.assertEqual(done.returncode, code, output)
+        return output
+
+
+class DoneWhen(Repo):
+    def test_code_and_spec_pass(self):
+        self.change(CODE, SPEC)
+        self.check(0)
+
+    def test_code_and_decision_record_pass(self):
+        self.change(CODE, RECORD)
+        self.check(0)
+
+    def test_code_alone_fails_naming_project_files_and_fix(self):
+        self.change(CODE, "projects/alpha/src/other.py")
+        output = self.check(1)
+        for text in ("projects/alpha:", CODE, "projects/alpha/src/other.py", "projects/alpha/specs/", "Spec-Unchanged: <reason>"):
+            self.assertIn(text, output)
+
+    def test_code_with_reason_passes_and_prints_it(self):
+        self.change(CODE, message=("refactor: split app", "Moves code.\n\nSpec-Unchanged: same behavior, covered by tests"))
+        self.assertIn("same behavior, covered by tests", self.check(0))
+
+    def test_empty_reason_fails(self):
+        followed = "Spec-Unchanged:\nCo-Authored-By: A <a@example.com>"
+        for reason in ("Spec-Unchanged:", "Spec-Unchanged:   ", followed, "Spec-Unchanged: <reason>"):
+            with self.subTest(reason):
+                self.git("reset", "-q", "--hard", "main")
+                self.change(CODE, message=("refactor: split app", reason))
+                self.check(1)
+
+    def test_two_projects_and_one_spec_fails_naming_the_other(self):
+        self.change(CODE, SPEC, "projects/beta/src/index.ts")
+        output = self.check(1)
+        self.assertIn("FAIL: projects/beta:", output)
+        self.assertNotIn("FAIL: projects/alpha", output)
+
+    def test_only_tests_documentation_or_dependency_versions_pass(self):
+        cases = {
+            "tests": ["projects/alpha/tests/test_app.py", "projects/alpha/tests/data/a.csv", "projects/beta/src/index.test.ts"],
+            "documentation": ["projects/alpha/README.md", "projects/alpha/AGENTS.md", "projects/alpha/docs/guide.md"],
+            "lock files": ["projects/alpha/uv.lock", "projects/beta/bun.lock"],
+        }
+        for name, paths in cases.items():
+            with self.subTest(name):
+                self.change(*paths)
+                self.assertIn("no project's code changed", self.check(0))
+        with self.subTest("dependency versions"):
+            versions = PYPROJECT.replace("==2.0.0", ">=2.1").replace(">=0.30,<1;", ">=0.31;").replace("9.1", "9.2")
+            self.write("projects/alpha/pyproject.toml", versions)
+            self.write("projects/beta/package.json", json.dumps(PACKAGE | {"devDependencies": {"typescript": "~7.1.0"}}))
+            self.commit("chore(deps): bump")
+            self.assertIn("no project's code changed", self.check(0))
+
+
+class Edges(Repo):
+    def test_other_manifest_changes_are_code(self):
+        python = {
+            "new dependency": PYPROJECT.replace('["pytest>=9.1"]', '["pytest>=9.1", "ruff"]'),
+            "renamed dependency": PYPROJECT.replace("duckdb==", "polars=="),
+            "dependency from a URL": PYPROJECT.replace("duckdb==2.0.0", "duckdb @ https://example.com/duckdb.whl"),
+            "setting": PYPROJECT.replace("120", "100"),
+            "Python version": PYPROJECT.replace('">=3.12"', '">=3.13"'),
+            "broken file": "[project",
+        }
+        node = {
+            "script": PACKAGE | {"scripts": {}},
+            "dependency from a URL": PACKAGE | {"devDependencies": {"typescript": "github:someone/typescript"}},
+        }
+        cases = [("projects/alpha/pyproject.toml", name, text) for name, text in python.items()]
+        cases += [("projects/beta/package.json", name, json.dumps(data)) for name, data in node.items()]
+        for path, name, text in cases:
+            with self.subTest(f"{path}: {name}"):
+                self.git("reset", "-q", "--hard", "main")
+                self.write(path, text)
+                self.commit("chore: change a manifest")
+                self.assertIn(path, self.check(1))
+
+    def test_markdown_a_program_may_read_is_code(self):
+        self.change("projects/alpha/src/prompts/system.md")
+        self.check(1)
+
+    def test_deleting_a_spec_does_not_count_as_updating_it(self):
+        (self.root / SPEC).unlink()
+        self.change(CODE)
+        self.check(1)
+
+    def test_removing_a_whole_project_passes(self):
+        shutil.rmtree(self.root / "projects/alpha")
+        self.commit("feat!: drop alpha")
+        self.check(0)
+
+    def test_moving_code_between_projects_counts_for_both(self):
+        self.git("mv", CODE, "projects/beta/src/app.py")
+        self.commit("refactor: move app")
+        output = self.check(1)
+        self.assertIn("FAIL: projects/alpha:", output)
+        self.assertIn("FAIL: projects/beta:", output)
+
+    def test_file_names_with_spaces_and_accents(self):
+        self.change("projects/alpha/src/mi café.py")
+        self.assertIn("projects/alpha/src/mi café.py", self.check(1))
+
+    def test_code_outside_projects_and_the_template_are_out_of_scope(self):
+        self.change("evals/run", "projects/changed", "projects/_template/Makefile")
+        self.check(0)
+
+    def test_changes_and_reasons_already_on_main_do_not_count(self):
+        self.change(CODE)
+        self.git("checkout", "-q", "main")
+        self.change("projects/beta/src/index.ts", SPEC, message=("feat: elsewhere", "Spec-Unchanged: not this branch"))
+        self.git("checkout", "-q", "work")
+        for merged in (False, True):
+            with self.subTest(merged=merged):
+                if merged:
+                    self.git("merge", "-q", "--no-edit", "main")
+                output = self.check(1)
+                self.assertIn("FAIL: projects/alpha:", output)
+                self.assertNotIn("projects/beta", output)
+
+    def test_reason_survives_a_squash_merge(self):
+        # GitHub joins a pull request's commit messages into one body, each title after "* ".
+        self.change(CODE, message=("feat: change (#1)", "* feat: a\n\nSpec-Unchanged: only faster\n\n* fix: b\n\n---------"))
+        self.assertIn("only faster", self.check(0, "HEAD^"))
+
+    def test_names_the_base_and_head_as_ci_does(self):
+        self.change(CODE)
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        self.git("checkout", "-q", "--detach", "main")
+        self.check(0)
+        self.check(1, "origin/main", "work")
+
+    def test_uncommitted_changes_are_mentioned(self):
+        self.write(CODE, "changed\n")
+        self.assertIn("uncommitted", self.check(0))
+
+    def test_cannot_compare_exits_2(self):
+        self.assertIn("no commit called nowhere", self.check(2, "nowhere"))
+        self.git("checkout", "-q", "--orphan", "unrelated")
+        self.commit("feat: unrelated")
+        self.assertIn("unrelated", self.check(2, "main"))
+
+    def test_shallow_checkout_says_how_to_fix_it(self):
+        self.git("checkout", "-q", "main")
+        self.change("README.md")
+        self.git("checkout", "-q", "work")
+        self.change(CODE, message=("refactor: a", "Spec-Unchanged: same behavior"))
+        clone = self.root / "clone"
+        self.git("clone", "-q", "--depth", "1", "--no-single-branch", "--branch", "work", self.root.as_uri(), str(clone))
+        self.assertIn("git fetch --unshallow", self.check(2, root=clone))
+        self.git("fetch", "-q", "--unshallow", cwd=clone)
+        self.assertIn("same behavior", self.check(0, root=clone))
+
+
+if __name__ == "__main__":
+    unittest.main()

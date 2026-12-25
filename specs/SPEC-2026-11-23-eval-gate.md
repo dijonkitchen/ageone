@@ -14,6 +14,8 @@ Why this and not MLflow's own comparison: [Eval Results Stay in Git](../docs/dec
 - It prints the numbers for `train`, `test`, and all cases, and a plain verdict for each: B better, A better, or no significant difference at p < 0.05 for pass rate; B cheaper, A cheaper, or no significant difference for cost (the interval excludes 1 or doesn't).
 - With fewer than 6 paired cases with non-zero differences it says no pass-rate result can reach p < 0.05, instead of printing a verdict.
 - `--gate` treats A as the current model and B as the candidate, and exits 0 only when B's pass rate is not significantly worse and B is either significantly better on pass rate or significantly cheaper per passed task, on all cases; otherwise it exits 1 and names the condition that failed.
+  All cases suit a model change, since nobody tuned the model on them.
+  A prompt or harness change tuned on `train` cases is judged on the `test` row instead, as [Eval Hill-Climbing](../docs/decisions/2026-10-05-eval-hillclimbing.md) decided.
 - [`harness/README.md`](../harness/README.md) "Change a model" says to run the gate and put its output in the pull request.
   A role may still change without passing it only when the pull request says why, as for `frontier` and `judge` today, which follow outside benchmarks when our cases tie.
 - [`evals/README.md`](../evals/README.md) Tuning step 5 points to the command instead of "compute them from the results lines".
