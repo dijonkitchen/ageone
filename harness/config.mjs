@@ -64,6 +64,13 @@ function gatewayApi(name) {
 // or a `<route>:<model>` ID, where the route is a gateway ("openrouter:deepseek/deepseek-v4.1-flash")
 // or a pi provider for a vendor's own API ("anthropic:claude-sonnet-5").
 // `gateway` overrides the active gateway for this call, as `--gateway` does on evals/run.
+// A model ID can carry its effort as pi takes it, "openai/gpt-6-luna:high"; other harnesses get the two apart.
+// A role's own effort (harness/models.json `effort`) wins.
+export function splitEffort(model) {
+  const m = model.id.match(/^(.+):(off|none|minimal|low|medium|high|xhigh|max)$/);
+  return { id: m ? m[1] : model.id, effort: model.effort ?? m?.[2] ?? null };
+}
+
 export function resolveModel(config, roleOrId, { gateway } = {}) {
   const role = Object.hasOwn(config.roles, roleOrId) ? roleOrId : null;
   const spec = role ? config.roles[role] : roleOrId;
@@ -78,9 +85,11 @@ export function resolveModel(config, roleOrId, { gateway } = {}) {
       const hint = config.gateways[owner] ? `; write the route with a colon: ${owner}:${rest.slice(owner.length + 1)}` : "";
       throw new Error(`not a role or creator/model ID: ${roleOrId}${hint}`);
     }
+    // The gateway's own name for the model, with an effort suffix kept on it for pi.
+    const { id: base } = splitEffort({ id: rest });
     return {
       role, route, gateway: route, full: `${route}:${rest}`, canonical: rest,
-      provider: gw.piProvider, id: gw.modelIds?.[rest] ?? rest, keyEnv: gw.keyEnv, effort,
+      provider: gw.piProvider, id: (gw.modelIds?.[base] ?? base) + rest.slice(base.length), keyEnv: gw.keyEnv, effort,
     };
   }
   if (!routed) throw new Error(`unknown gateway "${route}": set "gateway" in harness/models.json to one of ${Object.keys(config.gateways).join(", ")}`);
