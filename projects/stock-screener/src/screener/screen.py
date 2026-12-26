@@ -15,11 +15,11 @@ from .metrics import GROWTH_GROUP, WINDOWS, definitions
 from .valuation import LIVE, LIVE_COLUMNS, QUOTES_VIEW, live_sql, register_quotes
 
 BASE_STATS = ("latest", "avg", "median", "years")
-GROWTH_STATS = ("cagr", "cagr_undefined", "years_grew", "growth_streak", "growth_std", "r2")
+GROWTH_STATS = ("cagr", "cagr_undefined", "years_grew", "growth_streak", "growth_median", "growth_std", "r2")
 STAT_LABELS = {
     "latest": "latest", "avg": "average", "median": "median", "years": "years present",
     "cagr": "CAGR", "cagr_undefined": "no CAGR (start or end at or below zero)", "years_grew": "years grew",
-    "growth_streak": "longest growth streak", "growth_std": "std. dev. of yearly growth", "r2": "R² of log-linear fit",
+    "growth_streak": "longest growth streak", "growth_median": "median yearly growth", "growth_std": "std. dev. of yearly growth", "r2": "R² of log-linear fit",
 }
 COMPANY_COLUMNS = ("cik", "ticker", "name", "exchange", "sic", "currency", "last_fiscal_year", "years_of_data")
 OPS = (">=", "<=", ">", "<", "=", "!=")

@@ -14,6 +14,8 @@ import duckdb
 import numpy as np
 import pandas as pd
 
+from .dcf import DCFAssumptions, dcf
+
 
 @dataclass(frozen=True)
 class Live:
@@ -36,10 +38,12 @@ LIVE = {c.name: c for c in (
     Live("dividend_yield", "Dividend yield", "Latest fiscal year's dividends per share over price.", True),
     Live("ev_ebit", "EV/EBIT", "Enterprise value (market cap plus debt minus cash, either counted as zero when not reported) "
          "over the latest fiscal year's operating income; empty when operating income is at or below zero."),
+    Live("ev", "Enterprise value", "Market cap plus debt minus cash, either counted as zero when not reported.", True),
+    Live("ev_fcf", "EV/FCF", "Enterprise value over the latest fiscal year's free cash flow; empty when FCF is at or below zero."),
     Live("fiscal_year", "Fiscal year", "The fiscal year whose fundamentals the live ratios use.", True),
 )}
 LIVE_COLUMNS = [f"live.{name}" for name in LIVE]
-FUNDAMENTALS = ("eps", "bvps", "tbvps", "revenue_ps", "fcf_ps", "dps", "shares", "debt_ps", "cash_ps", "ebit_ps")
+FUNDAMENTALS = ("eps", "bvps", "tbvps", "revenue_ps", "fcf_ps", "dps", "shares", "debt_ps", "cash_ps", "ebit_ps", "fcf")
 QUOTES_VIEW = "screen_quotes"
 
 
@@ -58,6 +62,8 @@ def live_sql() -> str:
         "fcf_yield": "l.fcf_ps / q.price",
         "dividend_yield": "l.dps / q.price",
         "ev_ebit": "case when l.ebit_ps > 0 then (q.price + coalesce(l.debt_ps, 0) - coalesce(l.cash_ps, 0)) / l.ebit_ps end",
+        "ev": "(q.price + coalesce(l.debt_ps, 0) - coalesce(l.cash_ps, 0)) * l.shares",
+        "ev_fcf": "case when l.fcf > 0 then (q.price + coalesce(l.debt_ps, 0) - coalesce(l.cash_ps, 0)) * l.shares / l.fcf end",
         "fiscal_year": "l.fiscal_year",
     }
     flag = ("case when c.currency is not null and q.currency is not null and c.currency <> q.currency "
@@ -98,6 +104,32 @@ def live_ratios(con: duckdb.DuckDBPyConnection, quotes: pd.DataFrame) -> pd.Data
                            "order by c.ticker").fetchdf()
     finally:
         con.unregister(QUOTES_VIEW)
+
+
+INTRINSIC_COLUMNS = ["ticker", "price_flag", "price", "fiscal_year", "fcf", "net_debt", "shares", "intrinsic_value", "upside"]
+
+
+def intrinsic_values(con: duckdb.DuckDBPyConnection, quotes: pd.DataFrame, assumptions: DCFAssumptions | None = None) -> pd.DataFrame:
+    """Each quoted company's discounted cash flow value per share and its upside over the price, best first.
+
+    Starts from the latest fiscal year's free cash flow, net debt, and split-adjusted year-end shares. A flagged
+    company has no value, and neither does one with no positive free cash flow to grow.
+    """
+    register_quotes(con, quotes)
+    try:
+        frame = con.execute(f"""with {live_sql()}
+select c.ticker, live.price_flag, live."live.price" as price, l.fiscal_year, l.fcf,
+  (coalesce(l.debt_ps, 0) - coalesce(l.cash_ps, 0)) * l.shares as net_debt, l.shares
+from live join companies c using (cik) left join latest l using (cik)""").fetchdf()
+    finally:
+        con.unregister(QUOTES_VIEW)
+    usable = frame["price"].gt(0) & frame["fcf"].gt(0) & frame["shares"].gt(0)
+    frame["intrinsic_value"] = [
+        dcf(r.fcf, r.shares, r.net_debt, assumptions).intrinsic_value_per_share if ok else np.nan
+        for ok, r in zip(usable, frame.itertuples(index=False))
+    ]
+    frame["upside"] = frame["intrinsic_value"] / frame["price"] - 1
+    return frame.sort_values(["upside", "ticker"], ascending=[False, True], na_position="last").reset_index(drop=True)[INTRINSIC_COLUMNS]
 
 
 HISTORICAL = {"pe": ("eps", "P/E"), "pb": ("bvps", "P/B"), "pfcf": ("fcf_ps", "P/FCF"), "dividend_yield": ("dps", "Dividend yield")}

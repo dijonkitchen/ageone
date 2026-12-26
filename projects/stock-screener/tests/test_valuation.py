@@ -35,8 +35,11 @@ def test_live_ratio_formulas(con):
     assert row["live.dividend_yield"] == pytest.approx(m["dps"] / 50)
     ev = 50 * t["shares"] + t["debt"] - t["cash"]
     assert row["live.ev_ebit"] == pytest.approx(ev / t["operating"], rel=1e-6)
+    assert row["live.ev"] == pytest.approx(ev, rel=1e-6)
+    assert row["live.ev_fcf"] == pytest.approx(ev / (t["ocf"] - t["capex"]), rel=1e-6)
 
 
+@pytest.mark.criteria("FUN-3")
 def test_ratios_empty_where_they_mean_nothing(con):
     live = valuation.live_ratios(con, QUOTES).set_index("ticker")
     # DEBT has negative book value: no P/B, but a market cap.

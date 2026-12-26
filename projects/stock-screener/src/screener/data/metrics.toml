@@ -58,8 +58,14 @@ from = ["cash_dividends_per_share", "dividends_declared_per_share"]
 [inputs.interest]
 from = ["total_interest_expense", "interest_expense"]
 
+[inputs.current_debt_parts]
+sum = ["short_term_debt", "current_portion_of_long_term_debt"]
+
+[inputs.current_debt]
+from = ["current_debt_reported", "current_debt_parts"]
+
 [inputs.total_debt]
-sum = ["short_term_debt", "current_portion_of_long_term_debt", "long_term_debt"]
+sum = ["current_debt", "long_term_debt"]
 
 [inputs.cash]
 from = ["cash_and_equivalents"]
@@ -206,3 +212,9 @@ label = "Operating income per share"
 group = "valuation"
 formula = "total_operating_income / year_end_shares"
 description = "Operating income (EBIT) divided by split-adjusted year-end shares."
+
+[metrics.fcf]
+label = "Free cash flow"
+group = "valuation"
+formula = "operating_cash_flow - capex"
+description = "Operating cash flow minus capital expenditure for the fiscal year, in total."

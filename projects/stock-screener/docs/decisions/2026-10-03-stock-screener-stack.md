@@ -12,6 +12,8 @@
 
 2026-10-23: Amended by Claude, implementing [SPEC-2026-10-03-portfolio-kelly](../../specs/SPEC-2026-10-03-portfolio-kelly.md): record the price provider interface, the OpenBB adapter and its pinned yfinance default, the separate price cache file, and the Kelly solver and shrinkage as our own short functions instead of SciPy and scikit-learn.
 
+2026-12-26: Amended by Claude, at JC's request: roi's backtests, valuation, options, and research join this project ([decision](2026-12-26-combine-roi.md)); the price history keeps open, high, low, and volume; two gap fixes for revenue and current debt.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -67,10 +69,11 @@ A distributed or hosted data stack (warehouses, queues, cloud databases) for dat
   We call its `resolve_company_facts` on Company Facts responses we fetch ourselves, so the SEC client (User-Agent, rate limit, backoff) and the change check stay ours.
   A test compares its output on a recorded real filer with a recording, so an upgrade that changes numbers fails until reviewed.
 - **Storage format**: one DuckDB file (`screener.duckdb`, git-ignored) with tables `companies`, `line_items` (OpenBB's standardized annual line items plus gap fills, each with its source), `filings` (the filing behind each fiscal year), `split_facts`, `splits`, `metric_values` (one row per company, year, and metric), `stats` (per window, metric, and stat), and `gaps`.
+  When a total revenue contradicts its own income statement, the contract revenue that fits replaces it, and `line_items` says so in its source.
   Raw Company Facts responses are not kept; `rebuild` recomputes metrics from `line_items`.
-- **Gap-filling tag mapping**: [`gap_fill.toml`](../../src/screener/data/gap_fill.toml) maps each missing line item to an ordered list of XBRL concepts (year-end shares outstanding, interest expense, dividends declared per share, and split ratios).
+- **Gap-filling tag mapping**: [`gap_fill.toml`](../../src/screener/data/gap_fill.toml) maps each missing line item to an ordered list of XBRL concepts (year-end shares outstanding, current debt reported as one total, interest expense, dividends declared per share, and split ratios).
 - **Metric definitions**: [`metrics.toml`](../../src/screener/data/metrics.toml), formulas over line items and named inputs.
-- **Price provider interface**: [`prices.py`](../../src/screener/prices.py) defines `PriceProvider` with `quote(tickers)` (ticker, price, currency, timestamp, source, real time or delayed, last close) and `history(tickers, start, end)` (daily closes adjusted for splits, not dividends, to match split-adjusted per-share values).
+- **Price provider interface**: [`prices.py`](../../src/screener/prices.py) defines `PriceProvider` with `quote(tickers)` (ticker, price, currency, timestamp, source, real time or delayed, last close) and `history(tickers, start, end)` (daily prices and volume adjusted for splits, not dividends, to match split-adjusted per-share values; only the close is required).
   `RecordedProvider` reads the same tables from files, for tests and offline use (`--prices-dir`); a direct adapter for one provider would be a third class with the same two methods.
 - **OpenBB adapter**: `OpenBBProvider` loads any installed OpenBB provider extension by name and calls its fetchers for OpenBB's standard `EquityQuote` and `EquityHistorical` models directly, with keys from `config.toml` (`[prices.credentials]`), so no OpenBB account, settings file, or `obb` build is involved and keys stay in the Python process.
   The default is `openbb-yfinance==2.0.0` (no key, delayed quotes), pinned in `pyproject.toml`; a paid provider is `uv add openbb-<provider>` plus its key, with no code change.

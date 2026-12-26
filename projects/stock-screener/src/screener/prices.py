@@ -16,7 +16,7 @@ import duckdb
 import pandas as pd
 
 QUOTE_COLUMNS = ["ticker", "price", "currency", "timestamp", "source", "realtime", "last_close"]
-HISTORY_COLUMNS = ["ticker", "date", "close"]
+HISTORY_COLUMNS = ["ticker", "date", "open", "high", "low", "close", "volume"]
 EASTERN = ZoneInfo("America/New_York")
 
 
@@ -25,8 +25,8 @@ class PriceProvider(Protocol):
 
     quote() returns QUOTE_COLUMNS: price, its currency, when it was quoted (UTC, naive), the source,
     whether it is real time (else delayed), and whether it is the last close (outside market hours).
-    history() returns HISTORY_COLUMNS: daily closes adjusted for splits but not dividends, so they
-    match split-adjusted per-share values.
+    history() returns HISTORY_COLUMNS: daily prices adjusted for splits but not dividends, so they
+    match split-adjusted per-share values. Only the close is required; the rest may be missing.
     """
 
     name: str
@@ -124,7 +124,9 @@ class OpenBBProvider:
             params = {"symbol": ticker, "start_date": start.isoformat(), "end_date": end.isoformat()}
             if "yfinance" in self.name:
                 params["adjustment"] = "splits_only"
-            rows = [{"ticker": ticker.upper(), "date": pd.Timestamp(r.date), "close": r.close} for r in self._fetch("equity_historical", params)]
+            rows = [{"ticker": ticker.upper(), "date": pd.Timestamp(r.date), "close": r.close,
+                     **{c: getattr(r, c, None) for c in ("open", "high", "low", "volume")}}
+                    for r in self._fetch("equity_historical", params)]
             frames.append(pd.DataFrame(rows, columns=HISTORY_COLUMNS))
         return _frame(frames, HISTORY_COLUMNS)
 
@@ -132,7 +134,8 @@ class OpenBBProvider:
 class RecordedProvider:
     """Quotes and history from recorded files: for tests and for working offline.
 
-    quotes.csv holds QUOTE_COLUMNS; history is one <TICKER>.prices.csv (date, close) per ticker.
+    quotes.csv holds QUOTE_COLUMNS; history is one <TICKER>.prices.csv per ticker, with
+    date, close, and optionally open, high, low, and volume.
     """
 
     def __init__(self, folder: Path | str, name: str = "recorded"):
@@ -150,13 +153,15 @@ class RecordedProvider:
         for ticker in tickers:
             path = self.folder / f"{ticker.upper()}.prices.csv"
             if path.exists():
-                frame = pd.read_csv(path, parse_dates=["date"]).assign(ticker=ticker.upper())
+                frame = pd.read_csv(path, parse_dates=["date"]).assign(ticker=ticker.upper()).reindex(columns=HISTORY_COLUMNS)
                 frames.append(frame[(frame["date"] >= pd.Timestamp(start)) & (frame["date"] <= pd.Timestamp(end))])
         return _frame(frames, HISTORY_COLUMNS)
 
 
 def _frame(frames: list[pd.DataFrame], columns: list[str]) -> pd.DataFrame:
     frames = [f[columns] for f in frames if not f.empty]
+    numeric = [c for c in ("open", "high", "low", "close", "volume") if c in columns]
+    frames = [f.astype({c: float for c in numeric}) for f in frames]
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=columns)
 
 
@@ -167,7 +172,10 @@ def from_config(prices) -> PriceProvider:
 # Cache
 
 CACHE_SCHEMA = """
-create table if not exists history (ticker varchar, date date, close double, source varchar, primary key (ticker, date));
+create table if not exists history (
+    ticker varchar, date date, open double, high double, low double, close double, volume double, source varchar,
+    primary key (ticker, date)
+);
 create table if not exists history_range (ticker varchar primary key, start date, "end" date, fetched_at timestamp);
 create table if not exists quotes (
     ticker varchar primary key, price double, currency varchar, timestamp timestamp, source varchar,
@@ -200,7 +208,7 @@ class PriceCache:
         return frame if tickers is None else frame[frame["ticker"].isin({t.upper() for t in tickers})].reset_index(drop=True)
 
     def history(self, tickers: list[str], start: date, end: date, refetch_after: timedelta = timedelta(hours=12)) -> pd.DataFrame:
-        """Daily closes from the cache, fetching only what it lacks: a range not covered yet, or a stale recent end."""
+        """Daily prices from the cache, fetching only what it lacks: a range not covered yet, or a stale recent end."""
         tickers = sorted({t.upper() for t in tickers if t})
         if self.provider is not None:
             ranges = {r[0]: r[1:] for r in self.con.execute('select ticker, start, "end", fetched_at from history_range').fetchall()}
@@ -216,13 +224,13 @@ class PriceCache:
                 self.con.execute("begin")
                 self.con.execute("delete from history where ticker = ? and date between ? and ?", [ticker, lo, end])
                 if len(fetched):
-                    self.con.execute("insert or replace into history select ticker, date, close, source from fetched")
+                    self.con.execute(f"insert or replace into history select {', '.join(HISTORY_COLUMNS)}, source from fetched")
                 self.con.execute("insert or replace into history_range values (?, ?, ?, ?)", [ticker, lo, max(end, have[1]) if have else end, now])
                 self.con.execute("commit")
         if not tickers:
             return pd.DataFrame(columns=HISTORY_COLUMNS)
         frame = self.con.execute(
-            f"select ticker, date, close from history where ticker in ({', '.join('?' * len(tickers))}) and date between ? and ? "
+            f"select {', '.join(HISTORY_COLUMNS)} from history where ticker in ({', '.join('?' * len(tickers))}) and date between ? and ? "
             "order by ticker, date", [*tickers, start, end]).fetchdf()
         frame["date"] = pd.to_datetime(frame["date"])
         return frame

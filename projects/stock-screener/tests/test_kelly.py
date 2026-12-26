@@ -33,6 +33,7 @@ def test_many_assets_unconstrained_matches_closed_form():
     assert kelly.solve(MU, COV, R, 0.25) == pytest.approx(0.25 * expected, abs=1e-8)
 
 
+@pytest.mark.criteria("FUN-4")
 @pytest.mark.parametrize("seed", range(6))
 @pytest.mark.parametrize("constraints", [Constraints(), Constraints(max_weight=0.3), Constraints(max_total=1.5, max_weight=0.6)])
 def test_constrained_answers_respect_constraints_and_are_optimal(seed, constraints):
@@ -121,3 +122,23 @@ def test_return_suggestions():
     assert kelly.fundamentals_return(0.05, 0.25, cap=0.10) == pytest.approx(0.15)
     assert kelly.fundamentals_return(0.05, float("nan")) == pytest.approx(0.05)
     assert np.isnan(kelly.fundamentals_return(float("nan"), 0.05))
+
+
+@pytest.mark.criteria("FUN-4")
+def test_holdings_that_move_together_share_one_bet():
+    # roi sized each holding as if the others weren't there, so two near-copies of a stock got two full bets.
+    mu, sigma, each_alone = [0.05, 0.05], 0.3, 0.5 * 0.05 / 0.3**2
+    apart = kelly.solve(mu, sigma**2 * np.array([[1, 0], [0, 1]]), 0.0, 0.5)
+    together = kelly.solve(mu, sigma**2 * np.array([[1, 0.9], [0.9, 1]]), 0.0, 0.5)
+    assert apart == pytest.approx([each_alone] * 2)  # with no correlation the two methods agree
+    assert together == pytest.approx([each_alone / 1.9] * 2)
+
+
+@pytest.mark.criteria("FUN-4")
+def test_a_binding_total_is_optimized_not_scaled():
+    # roi shrank every weight by the same factor to fit 100%; the better bet deserves more of the room.
+    mu, cov = np.array([0.10, 0.04]), 0.04 * np.eye(2)
+    weights = kelly.solve(mu, cov, 0.0, 0.5)
+    scaled = np.array([1.25, 0.5]) / 1.75
+    assert weights == pytest.approx([0.875, 0.125]) and weights.sum() == pytest.approx(1)
+    assert objective(weights, mu, cov, 0.0, 0.5) > objective(scaled, mu, cov, 0.0, 0.5)

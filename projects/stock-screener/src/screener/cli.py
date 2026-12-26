@@ -1,4 +1,4 @@
-"""Command line: refresh data, run saved screens, look at a company, price it, and allocate a portfolio."""
+"""Command line: refresh data, screen, look at a company, value it, size a portfolio, backtest, and research."""
 
 from __future__ import annotations
 
@@ -7,14 +7,20 @@ import gzip
 import json
 import subprocess
 import sys
+from dataclasses import asdict
 from datetime import timedelta
 from pathlib import Path
 
 import pandas as pd
 
-from . import DISCLAIMER, config, pipeline, prices, store
+from . import DISCLAIMER, config, pipeline, prices, research, store
 from .company import company_report, find_company
 from .screen import Screen, all_columns, describe
+
+BACKTEST_CAVEAT = (
+    "Simulated trades fill at the same close that gave the signal, with no fees, spreads, taxes, or dividends, "
+    "so real results would differ."
+)
 
 
 def _connect(args: argparse.Namespace, read_only: bool = True):
@@ -135,6 +141,87 @@ def cmd_ratios(args: argparse.Namespace) -> None:
     print(DISCLAIMER)
 
 
+def cmd_dcf(args: argparse.Namespace) -> None:
+    from .dcf import DCFAssumptions
+    from .valuation import intrinsic_values
+
+    try:
+        assumptions = DCFAssumptions(args.growth, args.years, args.discount, args.terminal)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    con, cfg = _connect(args)
+    cache = price_cache(args, cfg)
+    quotes = cache.refresh_quotes(_tickers(args.tickers))
+    cache.close()
+    frame = intrinsic_values(con, quotes, assumptions)
+    missing = sorted(set(_tickers(args.tickers)) - set(frame["ticker"].str.upper()))
+    if missing:
+        print(f"no quote or no loaded filings for {', '.join(missing)}", file=sys.stderr)
+    _write(frame, args.format, None, {"assumptions": asdict(assumptions)})
+
+
+def cmd_backtest(args: argparse.Namespace) -> None:
+    from .backtest.execution import PaperBroker
+    from .backtest.harness import backtest, fixed_fraction_sizer
+    from .backtest.market_data import (
+        InMemoryMarketData,
+        ReplayMarketData,
+        bars_from_history,
+    )
+    from .backtest.sample import sample_universe
+    from .backtest.screening import AboveSMA, PositiveMomentum, Screener, Snapshot
+    from .backtest.strategy import MomentumStrategy
+
+    if args.sma < 1 or args.momentum < 1:
+        raise SystemExit("--sma and --momentum must be at least 1 day")
+    tickers = _tickers(args.tickers)
+    if tickers:
+        cache = price_cache(args)
+        end = prices.today()
+        history = cache.history(tickers, end - timedelta(days=round(365.25 * args.years)), end)
+        cache.close()
+        try:
+            universe = bars_from_history(history, tickers)
+        except ValueError as error:
+            raise SystemExit(str(error)) from None
+    else:
+        universe = sample_universe()
+    days = [b.ts for b in next(iter(universe.values()))]
+    need = max(args.sma, args.momentum + 1)
+    if len(days) < need:
+        raise SystemExit(f"these windows need {need} days of shared history, have {len(days)}")
+
+    market = InMemoryMarketData(universe)
+    ranked = Screener([AboveSMA(args.sma), PositiveMomentum(args.momentum)], lambda s: s.momentum(args.momentum)).run(
+        Snapshot(security, market.history(security)) for security in market.universe())
+    replay = ReplayMarketData(universe)
+    report = backtest(replay, MomentumStrategy(args.sma, args.momentum),
+                      PaperBroker(replay, starting_cash=args.cash, max_position_value=args.max_position),
+                      sizer=fixed_fraction_sizer(args.fraction))
+    if args.format == "json":
+        print(json.dumps({"disclaimer": DISCLAIMER, "caveat": BACKTEST_CAVEAT, "tickers": [s.symbol for s in universe],
+                          "start": days[0].date().isoformat(), "end": days[-1].date().isoformat(), "days": len(days),
+                          "screen": [{"ticker": r.security.symbol, "momentum": r.score} for r in ranked],
+                          "report": asdict(report)}, indent=2))
+        return
+    print(f"{'Prices' if tickers else 'Made-up sample prices'}: {len(days)} days, {days[0]:%Y-%m-%d} to {days[-1]:%Y-%m-%d}")
+    print(f"\nScreen on the last day (above the {args.sma}-day average, ranked by {args.momentum}-day momentum):")
+    for result in ranked:
+        print(f"  {result.security.symbol:6} {result.score:+.3f}")
+    if not ranked:
+        print("  none pass")
+    print("\nBacktest:")
+    print(f"  final equity : {report.final_equity:,.2f}")
+    print(f"  total return : {report.total_return:+.2%}")
+    print(f"  max drawdown : {report.max_drawdown:.2%}")
+    print(f"  trades       : {report.n_trades}")
+    print(f"\n{BACKTEST_CAVEAT}\n{DISCLAIMER}")
+
+
+def cmd_research(args: argparse.Namespace) -> None:
+    raise SystemExit(research.run(args))
+
+
 def cmd_portfolio(args: argparse.Namespace) -> None:
     from . import portfolio as pf
 
@@ -175,7 +262,7 @@ def cmd_record_prices(args: argparse.Namespace) -> None:
     end = prices.today()
     history = provider.history(tickers, end - timedelta(days=round(365.25 * args.years)), end)
     for ticker, group in history.groupby("ticker"):
-        group.assign(date=group["date"].dt.strftime("%Y-%m-%d"))[["date", "close"]].to_csv(out / f"{ticker}.prices.csv", index=False)
+        group.assign(date=group["date"].dt.strftime("%Y-%m-%d")).drop(columns="ticker").to_csv(out / f"{ticker}.prices.csv", index=False)
     quotes = provider.quote(tickers)
     path = out / "quotes.csv"
     if path.exists():
@@ -192,6 +279,7 @@ def cmd_company(args: argparse.Namespace) -> None:
     if args.format == "json":
         payload = {"disclaimer": DISCLAIMER, "company": report.info,
                    "series": json.loads(report.series.reset_index().to_json(orient="records")),
+                   "growth": json.loads(report.growth.reset_index().to_json(orient="records")),
                    "filings": json.loads(report.filings.to_json(orient="records")),
                    "splits": json.loads(report.splits.to_json(orient="records")),
                    "gaps": json.loads(report.gaps.to_json(orient="records"))}
@@ -203,6 +291,7 @@ def cmd_company(args: argparse.Namespace) -> None:
     with pd.option_context("display.max_rows", None, "display.max_columns", None, "display.width", 200,
                            "display.float_format", "{:,.4g}".format):
         print(report.series.T.to_string(), "\n")
+        print("Growth over the year before:\n" + report.growth.T.to_string(), "\n")
         print("Filings:\n" + report.filings.to_string(index=False), "\n")
         if len(report.splits):
             print("Splits:\n" + report.splits.to_string(index=False), "\n")
@@ -289,6 +378,30 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--years", type=float, default=15, help="years of price history to use")
     p.add_argument("--format", choices=["table", "json"], default="table")
     p.set_defaults(func=cmd_ratios)
+
+    p = sub.add_parser("dcf", help="value companies by discounted cash flow and rank them by upside over the live price")
+    p.add_argument("tickers", nargs="+")
+    p.add_argument("--growth", type=float, default=0.08, help="yearly free cash flow growth (default 0.08)")
+    p.add_argument("--years", type=int, default=10, help="years of that growth (default 10)")
+    p.add_argument("--discount", type=float, default=0.10, help="required return (default 0.10)")
+    p.add_argument("--terminal", type=float, default=0.025, help="growth forever after (default 0.025)")
+    p.add_argument("--format", choices=["table", "csv", "json"], default="table")
+    p.set_defaults(func=cmd_dcf)
+
+    p = sub.add_parser("backtest", help="backtest a momentum strategy with paper money; with no tickers, on a made-up sample")
+    p.add_argument("tickers", nargs="*")
+    p.add_argument("--years", type=float, default=5, help="years of price history (default 5)")
+    p.add_argument("--cash", type=float, default=100_000.0, help="starting cash (default 100,000)")
+    p.add_argument("--fraction", type=float, default=0.1, help="share of equity to spend on each buy (default 0.1)")
+    p.add_argument("--max-position", type=float, help="most dollars to hold in one stock")
+    p.add_argument("--sma", type=int, default=50, help="days in the moving average (default 50)")
+    p.add_argument("--momentum", type=int, default=20, help="days of momentum (default 20)")
+    p.add_argument("--format", choices=["table", "json"], default="table")
+    p.set_defaults(func=cmd_backtest)
+
+    p = sub.add_parser("research", help="cited summaries of a sample shortlist's filings and news, by a model role")
+    research.add_arguments(p)
+    p.set_defaults(func=cmd_research)
 
     p = sub.add_parser("portfolio", help="allocate a portfolio file by fractional Kelly")
     p.add_argument("file", type=Path)

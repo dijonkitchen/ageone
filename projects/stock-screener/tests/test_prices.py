@@ -112,7 +112,7 @@ def test_openbb_adapter_uses_the_providers_standard_fetchers():
         @staticmethod
         async def fetch_data(params, credentials=None):
             seen.append((params, credentials))
-            return [Item(date=date(2024, 1, 2), close=60.0), Item(date=date(2024, 1, 3), close=60.5)]
+            return [Item(date=date(2024, 1, 2), open=59.0, high=61.0, low=58.0, close=60.0, volume=1_000), Item(date=date(2024, 1, 3), close=60.5)]
 
     adapter = prices.OpenBBProvider.__new__(prices.OpenBBProvider)
     adapter._provider = Item(fetcher_dict={"Quote": QuoteFetcher, "History": HistoryFetcher})
@@ -124,6 +124,10 @@ def test_openbb_adapter_uses_the_providers_standard_fetchers():
     assert quote["timestamp"] == pd.Timestamp("2026-10-23 20:00")  # Friday's 16:00 New York close, not the fetch time
     history = adapter.history(["KO"], date(2024, 1, 1), date(2024, 1, 5))
     assert history["close"].tolist() == [60.0, 60.5]
+    # A provider that leaves out the rest of the day gives missing values, not zeros.
+    assert history["volume"].iloc[0] == 1_000 and history[["open", "high", "low", "volume"]].iloc[1].isna().all()
+    cached = prices.PriceCache(":memory:", adapter).history(["KO"], date(2024, 1, 1), date(2024, 1, 5))
+    pd.testing.assert_frame_equal(cached, history, check_dtype=False)
     assert seen[0] == ({"symbol": "KO"}, {"fake_api_key": "k"})
     assert seen[1][0] == {"symbol": "KO", "start_date": "2024-01-01", "end_date": "2024-01-05"}
 

@@ -245,6 +245,9 @@ def _company_page(con) -> None:
                     missing = gaps.loc[metric.name, "missing"] if metric.name in gaps.index else ""
                     if missing:
                         st.caption(f"Missing: {missing}")
+    if len(report.growth):
+        with st.expander("Growth over the year before"):
+            st.dataframe(report.growth, column_config={c: st.column_config.NumberColumn(format="percent") for c in report.growth})
     try:
         _price_ratios(con, _price_cache(st.session_state["db"]), cik, info["ticker"].upper())
     except Exception as error:  # noqa: BLE001 (a provider outage never breaks the page)

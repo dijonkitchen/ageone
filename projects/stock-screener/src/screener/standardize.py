@@ -157,6 +157,30 @@ def _filings(facts: dict[str, Any], year_ends: dict[int, str], pit_mode: bool) -
     return pd.DataFrame(out, columns=["fiscal_year", "period_ending", "accession", "form", "filed", "first_filed"])
 
 
+def _correct_revenue(items: pd.DataFrame) -> pd.DataFrame:
+    """Replace a total revenue that its own income statement contradicts.
+
+    OpenBB takes total revenue from the Revenues tag, which some filers also use for a part of it (BlackRock
+    tags one line of its 2023 revenue that way: $11.0 billion of $17.9 billion). When operating income plus
+    operating expenses adds up to contract revenue and not to the total, contract revenue is the total.
+    Only values the filer tagged count as evidence, not ones OpenBB imputed.
+    """
+    income = items[(items["statement"] == "income_statement") & items["source"].astype(str).str.startswith("us-gaap:")]
+    tagged = income.pivot_table(index="fiscal_year", columns="tag", values="value", aggfunc="last")
+    needed = ["total_revenue", "operating_revenue", "total_operating_income", "total_operating_expenses"]
+    if not set(needed) <= set(tagged.columns):
+        return items
+    total, contracts, profit, expenses = (tagged[c] for c in needed)
+    implied = profit + expenses
+    wrong = tagged.index[(contracts > 0) & ((implied - contracts).abs() <= 0.005 * contracts) & ((implied - total).abs() > 0.005 * contracts)]
+    items = items.copy()
+    for year in wrong:
+        row = (items["fiscal_year"] == year) & (items["statement"] == "income_statement") & (items["tag"] == "total_revenue")
+        items.loc[row, "value"] = contracts[year]
+        items.loc[row, "source"] = "operating_revenue: operating income plus expenses matches it, not the Revenues tag"
+    return items
+
+
 def standardize(facts_json: dict[str, Any], pit_mode: bool = False) -> Standardized:
     if not pit_mode:
         facts_json = _latest_restatements(facts_json)
@@ -176,6 +200,8 @@ def standardize(facts_json: dict[str, Any], pit_mode: bool = False) -> Standardi
         items["fiscal_year"] = items["fiscal_year"].astype(int)
     else:
         items = pd.DataFrame(columns=LINE_ITEM_COLUMNS)
+
+    items = _correct_revenue(items)
 
     # One year end per fiscal year: the latest period ending OpenBB assigned to it.
     year_ends = (
