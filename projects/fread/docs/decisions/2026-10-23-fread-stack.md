@@ -4,6 +4,8 @@
 
 2026-10-23: Proposed by Claude, implementing [SPEC-2026-09-30-fread-rebuild](../../specs/SPEC-2026-09-30-fread-rebuild.md)
 
+2026-12-26: Amended by Claude, merging `main`: nothing publishes the build yet, because the repository is private and [no longer deploys to GitHub Pages](../../../../docs/decisions/2026-09-28-eval-pages.md).
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -54,7 +56,8 @@ The old repo, [dijonkitchen/fread](https://github.com/dijonkitchen/fread), was p
 - **Fetching**: straight from each feed's site, with no cookies or referrer; a CORS proxy is an opt-in setting with a `{url}` template, since many sites don't send CORS headers.
 - **Summaries**: optional and off by default; the role list comes from [`harness/models.json`](../../../../harness/models.json) at build time, and the request goes to OpenRouter with the reader's own key (kept in the browser) and the repo's routing (zero data retention, no data collection).
   Article text is quoted as untrusted data with no tools, and the answer is shown as plain text.
-- **Build and publishing**: `bun build.ts` bundles `src/app.ts` and copies `public/` into `dist/`; the root [Site workflow](../../../../.github/workflows/site.yml) builds it into the Pages site at `fread/`.
+- **Build and publishing**: `bun build.ts` bundles `src/app.ts` and copies `public/` into `dist/`, which any static host can serve.
+  Where to publish it is open: GitHub Pages can't keep a private repository's site private without GitHub Enterprise Cloud.
 
 ### High-level C4(context/container/component/code) diagram
 
