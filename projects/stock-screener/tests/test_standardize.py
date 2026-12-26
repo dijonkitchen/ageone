@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 import synthetic
 
-from screener.standardize import standardize
+from screener.standardize import _correct_revenue, standardize
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -54,3 +54,24 @@ def test_latest_10k_wins_even_when_it_restates_years_later():
 
     assert revenue(standardize(facts)) == pytest.approx(truth[2015]["revenue"] * 1.05)
     assert revenue(standardize(facts, pit_mode=True)) == pytest.approx(truth[2015]["revenue"])
+
+
+def test_revenue_tag_that_covers_only_part_is_corrected(blk_facts):
+    # BlackRock's 2023 income statement: revenue 17,859 = operating expense 11,584 + operating income 6,275 (millions),
+    # but its Revenues tag holds 11,012 for that year.
+    for pit in (False, True):
+        items = standardize(blk_facts, pit_mode=pit).line_items.query("tag == 'total_revenue'").set_index("fiscal_year")
+        assert items.loc[2023, "value"] == 17_859e6
+        assert "matches it" in items.loc[2023, "source"]
+        assert items.loc[2024, "value"] == 20_407e6 and items.loc[2025, "value"] == 24_216e6
+
+
+def test_total_revenue_below_contract_revenue_stays_when_the_statement_supports_it():
+    # A hedging loss can bring total revenue below contract revenue; the income statement then adds up to the total.
+    rows = [("total_revenue", 800.0), ("operating_revenue", 1_000.0), ("total_operating_income", 300.0),
+            ("total_operating_expenses", 500.0)]
+    items = pd.DataFrame([{"fiscal_year": 2024, "statement": "income_statement", "tag": t, "value": v, "source": "us-gaap:X"}
+                          for t, v in rows])
+    pd.testing.assert_frame_equal(_correct_revenue(items), items)
+    # Without operating expenses there is no evidence either way.
+    pd.testing.assert_frame_equal(_correct_revenue(items.iloc[:3]), items.iloc[:3])
