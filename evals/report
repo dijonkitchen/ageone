@@ -8,7 +8,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ROOT, loadConfig, resolveModel } from "../harness/config.mjs";
+import { ROOT, loadConfig, resolveModel, splitEffort } from "../harness/config.mjs";
 import { compare, compareText, gate } from "./lib/compare.mjs";
 import { failures, failuresText, readRecords, summarize, table } from "./lib/results.mjs";
 import { SPLITS, loadCases } from "./lib/sandbox.mjs";
@@ -75,8 +75,9 @@ if (opt.compare) {
     const label = `${harness} ${name}${variant ? ` (${variant})` : ""}${model.role ? ` [${arg}]` : ""}`;
     const id = (r) => (opt["pool-routes"] && r.route && r.model.startsWith(`${r.route}:`) ? r.model.slice(r.route.length + 1) : r.model);
     const records = ok.filter((r) => id(r) === name && r.harness === harness && (r.variant ?? null) === (variant ?? null));
-    // One setup per side: runs of one model at two efforts aren't one thing to compare.
-    const efforts = [...new Set(records.map((r) => r.effort ?? "default"))];
+    // One setup per side: runs of one model at two efforts aren't one thing to compare. Lines written before runs
+    // recorded a suffix's effort ("…:xhigh") have none, so the suffix stands in.
+    const efforts = [...new Set(records.map((r) => r.effort ?? splitEffort({ id: r.model }).effort ?? "default"))];
     if (efforts.length > 1) usage(`${label} ran at more than one effort (${efforts.join(", ")}); compare its results files instead`);
     return { label, records };
   };

@@ -25,7 +25,7 @@ make mlflow                                    # every committed result in MLflo
 
 `--model` takes a role from [`harness/models.json`](../harness/models.json), a `creator/model` ID on the active gateway, or a `<route>:<model>` ID such as `openrouter:deepseek/deepseek-v4.1-flash` or `anthropic:claude-sonnet-5` (a vendor's own API), and repeats.
 `--gateway` routes roles and plain IDs through another gateway for one run.
-`--harness` is `pi` (default), `claude-code`, `direct` (one model call, no harness or tools), `reference`, `null`, or another Harbor agent once [`harness/models.json`](../harness/models.json) pins its version ([harness](../harness/README.md#add-a-harness)).
+`--harness` is `pi` (default), `claude-code`, `direct` (one model call, no harness or tools), `reference`, `null`, or another Harbor agent once [`harness/models.json`](../harness/models.json) pins its version, such as `opencode` or `freehand` ([harness](../harness/README.md#add-a-harness)).
 `--concurrency <n>` runs that many cases at a time (default 1, as before; `--self-check` uses up to 8), and `--env <name>` picks another Harbor environment than Docker, such as `daytona` or `modal`, which need their own accounts.
 `evals/run --help` lists the rest.
 
@@ -75,6 +75,7 @@ A run through Harbor also leaves Harbor's trajectory ([ATIF](https://github.com/
 Otherwise it's the harness's own estimate from list prices (`pi` or `claude-code`), or the API's own figure (`provider`).
 Claude Code runs are billed this way too, from the response IDs in its stream and saved sessions, subagents included, with every call pinned to the requested model.
 Another Harbor agent records its own estimate, with `cost_source` set to its name, or, when it has none, our estimate from the gateway's list prices (`list`), until it gets a billed lookup.
+Freehand prices its own calls at the gateway's list prices, which `evals/run` gives it, and the runner adds the gateway's zero data retention fee for each model call (`list+zdr`); Freehand keeps no generation IDs to look up.
 `list` runs low: on 2026-11-30 OpenCode's 23 runs on `cheap` came to $0.126 at list price against $0.199 billed, mostly because Harbor leaves out the reasoning tokens OpenCode reports apart from its output (about $0.03) and the list leaves out Vercel's team-wide zero data retention charge per request (about $0.03); the last $0.02 isn't accounted for.
 Some calls don't appear in the stream (WebFetch summarizing a page); the usage Claude Code reports beyond what the billed responses account for is priced at the model's list price (`gateway+list`).
 Only when that's impossible does a run keep Claude Code's own figure (`claude-code`), which prices models it doesn't know at Claude rates, 25 to 50 times too high.
@@ -105,7 +106,7 @@ To improve a prompt, skill, or harness setting against the evals without overfit
    That takes at least 6 cases moving the same way and none the other (5 give p = 0.0625), however many repetitions each has; one case moving the other way raises that to about 8.
    A change in cost per completed task counts when the 95% case-bootstrap interval of the ratio (cases resampled together for both runs) excludes 1.
    `evals/report --compare <before.jsonl> <after.jsonl>` runs both tests on two results files, or on two models given as `evals/run --model` takes them ([Compare](#compare)).
-   `test` has 10 of the 28 cases today, so a change is significant on it alone only when at least 6 of them move the same way and none the other, or about 8 when one moves the other way.
+   `test` has 10 of the 29 cases today, so a change is significant on it alone only when at least 6 of them move the same way and none the other, or about 8 when one moves the other way.
 
 `test` holds out whole kinds of task, not random cases: today every spec and priority-table editing case (`write-spec`, `claim-next-spec`, `sort-priority-table`, `resolve-priorities-conflict`, `block-and-claim-next`, `drop-spec-by-decision`, `spec-from-decision`, `finish-and-claim-next`, `rename-clashing-spec`, and `spec-before-code`).
 New cases default to `train`; put a new case in `test` only before anyone has read its transcripts, and never move a case out of `test` once its results have been read.
@@ -120,6 +121,7 @@ With fewer than 6 cases that differ, no pass-rate result can reach p < 0.05, so 
 A fixed seed means the same results always print the same numbers.
 
 `--gate` treats A as the current model and B as the candidate, and exits 0 only when B's pass rate isn't significantly worse and B is either significantly better on pass rate or significantly cheaper per passed task, on all cases; otherwise it exits 1 and says which condition failed, and a usage error, such as a side with no runs, exits 2.
+The gate is for swapping a model: a prompt or harness change tuned on `train` cases is judged on the `test` row instead (step 4 of [Tuning](#tuning)), because all cases include the ones it was tuned on.
 A role change runs it and puts the output in the pull request ([harness](../harness/README.md#change-a-model)).
 On the results behind PR #71, `--compare google/gemini-3.8-flash openai/gpt-6-luna --gate` passes on pass rate (p = 0.0078), and `--compare anthropic/claude-sonnet-5 openai/gpt-6.1-terra --gate` passes on cost alone (ratio 0.36 [0.22, 0.55]; only 5 cases differ in pass rate).
 

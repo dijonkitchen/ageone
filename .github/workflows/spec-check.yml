@@ -1,0 +1,28 @@
+# Fails a pull request that changes a project's code but none of its specs or decision records, with no reason given.
+# The same check runs locally as projects/spec-check. See specs/SPEC-2026-12-24-spec-code-check.md.
+name: Spec check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  spec-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The check's own tests
+        run: projects/spec-check-test
+      # The pull request's own commits, not GitHub's test merge with main, so changes from main never count.
+      - name: Changed projects update a spec or decision record, or say why not
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: projects/spec-check "$BASE" "$HEAD"

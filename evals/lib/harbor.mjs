@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { ROOT, claudeCodeEnv, isOpenWeight } from "../../harness/config.mjs";
+import { ROOT, claudeCodeEnv, isOpenWeight, splitEffort } from "../../harness/config.mjs";
 import { billedCost, claudeCodeOutcome, listPrices, piAgentFiles, piEvents, piOutcome } from "./adapters.mjs";
 import { git, sandboxFiles } from "./sandbox.mjs";
 
@@ -274,8 +274,13 @@ ${envLines}
 // references Harbor resolves when it starts the agent, so keys never land in its job files).
 const SEARCH_KEYS = ["EXA_API_KEY", "PARALLEL_API_KEY", "BRAVE_API_KEY", "TAVILY_API_KEY", "PERPLEXITY_API_KEY"];
 
+// Python Harbor agents (a pin with `pypi` and `agent`) are imported from here, beside the ones the uv project installs.
+export const AGENTS_DIR = join(HARBOR_DIR, "agents");
+
 // Runs whose agents differ (Claude Code takes its turn limit as an option) go in separate Harbor jobs.
-export function harborAgent(harness, model, config, caseDef, env = process.env) {
+// `prices` is the gateway's list price for the model ({ input, output, cacheRead, cacheWrite } per token), which
+// Freehand needs to record cost.
+export function harborAgent(harness, model, config, caseDef, env = process.env, { prices } = {}) {
   const keys = [model.keyEnv, ...SEARCH_KEYS].filter((k) => k && env[k]);
   const refs = Object.fromEntries(keys.map((k) => [k, `\${${k}}`]));
   if (harness === "reference") return { agent: "oracle", kwargs: {}, env: {} };
@@ -299,15 +304,37 @@ export function harborAgent(harness, model, config, caseDef, env = process.env) 
     // key go through Harbor's own --base-url and --api-key-name: Harbor sets Claude Code's credentials itself, and an
     // ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN passed as an agent variable is replaced by what it resolved (a run
     // through a gateway then says "Not logged in"). The key, named ANTHROPIC_AUTH_TOKEN, goes as a bearer token.
-    const pins = Object.fromEntries(["CLAUDE_CODE_SUBAGENT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"].map((k) => [k, model.id]));
+    // Claude Code takes effort as its own setting, so a ":xhigh" suffix comes off the model name.
+    const { id, effort } = splitEffort(model);
+    const pins = Object.fromEntries(["CLAUDE_CODE_SUBAGENT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"].map((k) => [k, id]));
     const { ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_AUTH_TOKEN: _token, ANTHROPIC_API_KEY: _apiKey, ...routeEnv } = route;
     const viaGateway = baseUrl && model.keyEnv;
     const auth = viaGateway ? { ANTHROPIC_AUTH_TOKEN: `\${${model.keyEnv}}` } : {};
     const kwargs = { version: pin.version, skip_install: true, max_turns: caseDef.maxTurns };
-    if (model.effort) kwargs.reasoning_effort = model.effort;
+    if (effort) kwargs.reasoning_effort = effort;
     const routeFlags = viaGateway ? ["--base-url", baseUrl, "--api-key-name", "ANTHROPIC_AUTH_TOKEN"] : [];
     const { [model.keyEnv]: _gatewayKey, ...otherRefs } = viaGateway ? refs : {};
-    return { agent: "claude-code", model: model.id, flags: [...flags, ...routeFlags], kwargs, env: { ...(viaGateway ? otherRefs : refs), ...auth, ...routeEnv, ...pins } };
+    return { agent: "claude-code", model: id, flags: [...flags, ...routeFlags], kwargs, env: { ...(viaGateway ? otherRefs : refs), ...auth, ...routeEnv, ...pins } };
+  }
+  if (harness === "freehand") {
+    // Freehand's own adapter (with the shim in evals/harbor/agents), on the gateway's Responses API. It drops the
+    // text before the first "/" of the model name, hence the "ageone/" prefix. Its cost is its own estimate, so it
+    // gets the gateway's list price for the model (it would otherwise price every model as GPT-6-astra); network
+    // errors end the run after its retries instead of waiting out Harbor's timeout.
+    const gw = model.gateway && config.gateways[model.gateway];
+    if (!gw) throw new Error(`--harness freehand runs on a gateway route, not ${model.full}`);
+    if (isOpenWeight(config, model)) throw new Error(`--harness freehand can't send the open-weight host allowlist, so it doesn't run ${model.full}`);
+    // Claude through Freehand needs the anthropic SDK inside the container (SPEC-2026-12-06-freehand-crossover).
+    const { id, effort } = splitEffort(model);
+    if (!id.startsWith("openai/")) throw new Error(`--harness freehand runs openai/* models on the Responses API for now, not ${model.full}`);
+    if (!prices) throw new Error(`--harness freehand needs ${model.gateway}'s list price for ${id} to record cost`);
+    const kwargs = {
+      api_base: env.EVALS_DIRECT_BASE_URL ?? gw.openaiBaseUrl, api_key_env: model.keyEnv, provider: "openai-responses",
+      max_turns: caseDef.maxTurns, unbounded_connection_retries: false,
+      pricing_per_token: JSON.stringify({ input: prices.input, cached_input: prices.cacheRead, cache_write: prices.cacheWrite, output: prices.output }),
+    };
+    if (effort) kwargs.reasoning_effort = effort;
+    return { agent: pin.agent, model: `ageone/${id}`, flags, kwargs, env: refs, pythonPath: AGENTS_DIR };
   }
   // Any other Harbor agent (codex, opencode, gemini-cli, ...), from the image at its pinned version, on the route's
   // OpenAI-compatible API in the format its pin names (Chat Completions unless `api` says otherwise). Its provider is
@@ -395,7 +422,9 @@ export async function runJob({ tasksDir, runId, agent, net, concurrency, envName
     }
   };
   const log = openSync(join(BUILD_DIR, "runs", runId, "harbor.log"), "a");
-  const child = spawn(bin, args, { cwd: ROOT, env: { ...process.env, HARBOR_TELEMETRY: "0" }, stdio: ["ignore", quiet ? log : "inherit", log] });
+  // A Python agent of ours (agent.pythonPath) is imported from its folder, without leaving bytecode in the tree.
+  const pyEnv = agent.pythonPath ? { PYTHONPATH: [agent.pythonPath, process.env.PYTHONPATH].filter(Boolean).join(":"), PYTHONDONTWRITEBYTECODE: "1" } : {};
+  const child = spawn(bin, args, { cwd: ROOT, env: { ...process.env, ...pyEnv, HARBOR_TELEMETRY: "0" }, stdio: ["ignore", quiet ? log : "inherit", log] });
   const timer = setInterval(poll, 2000);
   const code = await new Promise((resolve) => child.on("close", resolve));
   clearInterval(timer);
@@ -421,6 +450,39 @@ function jsonlFiles(dir) {
 
 // Harbor's exceptions from grading, after the agent finished, as against from the agent or its container.
 const graderFailure = (exc) => /^(Verifier|RewardFile|AddTestsDir|DownloadVerifierDir)/.test(exc.exception_type);
+
+// How a Freehand run ended, from the status in its journal's `finish` entry.
+const FREEHAND_STOPS = { done: "stop", stopped_max_turns: "max_turns", context_full: "context_full", stopped_max_cost: "max_cost" };
+
+// A Freehand trial, from the session folder its adapter downloads (journal, transcript, state) and the usage it
+// reported to Harbor. Its cost is its own estimate at the list price evals/run gave it, plus the gateway's fee per
+// request for team-wide zero data retention, since it records no generation IDs to look up what was billed.
+export function freehandOutcome({ result, harnessDir, model, config }) {
+  const a = result.agent_result ?? {};
+  const meta = a.metadata ?? {};
+  const journal = read(join(harnessDir, "log", "journal.jsonl")).split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+  const calls = journal.filter((e) => e.kind === "model_call");
+  const finish = journal.filter((e) => e.kind === "finish").at(-1);
+  const status = finish?.status ?? meta.status ?? null;
+  const fee = config.gateways[model.gateway]?.zdrRequestFee ?? 0;
+  const nCalls = Number(meta.model_calls ?? calls.length) || 0;
+  const r = {
+    tokens_in: a.n_input_tokens ?? 0, tokens_out: a.n_output_tokens ?? 0, cache_read: a.n_cache_tokens ?? 0,
+    cost_usd: a.cost_usd == null ? null : a.cost_usd + nCalls * fee, cost_source: a.cost_usd == null ? null : fee ? "list+zdr" : "list",
+    served_model: calls.map((c) => c.model).filter(Boolean).at(-1) ?? splitEffort(model).id,
+    turns: Number(meta.turn ?? calls.length) || 0, stop_reason: FREEHAND_STOPS[status] ?? status, output: finish?.summary ?? "",
+    transcript: JSON.stringify({ transcript: (() => { try { return JSON.parse(read(join(harnessDir, "transcript.json"))); } catch { return null; } })(), journal }),
+    transcript_ext: "json",
+  };
+  // A refusal isn't the model failing the task; an API error that outlasted the retries is the route failing.
+  if (status === "stopped_refusal") Object.assign(r, { status: "refused", error: "the provider's safety classifier stopped a response" });
+  else if (status === "error" || status === "stopped_usage_limit") {
+    // Freehand ends such a run with the failure as its summary.
+    const log = read(join(harnessDir, "log", "harness.log")).trim().split("\n").slice(-5).join("\n");
+    Object.assign(r, { status: "infra_error", error: `freehand ${status}: ${String(finish?.summary ?? "").slice(0, 1000)} ${log}`.slice(0, 2000) });
+  } else if (r.served_model !== splitEffort(model).id) Object.assign(r, { status: "model_mismatch", error: `served ${r.served_model}, asked for ${splitEffort(model).id}` });
+  return r;
+}
 
 // One finished trial as the fields an adapter returns, plus whether the grader passed it and its note.
 export async function trialRecord({ harness, model, config, caseDef, trialDir, result }) {
@@ -452,6 +514,8 @@ export async function trialRecord({ harness, model, config, caseDef, trialDir, r
     }));
     Object.assign(r, await claudeCodeOutcome({ stdout: read(join(agentDir, "claude-code.txt")), timedOut, model, config, moreIds }));
     if (exc && !timedOut && r.status === "ok" && r.stop_reason !== "max_turns") Object.assign(r, { status: "infra_error", error: `${exc.exception_type}: ${exc.exception_message}`.slice(-2000) });
+  } else if (harness === "freehand") {
+    Object.assign(r, freehandOutcome({ result, harnessDir: join(agentDir, "harness"), model, config }));
   } else if (harness === "reference" || harness === "null") {
     r.served_model = model.id;
     r.transcript = read(join(agentDir, "oracle.txt"));

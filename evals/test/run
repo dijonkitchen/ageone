@@ -15,7 +15,7 @@
 //    lines, no content unless asked for, no secrets, and a run that goes on when the collector is down.
 // 4. evals/report --compare on fixture results lines: the sign-flip p-values at 6 and 5 cases, a cost ratio
 //    whose interval excludes 1, unpaired cases listed and left out, the warning under 6 differing cases, and
-//    --gate's exit codes.
+//    --gate's exit codes; and the same test deciding which variant the experiment pages call better.
 import { execFileSync, spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -24,10 +24,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeCodeEnv, directRequest, gatewayRouting, loadConfig, piAgentModels, piProjectSettings, piRequestFields, resolveModel } from "../../harness/config.mjs";
 import { claudeCodeCost, parseClaudeCode } from "../lib/adapters.mjs";
-import { harborAgent, harborVersion, trialRecord, writeTask } from "../lib/harbor.mjs";
+import { AGENTS_DIR, harborAgent, harborVersion, trialRecord, writeTask } from "../lib/harbor.mjs";
 import { sandboxFiles } from "../lib/sandbox.mjs";
 import { readRecords } from "../lib/results.mjs";
-import { signFlipP } from "../lib/compare.mjs";
+import { bestVariant, signFlipP } from "../lib/compare.mjs";
 import { MOCK_BILLED, MOCK_HOST, startMock } from "./mock-provider.mjs";
 import { attrs as attrsOf, startReceiver } from "../lib/otlp-receiver.mjs";
 import { SEMCONV_VERSION, createTelemetry } from "../../harness/otel.mjs";
@@ -61,8 +61,9 @@ for (const [name, gw] of Object.entries(base.gateways)) {
   const ccOw = claudeCodeEnv(config, ow, env);
   // Each gateway reaches pi one of two ways: routing in models.json, or the extension's request fields.
   const piModels = piAgentModels(config).providers[gw.piProvider];
-  const owPi = piModels ? piModels.modelOverrides?.[ow.id]?.compat : piRequestFields(config, gw.piProvider, ow.id);
-  const closedPi = piModels ? piModels.compat : piRequestFields(config, gw.piProvider, def.id);
+  const viaModels = Boolean(piModels?.modelOverrides);
+  const owPi = viaModels ? piModels.modelOverrides[ow.id]?.compat : piRequestFields(config, gw.piProvider, ow.id);
+  const closedPi = viaModels ? piModels.compat : piRequestFields(config, gw.piProvider, def.id);
   report(`gateway ${name}: settings, keys, requests, and Claude Code`, [
     same(settings.defaultProvider, gw.piProvider, "pi defaultProvider"),
     same(settings.defaultModel, gw.modelIds?.[closed] ?? closed, "pi defaultModel"),
@@ -87,6 +88,16 @@ for (const [name, gw] of Object.entries(base.gateways)) {
     same(cc.ANTHROPIC_API_KEY, "", "Claude Code ANTHROPIC_API_KEY"),
     cc.CLAUDE_CODE_EXTRA_BODY && !cc.CLAUDE_CODE_EXTRA_BODY.includes(JSON.stringify(closedRouting)) && "Claude Code extra body lacks the routing",
     ccOw.CLAUDE_CODE_EXTRA_BODY && !ccOw.CLAUDE_CODE_EXTRA_BODY.includes(JSON.stringify(owRouting)) && "Claude Code open-weight extra body lacks the routing",
+  ]);
+}
+// pi sends models outside its own list a thinking budget, which Vercel runs at medium effort on GPT models whatever
+// the budget; adaptive thinking makes it send the named effort, so a role's effort reaches the model.
+{
+  const config = loadConfig();
+  const vercel = piAgentModels(config).providers[config.gateways.vercel.piProvider];
+  report("pi sends Vercel a named reasoning effort, not a thinking budget", [
+    same(vercel?.compat?.forceAdaptiveThinking, true, "Vercel provider compat.forceAdaptiveThinking"),
+    vercel?.modelOverrides && "Vercel's routing moved into pi's models.json",
   ]);
 }
 // Switching gateway changes only the pi provider and model name, and nothing about the roles.
@@ -211,6 +222,8 @@ for (const name of rest) {
   report("a trial the grader fails is a model failure, with the grader's note", [same([fail.status, fail.pass, fail.grader_note], ["ok", false, "FAIL: out.txt is not ok"], "fields")]);
   const turns = await trial({ events: turn(), maxTurns: 1, reward: 0, exception: "NonZeroAgentExitCodeError" });
   report("running out of turns is graded, a model failure", [same([turns.status, turns.stop_reason, turns.pass], ["ok", "max_turns", false], "fields")]);
+  const oneCall = await trial({ events: turn("stop"), maxTurns: 1, exception: "NonZeroAgentExitCodeError" });
+  report("a run whose last turn finished keeps its own stop reason at the turn limit", [same([oneCall.status, oneCall.stop_reason, oneCall.pass], ["ok", "stop", true], "fields")]);
   const statuses = {
     timeout: await trial({ events: turn(), exception: "AgentTimeoutError" }),
     infra_error: await trial({ events: turn("error", { errorMessage: "403 Forbidden" }), exception: "NonZeroAgentExitCodeError" }),
@@ -229,7 +242,9 @@ for (const name of rest) {
   const stream = readFileSync(join(here, "claude-code-stream.jsonl"), "utf8");
   const cc = await trial({ harness: "claude-code", stream });
   const ccTurns = await trial({ harness: "claude-code", stream: stream.replace('"subtype":"success","is_error":false', '"subtype":"error_max_turns","is_error":true'), reward: 0 });
+  const ccRefused = await trial({ harness: "claude-code", stream: stream.replace('"stop_reason":"end_turn"', '"stop_reason":"refusal"') });
   report("a Claude Code trial maps its stream as the local runner does", [
+    same([ccRefused.status, ccRefused.pass], ["refused", null], "a refusal is never graded"),
     same([cc.status, cc.pass, cc.turns, cc.served_model, cc.output, cc.cost_source], ["ok", true, 2, "openai/gpt-6-luna", "done", "claude-code"], "fields"),
     same([ccTurns.status, ccTurns.stop_reason, ccTurns.pass], ["ok", "max_turns", false], "out of turns"),
   ]);
@@ -255,6 +270,38 @@ for (const name of rest) {
     !priced.transcript.includes('"steps"') && "no trajectory as the transcript",
     same([unpriced.cost_usd, unpriced.cost_source], [null, null], "no estimate and no gateway price list"),
   ]);
+  // Freehand: its session folder (journal, transcript) and the usage it reported, plus the gateway's request fee.
+  const fhModel = { id: "openai/gpt-6-luna:high", full: "vercel:openai/gpt-6-luna:high", gateway: "vercel", effort: null };
+  const fee = base.gateways.vercel.zdrRequestFee;
+  const fhTrial = async ({ status = "done", served = "openai/gpt-6-luna", reward = 1, summary = "Done." } = {}) => {
+    const t = join(dir, `trial-${++n}`);
+    mkdirSync(join(t, "agent", "harness", "log"), { recursive: true });
+    const call = { kind: "model_call", model: served, input_tokens: 150, cached_tokens: 50, output_tokens: 15 };
+    writeFileSync(join(t, "agent", "harness", "log", "journal.jsonl"), [call, { kind: "tool_call", tool: "bash" }, call, { kind: "finish", status, summary }].map((e) => JSON.stringify(e)).join("\n") + "\n");
+    writeFileSync(join(t, "agent", "harness", "transcript.json"), JSON.stringify({ items: [{ role: "user", content: "go" }] }));
+    const result = {
+      agent_execution: { started_at: "2026-12-06T00:00:01Z", finished_at: "2026-12-06T00:00:04Z" },
+      agent_result: { n_input_tokens: 300, n_cache_tokens: 100, n_output_tokens: 30, cost_usd: 0.002, metadata: { model_calls: 2, turn: 2, status } },
+      verifier_result: { rewards: { reward } },
+    };
+    return trialRecord({ harness: "freehand", model: fhModel, config: base, caseDef, trialDir: t, result });
+  };
+  const fh = await fhTrial();
+  const fhTurns = await fhTrial({ status: "stopped_max_turns", reward: 0 });
+  const fhErr = await fhTrial({ status: "error", summary: "503 from the service" });
+  const fhOther = await fhTrial({ served: "openai/gpt-6-sol" });
+  const fhRefused = await fhTrial({ status: "stopped_refusal" });
+  report("a Freehand trial records its usage, its list-price cost plus the request fee, and how it ended", [
+    typeof fee !== "number" && "no zdrRequestFee for vercel in harness/models.json",
+    same([fh.status, fh.pass, fh.turns, fh.tokens_in, fh.tokens_out, fh.cache_read, fh.served_model, fh.stop_reason, fh.output, fh.wall_ms], ["ok", true, 2, 300, 30, 100, "openai/gpt-6-luna", "stop", "Done.", 3000], "fields"),
+    same([Number(fh.cost_usd.toFixed(6)), fh.cost_source], [Number((0.002 + 2 * fee).toFixed(6)), "list+zdr"], "cost"),
+    !fh.transcript.includes('"journal"') || !fh.transcript.includes('"items"') ? "transcript lacks the journal or the transcript" : null,
+    same([fhTurns.status, fhTurns.stop_reason, fhTurns.pass], ["ok", "max_turns", false], "out of turns is a model failure"),
+    same([fhErr.status, fhErr.pass], ["infra_error", null], "an API error after retries"),
+    !String(fhErr.error).includes("503 from the service") && `error: ${fhErr.error}`,
+    same([fhOther.status, fhOther.pass], ["model_mismatch", null], "another model served"),
+    same([fhRefused.status, fhRefused.pass], ["refused", null], "a refusal"),
+  ]);
   rmSync(dir, { recursive: true, force: true });
 }
 
@@ -269,6 +316,7 @@ for (const name of rest) {
   const pi = harborAgent("pi", closedModel, config, caseDef, env);
   const cc = harborAgent("claude-code", closedModel, config, caseDef, env);
   const oc = harborAgent("opencode", closedModel, config, caseDef, env);
+  const ccXhigh = harborAgent("claude-code", resolveModel(base, `${gwName}:${closed}:xhigh`), config, caseDef, env);
   const flag = (a, f) => a.flags[a.flags.indexOf(f) + 1];
   const throws = (fn) => { try { fn(); return false; } catch { return true; } };
   report("pi, Claude Code, and other Harbor agents get the route, the model, and keys only as references", [
@@ -282,6 +330,32 @@ for (const name of rest) {
     same(pi.env.EXA_API_KEY, "\${EXA_API_KEY}", "search key reference"),
     !throws(() => harborAgent("opencode", resolveModel(base, `${gwName}:${openWeight}`), config, caseDef, env)) && "another agent ran an open-weight model without its host allowlist",
     !throws(() => harborAgent("codex", closedModel, config, caseDef, env)) && "an unpinned agent ran",
+    same([ccXhigh.model, ccXhigh.kwargs.reasoning_effort, ccXhigh.env.ANTHROPIC_DEFAULT_HAIKU_MODEL], [closedModel.id, "xhigh", closedModel.id], "claude-code takes the effort off the model ID"),
+  ]);
+  // A gateway's own name for a model applies with an effort suffix too.
+  const mapped = Object.entries(base.gateways).flatMap(([name, g]) => Object.entries(g.modelIds ?? {}).map(([ours, theirs]) => [name, ours, theirs]))[0];
+  report("a gateway's model ID mapping keeps an effort suffix", mapped ? [
+    same(resolveModel(base, `${mapped[0]}:${mapped[1]}:high`).id, `${mapped[2]}:high`, "mapped ID"),
+  ] : ["no gateway maps a model ID to test with"]);
+  // Freehand: its own adapter from evals/harbor/agents, the Responses API, the effort taken off the model ID, the
+  // case's turn limit, and the list price it records cost at.
+  const prices = { input: 1e-6, output: 5e-6, cacheRead: 5e-8, cacheWrite: 1.25e-6 };
+  const fhModel = resolveModel(base, `${gwName}:openai/gpt-6.1-terra:high`);
+  const fh = harborAgent("freehand", fhModel, base, caseDef, env, { prices });
+  const pin = base.harnesses.freehand;
+  const [module] = pin.agent.split(":");
+  const lock = readFileSync(join(here, "..", "harbor", "pyproject.toml"), "utf8");
+  report("Freehand runs its pinned adapter on the gateway's Responses API with the case's limits and list price", [
+    same([fh.agent, fh.model, fh.pythonPath], [pin.agent, "ageone/openai/gpt-6.1-terra", AGENTS_DIR], "agent"),
+    same([fh.kwargs.api_base, fh.kwargs.api_key_env, fh.kwargs.provider, fh.kwargs.reasoning_effort, fh.kwargs.max_turns, fh.kwargs.unbounded_connection_retries], [gw.openaiBaseUrl, gw.keyEnv, "openai-responses", "high", 7, false], "kwargs"),
+    same(JSON.parse(fh.kwargs.pricing_per_token), { input: 1e-6, cached_input: 5e-8, cache_write: 1.25e-6, output: 5e-6 }, "pricing"),
+    same(fh.env[gw.keyEnv], `\${${gw.keyEnv}}`, "key reference"),
+    JSON.stringify(fh).includes("secret-") && "a key's value reached Freehand's settings",
+    !lock.includes(`"${pin.pypi}==${pin.version}"`) && `evals/harbor/pyproject.toml doesn't pin ${pin.pypi}==${pin.version}`,
+    !existsSync(join(AGENTS_DIR, `${module}.py`)) && `no ${module}.py in evals/harbor/agents`,
+    !throws(() => harborAgent("freehand", fhModel, base, caseDef, env)) && "ran with no price to record cost at",
+    !throws(() => harborAgent("freehand", resolveModel(base, `${gwName}:${openWeight}`), base, caseDef, env, { prices })) && "ran an open-weight model without its host allowlist",
+    !throws(() => harborAgent("freehand", resolveModel(base, `${gwName}:anthropic/claude-haiku-5.5`), base, caseDef, env, { prices })) && "ran a Claude model without the anthropic SDK in the image",
   ]);
 }
 
@@ -652,6 +726,17 @@ function compareTests() {
     ]);
     const many = signFlipP(Array.from({ length: 25 }, () => 1));
     report("sign-flip uses a seeded Monte Carlo above 20 differing cases", [many.exact && "exact", many.p >= 0.001 && `p ${many.p}`, same(signFlipP(Array.from({ length: 25 }, () => 1)).p, many.p, "same p twice")]);
+
+    // Eight cases, three repetitions each; a variant fails every repetition of its first `fails` cases.
+    const variant = (label, fails) => ({ label, records: Array.from({ length: 24 }, (_, i) => ({ case: `case-${i % 8}`, pass: i % 8 >= fails, cost_usd: 0.01 })) });
+    const near = bestVariant([variant("near", 3), variant("clean", 0)]);
+    report("the pages call a variant better only when it significantly beats every other one", [
+      same(near.best, null, "3 of 8 cases differ"),
+      same([near.widest.top, near.widest.p, near.widest.nonZero], ["clean", 0.25, 3], "the widest gap"),
+      same(bestVariant([variant("far", 6), variant("clean", 0)]).best, "clean", "6 of 8 cases differ"),
+      same(bestVariant([variant("far", 6), variant("near", 3), variant("clean", 0)]).best, null, "one rival isn't beaten"),
+      same(bestVariant([variant("clean", 0), { label: "empty", records: [] }]).ran, 1, "variants without runs are skipped"),
+    ]);
 
     const better = run(fixture("better.jsonl", { extraA: true }), "mock:a", "mock:b", "--gate");
     report("6 cases all better: p = 0.0313, B better, and the gate passes", [

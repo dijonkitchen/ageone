@@ -3,19 +3,19 @@ name = "mle-lab"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "duckdb>=2.0.0",
-    "mlflow>=3.18.0",
-    "pandas>=3.1.1",
-    "scikit-learn>=1.9",
+    "duckdb>=2.0.1",
+    "mlflow>=3.18.2",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.10.0",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28.1",
-    "mypy>=2.4.1",
-    "pandas-stubs>=3.1.0.261029",
+    "httpx>=0.29.0",
+    "mypy>=2.5.0",
+    "pandas-stubs>=3.1.2.261202",
     "pytest>=9.2.0",
-    "ruff>=0.17.4",
+    "ruff>=0.17.8",
 ]
 
 [project.scripts]

@@ -9,7 +9,7 @@ Extends the [stock screener](SPEC-2026-10-03-stock-screener.md) with live prices
   - Each quote shows its timestamp, its source, and whether it is real time or delayed; outside market hours it shows the last close.
   - The page refreshes quotes on an interval the user sets (default 60 seconds), within the provider's rate limits, and caches daily history on disk.
 - **Live ratios** for each company, from the live price and the latest split-adjusted annual fundamentals from SPEC-2026-10-03-stock-screener, each labelled with the fiscal year it uses:
-  market cap, P/E, P/B, P/tangible book, P/S, P/FCF, earnings yield, FCF yield, dividend yield, and EV/EBIT (enterprise value = market cap + debt − cash).
+  market cap, P/E, P/B, P/tangible book, P/S, P/FCF, earnings yield, FCF yield, dividend yield, enterprise value (market cap + debt − cash), EV/EBIT, and EV/FCF.
   Live ratios are also columns in screens, so a screen can filter or rank by, say, P/B ≤ 1.5 with 10-year BVPS CAGR ≥ 10%.
 - **Historical price ratios**: P/E, P/B, P/FCF, and dividend yield at each fiscal year for 10 or more years, priced at the close on the 10-K filing date (when the numbers became public), with the 10-year low, median, and high next to today's value.
 - **Portfolio**:
@@ -40,8 +40,9 @@ Extends the [stock screener](SPEC-2026-10-03-stock-screener.md) with live prices
 ### Out of scope
 
 - Placing orders, broker connections, tax lots, and transaction costs.
-- Short positions, options, and assets other than US-listed common stock.
+- Short positions and assets other than US-listed common stock.
 - Intraday charts, streaming tick data, and backtesting the allocation.
+- Backtests of price strategies and option pricing, which [SPEC-2026-09-30-roi-rebuild](SPEC-2026-09-30-roi-rebuild.md) covers.
 
 ## Definition of done
 

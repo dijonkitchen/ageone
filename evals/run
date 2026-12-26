@@ -7,15 +7,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { availableParallelism, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ROOT, loadConfig, resolveModel } from "../harness/config.mjs";
-import { ADAPTERS, emptyRun } from "./lib/adapters.mjs";
+import { ROOT, loadConfig, resolveModel, splitEffort } from "../harness/config.mjs";
+import { ADAPTERS, emptyRun, listPrices } from "./lib/adapters.mjs";
 import { containerNetwork, ensureDocker, harborAgent, harborVersion, prepare as prepareHarbor, runJob, trialRecord } from "./lib/harbor.mjs";
 import { append, freeReps, gradedReps, resultsFile, summarize, table, transcriptsDir } from "./lib/results.mjs";
 import { loadCases, makeSandbox, repoCommit, scriptEnv } from "./lib/sandbox.mjs";
 
 const USAGE = `usage: evals/run [options]
 
-  --harness <name>    pi (default), claude-code, direct, reference, or null
+  --harness <name>    pi (default), claude-code, direct, reference, null, or another Harbor agent harness/models.json
+                      pins (such as opencode or freehand)
   --model <m>         a role from harness/models.json, a creator/model ID on the active gateway, or a
                       <route>:<model> ID (openrouter:deepseek/deepseek-v4.1-flash, anthropic:claude-sonnet-5);
                       repeatable (default: default)
@@ -162,7 +163,7 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
       const record = {
         date, commit, dirty,
         experiment: opt.experiment ?? null, variant: opt.variant ?? null,
-        case: caseDef.id, split: caseDef.split, harness, harness_version: adapter.version(config), model: model.full, route: model.route, role: model.role, effort: model.effort, rep,
+        case: caseDef.id, split: caseDef.split, harness, harness_version: adapter.version(config), model: model.full, route: model.route, role: model.role, effort: splitEffort(model).effort, rep,
         ...metrics, pass, score: pass === null ? null : pass ? 1 : 0, wall_ms, grader_note,
         transcript: transcriptPath, runner,
         // Only with telemetry on, so results lines are unchanged without it.
@@ -180,11 +181,13 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
     if (harborRuns.length) {
       await ensureDocker();
       const net = containerNetwork(env, localUrls());
+      // Freehand records cost at the list price it is given.
+      const prices = harness === "freehand" ? await listPrices(config, { ...model, id: splitEffort(model).id }) : null;
       // Runs whose Harbor agent differs (Claude Code's turn limit is an agent option) go in separate jobs.
       const jobs = new Map();
       for (const run of harborRuns) {
         run.telemetry = startCase(run.caseDef, run.rep);
-        const agent = harborAgent(harness, model, config, run.caseDef);
+        const agent = harborAgent(harness, model, config, run.caseDef, env, { prices });
         // The OpenTelemetry settings the user set reach the harness as references Harbor resolves, like keys.
         if (run.telemetry) for (const k of Object.keys(run.telemetry.env)) if (k !== "TRACEPARENT") agent.env[k] = `\${${k}}`;
         const key = JSON.stringify(agent);

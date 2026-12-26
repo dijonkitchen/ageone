@@ -4,6 +4,7 @@
 //   over the per-case differences (a seeded Monte Carlo above MAX_EXACT non-zero differences);
 // - cost per passed task: each side's mean cost per case summed over its pass rates summed, and the ratio B / A
 //   with a 95% bootstrap interval of cases resampled together for both sides.
+// The experiment pages use the same test to call a variant better (bestVariant).
 // See specs/SPEC-2026-11-23-eval-gate.md.
 
 export const ALPHA = 0.05;
@@ -121,6 +122,25 @@ export function compare(recordsA, recordsB, { seed = 42 } = {}) {
     onlyB: [...b.keys()].filter((id) => !a.has(id)).sort(),
     reps: { a: minReps(a), b: minReps(b) },
     splits: [null, "train", "test"].map((split) => compareCases(a, b, { split, seed })),
+  };
+}
+
+// The variant whose pass rate is significantly higher than every other variant's, by the same per-case test, or null,
+// for the experiment pages (site/build). `variants` is [{ label, records }], graded runs of one model.
+// `widest` is the comparison between the highest and the lowest pass rate, so a page can say how close it came.
+export function bestVariant(variants) {
+  const ran = variants.filter((v) => v.records.length).map((v) => ({ ...v, cases: byCase(v.records) }));
+  if (ran.length < 2) return { ran: ran.length, best: null };
+  const rate = (v) => [...v.cases.values()].reduce((sum, c) => sum + c.rate, 0) / v.cases.size;
+  ran.sort((x, y) => rate(y) - rate(x));
+  const [top, ...rest] = ran;
+  const wins = rest.map((v) => compareCases(v.cases, top.cases));
+  const last = wins.at(-1);
+  return {
+    ran: ran.length,
+    best: wins.every((w) => w.pass.verdict === "B") ? top.label : null,
+    maxP: Math.max(...wins.map((w) => w.pass.p)),
+    widest: { top: top.label, bottom: rest.at(-1).label, cases: last.cases, diff: last.pass.diff, p: last.pass.p, nonZero: last.pass.nonZero },
   };
 }
 

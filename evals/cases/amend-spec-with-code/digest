@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Weekly digest of the pull requests merged into main (projects/digest/specs/SPEC-2026-11-02-digest.md).
+# usage: projects/digest/digest [--since YYYY-MM-DD] [--print]
+set -euo pipefail
+since=$(date -u -d '7 days ago' +%F)
+print=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --since) since=$2; shift 2 ;;
+    --print) print=1; shift ;;
+    *) echo "usage: $0 [--since YYYY-MM-DD] [--print]" >&2; exit 2 ;;
+  esac
+done
+until=$(date -u -d "$since + 7 days" +%F)
+
+digest() {
+  echo "# Merged from $since to $until"
+  git log main --since="${since}T00:00:00Z" --until="${until}T00:00:00Z" --format='%s' |
+    grep -E '^[a-z]+(\([^)]*\))?!?: .+ \(#[0-9]+\)$' | sort |
+    awk '{ type = $0; sub(/[(:!].*/, "", type); if (type != last) { printf "\n## %s\n\n", type; last = type } print "- " $0 }'
+}
+
+if [ "$print" = 1 ]; then
+  digest
+  exit 0
+fi
+file=$(mktemp --suffix=.md)
+digest > "$file"
+gh gist create --public --desc "Merged from $since to $until" "$file"
