@@ -150,9 +150,35 @@ def _filings(facts: dict[str, Any], year_ends: dict[int, str], pit_mode: bool) -
         # The same filing rule as the values: the latest filing reporting that year end
         # (whose restated values win), or the first one in point-in-time mode.
         fact = _pick(found, pit_mode)
+        # When the year's numbers first became public, for pricing them (SPEC-2026-10-03-portfolio-kelly).
+        first = min(f.get("filed") or "9999" for f in found)
         out.append({"fiscal_year": fiscal_year, "period_ending": year_end, "accession": fact.get("accn"),
-                    "form": fact.get("form"), "filed": fact.get("filed")})
-    return pd.DataFrame(out, columns=["fiscal_year", "period_ending", "accession", "form", "filed"])
+                    "form": fact.get("form"), "filed": fact.get("filed"), "first_filed": first if first != "9999" else None})
+    return pd.DataFrame(out, columns=["fiscal_year", "period_ending", "accession", "form", "filed", "first_filed"])
+
+
+def _correct_revenue(items: pd.DataFrame) -> pd.DataFrame:
+    """Replace a total revenue that its own income statement contradicts.
+
+    OpenBB takes total revenue from the Revenues tag, which some filers also use for a part of it (BlackRock
+    tags one line of its 2023 revenue that way: $11.0 billion of $17.9 billion). When operating income plus
+    operating expenses adds up to contract revenue and not to the total, contract revenue is the total.
+    Only values the filer tagged count as evidence, not ones OpenBB imputed.
+    """
+    income = items[(items["statement"] == "income_statement") & items["source"].astype(str).str.startswith("us-gaap:")]
+    tagged = income.pivot_table(index="fiscal_year", columns="tag", values="value", aggfunc="last")
+    needed = ["total_revenue", "operating_revenue", "total_operating_income", "total_operating_expenses"]
+    if not set(needed) <= set(tagged.columns):
+        return items
+    total, contracts, profit, expenses = (tagged[c] for c in needed)
+    implied = profit + expenses
+    wrong = tagged.index[(contracts > 0) & ((implied - contracts).abs() <= 0.005 * contracts) & ((implied - total).abs() > 0.005 * contracts)]
+    items = items.copy()
+    for year in wrong:
+        row = (items["fiscal_year"] == year) & (items["statement"] == "income_statement") & (items["tag"] == "total_revenue")
+        items.loc[row, "value"] = contracts[year]
+        items.loc[row, "source"] = "operating_revenue: operating income plus expenses matches it, not the Revenues tag"
+    return items
 
 
 def standardize(facts_json: dict[str, Any], pit_mode: bool = False) -> Standardized:
@@ -174,6 +200,8 @@ def standardize(facts_json: dict[str, Any], pit_mode: bool = False) -> Standardi
         items["fiscal_year"] = items["fiscal_year"].astype(int)
     else:
         items = pd.DataFrame(columns=LINE_ITEM_COLUMNS)
+
+    items = _correct_revenue(items)
 
     # One year end per fiscal year: the latest period ending OpenBB assigned to it.
     year_ends = (

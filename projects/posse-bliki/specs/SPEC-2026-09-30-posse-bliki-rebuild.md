@@ -1,5 +1,8 @@
 # SPEC-2026-09-30-posse-bliki-rebuild: POSSE Bliki Rebuild
 
+Dropped on 2026-10-23 ([#47](https://github.com/dijonkitchen/ageone/pull/47)): the live [posse-bliki](https://github.com/dijonkitchen/posse-bliki) repo stays the home, since a copy here would drift from it.
+The spec stays as a record of the plan.
+
 Restarts [dijonkitchen/posse-bliki](https://github.com/dijonkitchen/posse-bliki) in this folder, `projects/posse-bliki/`, per [Projects in ageone](../../../docs/decisions/2026-09-30-projects-in-ageone.md): the old repo is a reference only, and decision records start fresh in `projects/posse-bliki/docs/decisions/`.
 
 A personal blog and wiki written in Obsidian as plain Markdown, built into a static site on GitHub Pages, following POSSE and IndieWeb standards.
