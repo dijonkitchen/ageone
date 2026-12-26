@@ -1,0 +1,9 @@
+{
+  "id": "reflow-with-structure",
+  "split": "train",
+  "title": "Reflow several Markdown files to one sentence per line without changing their wording or how they render",
+  "source": "Conventions decision record, General section (semantic line breaks); harder than semantic-line-breaks because lists, a nested list, a quote, a table, code, and links must render the same",
+  "prompt": "The Markdown files in docs/guides/ and projects/notes/README.md don't follow the repo's line-break convention. Fix them without changing their wording or how they render.",
+  "timeoutSec": 600,
+  "maxTurns": 35
+}

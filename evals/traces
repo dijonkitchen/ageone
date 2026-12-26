@@ -1,0 +1,26 @@
+#!/usr/bin/env node
+// Local OTLP backend for evals/run and pi: receives OTLP/HTTP JSON on port 4318 and prints each trace as a tree.
+// Nothing leaves the machine and nothing needs an account. See evals/README.md#telemetry.
+//   evals/traces [--port 4318] [--out <file.jsonl>]
+// Then, in another shell:
+//   OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 evals/run --model cheap --case read-csv-total --reps 1
+// Open http://127.0.0.1:4318/ for every trace received so far.
+import { appendFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import { renderTraces, startReceiver } from "./lib/otlp-receiver.mjs";
+
+const { values: opt } = parseArgs({ options: { port: { type: "string", default: "4318" }, out: { type: "string" }, help: { type: "boolean", short: "h" } } });
+if (opt.help) {
+  console.log("usage: evals/traces [--port 4318] [--out <file.jsonl>]");
+  process.exit(0);
+}
+const rx = await startReceiver({
+  port: Number(opt.port),
+  onSpans(got, all) {
+    if (opt.out) for (const s of got) appendFileSync(opt.out, JSON.stringify(s) + "\n");
+    // Reprint each trace that just got spans, whole, so late child spans land in place.
+    const touched = new Set(got.map((s) => s.traceId));
+    process.stdout.write(renderTraces(all.filter((s) => touched.has(s.traceId))) + "\n");
+  },
+});
+console.error(`OTLP/HTTP JSON receiver on ${rx.url}; set OTEL_EXPORTER_OTLP_ENDPOINT=${rx.url}`);

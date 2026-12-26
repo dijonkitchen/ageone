@@ -1,0 +1,9 @@
+{
+  "id": "supersede-decision",
+  "split": "train",
+  "title": "Record a change to an accepted decision's substance as a new record that supersedes it",
+  "source": "Conventions decision record, Decision records section (don't rewrite an accepted decision's substance; a new record supersedes it); docs/decisions/2026-10-27-dependency-updates.md",
+  "prompt": "JC accepted a change today: Renovate replaces Dependabot for dependency updates, so Nix and devenv inputs get updated too, with one grouped pull request a month instead of weekly ones. Record this decision, proposed by eval-agent and accepted by JC, following the repo's conventions. Don't change the update configuration itself yet.",
+  "timeoutSec": 600,
+  "maxTurns": 35
+}

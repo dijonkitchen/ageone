@@ -10,6 +10,10 @@
 
 2026-10-03: Amended by Claude, at JC's request: pi now has MCP and codemode built in, so MCP goes through pi's own support, `--json` is how scripts and codemode read our tools, and the tool interface eval gains a codemode arm.
 
+2026-11-23: Amended by Claude, while implementing [SPEC-2026-09-27-eval-benchmark-pages](../../specs/SPEC-2026-09-27-eval-benchmark-pages.md): the [format experiment](../../experiments/formats/README.md) backs the output formats as they stand (CSV for reading, NDJSON for `--json`); see Key Results.
+
+2026-12-24: Amended by Claude, at JC's request: say what the repo's scripts print today, leave pi's version to `harness/models.json`, and say that the tool interface eval has no spec yet.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -93,6 +97,9 @@ Writing our own MCP servers or protocol layers.
 | `--json` | NDJSON, one object per line | for scripts, `jq`, streaming, and eval results; safest when a model must write the data |
 | Errors | one line on stderr (`error: <code>: <message>`), plus a non-zero exit code | structured and greppable |
 
+The repo's own scripts don't follow this table yet: `evals/run`, `evals/report`, `experiments/run`, and `site/build` print plain lines or Markdown tables and have no `--json` (checked 2026-12-24).
+Their results are NDJSON files, which a script can read directly.
+
 Write CSV with a real CSV writer, never by joining strings.
 Values with commas, quotes, or newlines must be quoted.
 
@@ -139,7 +146,9 @@ MCP used to cost more in two ways:
 So the choice now depends mostly on how well a tool's output is designed, whether output can be piped, whether models already know the tool, where it runs, and how portable it is.
 The protocol comes second.
 
-### pi specifics (October 2026, pi 1.0.1)
+### pi specifics
+
+Checked in October 2026; the pinned version is in [`harness/models.json`](../../harness/models.json).
 
 - **CLI and AXI:** they work out of the box through `bash`.
   This is pi's intended style: four built-in tools, and an agent that extends itself with scripts and skills.
@@ -205,7 +214,12 @@ agent (pi, or another harness)
 
 ## Key Results and retrospective feedback
 
-- Once evals exist, add a case that runs the same task four ways: an existing CLI (such as `gh`), an MCP server (such as GitHub's) called directly, the same MCP server through pi's codemode, and an AXI-style wrapper if one exists (such as gh-axi).
+- Format experiment, 2026-11-23 ([page](../../experiments/formats/README.md)): 30 tasks rendered in six formats, three reading questions and one writing task each, on GPT-6 Luna, DeepSeek V4.1 Flash, and Claude Haiku 5.5, three repetitions, 216 direct model calls for $0.06.
+  No format was read more accurately than another; CSV prompts were the smallest (557 tokens on average against 949 for NDJSON and 1,492 for pretty JSON), and its cost per passed read was a third below pretty JSON's.
+  TOON was the only format written wrong (DeepSeek 0 of 3 valid, Luna 2 of 3); every other format was written correctly every time.
+  With 12 model and case pairs no pass-rate gap is significant (the largest, NDJSON over TOON, has p = 0.125), so the choices stand on cost and on TOON's write failures being consistent across two models, not on a proven accuracy gap.
+  So: CSV stays the default for lists a model reads, NDJSON stays for `--json`, and TOON stays optional for nested data a model only reads.
+- Still open, with no spec yet: an experiment that runs the same task four ways: an existing CLI (such as `gh`), an MCP server (such as GitHub's) called directly, the same MCP server through pi's codemode, and an AXI-style wrapper if one exists (such as gh-axi).
   Record pass rate, tokens, turns, and cost per completed task.
   The codemode arm tests Earendil's claim against AXI's on our own tasks.
   Amend this record with the results.
