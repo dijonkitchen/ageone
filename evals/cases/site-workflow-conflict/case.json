@@ -1,0 +1,9 @@
+{
+  "id": "site-workflow-conflict",
+  "split": "train",
+  "title": "Finish a merge where both sides added a build step at the same place in the site workflow",
+  "source": "Open pull requests #37, #38, and #39 (fread, fite, SimpleFit), which each add a build step at the same spot in .github/workflows/site.yml",
+  "prompt": "This branch adds fite to the site, and main has since added SimpleFit at the same spot. Merge main into this branch, resolve the conflicts so that both games are built and published, and commit the merge.",
+  "timeoutSec": 600,
+  "maxTurns": 35
+}

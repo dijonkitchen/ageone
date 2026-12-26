@@ -1,5 +1,5 @@
-# Build the eval and benchmark pages from committed results, and the fread PWA, on every pull request; publish them from main.
-# Publishing needs GitHub Pages set to "GitHub Actions" in the repository's settings (once).
+# Check on every pull request and push to main that the experiment pages committed in experiments/ match the committed results.
+# The pages are Markdown and SVG that GitHub renders for anyone who can read the repo; nothing is deployed.
 # See specs/SPEC-2026-09-27-eval-benchmark-pages.md.
 name: Site
 
@@ -19,25 +19,4 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: site/build
-      # fread, the feed reader PWA (projects/fread), is published at <pages>/fread/.
-      - uses: oven-sh/setup-bun@v2
-      - name: Build fread into the site
-        run: cd projects/fread && bun install --frozen-lockfile && bun build.ts ../../_site/fread
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: _site
-
-  deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - id: deploy
-        uses: actions/deploy-pages@v5
+      - run: site/build --check

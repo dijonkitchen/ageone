@@ -1,16 +1,97 @@
 #!/usr/bin/env node
-// Summarize committed results: evals/report [--pool-routes] [results files...] (default: every evals/results/*.jsonl).
+// Summarize committed results: evals/report [--failures] [--split train|test] [--pool-routes] [results files...]
+// (default: every evals/results/*.jsonl). --failures lists failed runs by case and harness with transcript paths.
 // Each gateway gets its own rows; --pool-routes combines one model's runs across gateways.
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
-import { ROOT } from "../harness/config.mjs";
-import { readRecords, summarize, table } from "./lib/results.mjs";
+// evals/report --compare <A> <B> [--gate] pairs two models (or two results files) case by case and tests the
+// difference in pass rate and cost per passed task; --gate exits 1 unless B may replace A
+// (specs/SPEC-2026-11-23-eval-gate.md).
+import { existsSync, readdirSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { ROOT, loadConfig, resolveModel, splitEffort } from "../harness/config.mjs";
+import { compare, compareText, gate } from "./lib/compare.mjs";
+import { failures, failuresText, readRecords, summarize, table } from "./lib/results.mjs";
+import { SPLITS, loadCases } from "./lib/sandbox.mjs";
 
-const args = process.argv.slice(2);
-const poolRoutes = args.includes("--pool-routes");
-const named = args.filter((a) => a !== "--pool-routes");
+const { values: opt, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    failures: { type: "boolean", default: false },
+    split: { type: "string" },
+    "pool-routes": { type: "boolean", default: false },
+    compare: { type: "string" },
+    gate: { type: "boolean", default: false },
+    harness: { type: "string", default: "pi" },
+    variant: { type: "string" },
+    "harness-b": { type: "string" },
+    "variant-b": { type: "string" },
+    help: { type: "boolean", short: "h", default: false },
+  },
+});
+if (opt.help) {
+  console.log(`usage: evals/report [--failures] [--split train|test] [--pool-routes] [results files...]
+       evals/report --compare <A> <B> [--gate] [--harness pi] [--variant <id>] [--harness-b <h>] [--variant-b <id>]
+                    [--pool-routes] [results files...]
+
+  A and B are each a role, a creator/model ID, a <route>:<model> ID, or a results .jsonl file (for before and
+  after a change on one model). A model side takes its graded runs in --harness (default pi) with no variant
+  unless --variant is given; --harness-b and --variant-b set them for B alone.
+  --gate treats A as the current model and B as the candidate, and exits 1 unless B's pass rate isn't
+  significantly worse and B is significantly better on pass rate or significantly cheaper per passed task.
+  Usage errors exit 2, so a script can tell them from a failed gate.`);
+  process.exit(0);
+}
+const usage = (message) => {
+  console.error(`evals/report: ${message}`);
+  process.exit(2);
+};
+if (opt.gate && !opt.compare) usage("--gate needs --compare <A> <B>");
+if (opt.split && !SPLITS.includes(opt.split)) usage(`--split must be ${SPLITS.join(" or ")}`);
+
+const sideB = opt.compare ? positionals.shift() : null;
+if (opt.compare && !sideB) usage("--compare needs two sides: evals/report --compare <A> <B>");
 const dir = join(ROOT, "evals", "results");
-const files = named.length ? named : readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f));
-const ok = readRecords(files.filter((f) => !f.endsWith(".infra.jsonl")));
-const infra = readRecords(files.filter((f) => f.endsWith(".infra.jsonl")));
-console.log(table(summarize(ok, infra, { poolRoutes })));
+const files = positionals.length ? positionals.map((f) => resolve(f)) : readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f));
+// Records from before splits existed take their case's current split; transcript paths become repo-relative.
+const splits = new Map(loadCases(join(ROOT, "evals", "cases")).map((c) => [c.id, c.split]));
+const load = (fs) => fs.flatMap((f) => readRecords([f]).map((r) => ({
+  ...r,
+  split: r.split ?? splits.get(r.case) ?? "train",
+  transcript: r.transcript ? relative(process.cwd(), join(dirname(f), r.transcript)) : null,
+}))).filter((r) => !opt.split || r.split === opt.split);
+const ok = load(files.filter((f) => !f.endsWith(".infra.jsonl")));
+if (opt.compare) {
+  const config = loadConfig();
+  // A side is a results file (every graded run in it) or a model, narrowed to one harness and variant.
+  const side = (arg, harness, variant) => {
+    if (arg.endsWith(".jsonl") && existsSync(arg)) return { label: arg, records: load([resolve(arg)]).filter((r) => r.status === undefined || r.status === "ok") };
+    let model;
+    try {
+      model = resolveModel(config, arg);
+    } catch (err) {
+      usage(err.message);
+    }
+    const name = opt["pool-routes"] ? model.canonical : model.full;
+    const label = `${harness} ${name}${variant ? ` (${variant})` : ""}${model.role ? ` [${arg}]` : ""}`;
+    const id = (r) => (opt["pool-routes"] && r.route && r.model.startsWith(`${r.route}:`) ? r.model.slice(r.route.length + 1) : r.model);
+    const records = ok.filter((r) => id(r) === name && r.harness === harness && (r.variant ?? null) === (variant ?? null));
+    // One setup per side: runs of one model at two efforts aren't one thing to compare. Lines written before runs
+    // recorded a suffix's effort ("…:xhigh") have none, so the suffix stands in.
+    const efforts = [...new Set(records.map((r) => r.effort ?? splitEffort({ id: r.model }).effort ?? "default"))];
+    if (efforts.length > 1) usage(`${label} ran at more than one effort (${efforts.join(", ")}); compare its results files instead`);
+    return { label, records };
+  };
+  const a = side(opt.compare, opt.harness, opt.variant);
+  const b = side(sideB, opt["harness-b"] ?? opt.harness, opt["variant-b"] ?? opt.variant);
+  for (const s of [a, b]) if (!s.records.length) usage(`no graded results for ${s.label}`);
+  const result = compare(a.records, b.records);
+  console.log(compareText(result, a.label, b.label));
+  if (opt.gate) {
+    const g = gate(result);
+    console.log(`\nGate ${g.ok ? "passed" : "failed"}: ${g.reason}.`);
+    process.exit(g.ok ? 0 : 1);
+  }
+  process.exit(0);
+}
+const infra = load(files.filter((f) => f.endsWith(".infra.jsonl")));
+console.log(opt.failures ? failuresText(failures(ok)) : table(summarize(ok, infra, { poolRoutes: opt["pool-routes"] })));

@@ -1,21 +1,36 @@
 #!/usr/bin/env node
 // Offline test of the gateway settings and the eval runner. No API keys needed.
 // 1. For each gateway in harness/models.json: the generated pi settings and models.json, the key evals/run
-//    requires, a direct request's URL and privacy fields, and the Claude Code environment.
+//    requires, a direct request's URL and privacy fields, and the Claude Code environment; and the response IDs
+//    and result read from Claude Code's output.
 // 2. The pi and direct adapters against a local mock model, on a vendor route and on each gateway's route
-//    (the mock stands in for the gateway), checking each run is graded, records its metrics and billed cost,
-//    and that the gateway's privacy and host fields reach the request; and that a gateway refusing a request
-//    is an infra error, never a model failure, while pi retries a passing outage within the turn limit; and that
-//    a second run on the same day continues the repetition numbers.
-import { spawn } from "node:child_process";
+//    (the mock stands in for the gateway), checking each run is graded, records its metrics, billed cost, and
+//    split, and saves a transcript; that the gateway's privacy and host fields reach the request; that a gateway
+//    refusing a request is an infra error, never a model failure, while pi retries a passing outage within the
+//    turn limit; that evals/report shows train and test apart and lists failures with their transcripts; and that
+//    a second run, on the same day or a later one, continues the repetition numbers and fills any gap; and that
+//    --self-check runs alternate solutions, failing on one the grader rejects.
+// 3. OpenTelemetry against an in-process OTLP receiver: nothing exported and no trace_id when off; when on, the
+//    span tree (run, case, pi session, turn, model call, tool call) and its attributes, metrics, trace_id in results
+//    lines, no content unless asked for, no secrets, and a run that goes on when the collector is down.
+// 4. evals/report --compare on fixture results lines: the sign-flip p-values at 6 and 5 cases, a cost ratio
+//    whose interval excludes 1, unpaired cases listed and left out, the warning under 6 differing cases, and
+//    --gate's exit codes; and the same test deciding which variant the experiment pages call better.
+import { execFileSync, spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeCodeEnv, directRequest, gatewayRouting, loadConfig, piAgentModels, piProjectSettings, piRequestFields, resolveModel } from "../../harness/config.mjs";
+import { claudeCodeCost, parseClaudeCode } from "../lib/adapters.mjs";
+import { AGENTS_DIR, harborAgent, harborVersion, trialRecord, writeTask } from "../lib/harbor.mjs";
+import { sandboxFiles } from "../lib/sandbox.mjs";
 import { readRecords } from "../lib/results.mjs";
+import { bestVariant, signFlipP } from "../lib/compare.mjs";
 import { MOCK_BILLED, MOCK_HOST, startMock } from "./mock-provider.mjs";
+import { attrs as attrsOf, startReceiver } from "../lib/otlp-receiver.mjs";
+import { SEMCONV_VERSION, createTelemetry } from "../../harness/otel.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let failed = 0;
@@ -46,8 +61,9 @@ for (const [name, gw] of Object.entries(base.gateways)) {
   const ccOw = claudeCodeEnv(config, ow, env);
   // Each gateway reaches pi one of two ways: routing in models.json, or the extension's request fields.
   const piModels = piAgentModels(config).providers[gw.piProvider];
-  const owPi = piModels ? piModels.modelOverrides?.[ow.id]?.compat : piRequestFields(config, gw.piProvider, ow.id);
-  const closedPi = piModels ? piModels.compat : piRequestFields(config, gw.piProvider, def.id);
+  const viaModels = Boolean(piModels?.modelOverrides);
+  const owPi = viaModels ? piModels.modelOverrides[ow.id]?.compat : piRequestFields(config, gw.piProvider, ow.id);
+  const closedPi = viaModels ? piModels.compat : piRequestFields(config, gw.piProvider, def.id);
   report(`gateway ${name}: settings, keys, requests, and Claude Code`, [
     same(settings.defaultProvider, gw.piProvider, "pi defaultProvider"),
     same(settings.defaultModel, gw.modelIds?.[closed] ?? closed, "pi defaultModel"),
@@ -74,6 +90,16 @@ for (const [name, gw] of Object.entries(base.gateways)) {
     ccOw.CLAUDE_CODE_EXTRA_BODY && !ccOw.CLAUDE_CODE_EXTRA_BODY.includes(JSON.stringify(owRouting)) && "Claude Code open-weight extra body lacks the routing",
   ]);
 }
+// pi sends models outside its own list a thinking budget, which Vercel runs at medium effort on GPT models whatever
+// the budget; adaptive thinking makes it send the named effort, so a role's effort reaches the model.
+{
+  const config = loadConfig();
+  const vercel = piAgentModels(config).providers[config.gateways.vercel.piProvider];
+  report("pi sends Vercel a named reasoning effort, not a thinking budget", [
+    same(vercel?.compat?.forceAdaptiveThinking, true, "Vercel provider compat.forceAdaptiveThinking"),
+    vercel?.modelOverrides && "Vercel's routing moved into pi's models.json",
+  ]);
+}
 // Switching gateway changes only the pi provider and model name, and nothing about the roles.
 const [first, ...rest] = Object.keys(settingsBy);
 for (const name of rest) {
@@ -84,6 +110,257 @@ for (const name of rest) {
     ...Object.keys(base.roles).map((role) => same(resolveModel({ ...base, gateway: name }, role).canonical, resolveModel({ ...base, gateway: first }, role).canonical, `role ${role}`)),
   ]);
 }
+
+// Claude Code's stream-json output (a real run through Vercel, trimmed): the result, and each response ID once,
+// though the first response streamed as two messages, one per content block.
+{
+  const { out, ids } = parseClaudeCode(readFileSync(join(here, "claude-code-stream.jsonl"), "utf8") + "not an event\n");
+  report("Claude Code's stream gives its result and response IDs", [
+    same(out?.subtype, "success", "result subtype"),
+    same(out?.num_turns, 2, "turns"),
+    same(Object.keys(out?.modelUsage ?? {}), ["openai/gpt-6-luna"], "models used"),
+    same(ids, ["gen_01M82TYC1GYHKZ175A9C7R0113", "gen_01M82TYCZAFVYV41027RBZZ6E1"], "response IDs"),
+  ]);
+  report("Claude Code output with no result is no result", [same(parseClaudeCode("oops\n").out, null, "result")]);
+
+  // Cost: what was billed when the billed responses account for all of Claude Code's usage (a real GPT-6 Luna run
+  // whose Explore subagent ran on Opus 5.5); plus the requested model's list price for usage they don't account
+  // for (a page summary); else Claude Code's own figure.
+  const modelUsage = {
+    "openai/gpt-6-luna": { inputTokens: 5087, outputTokens: 25333, cacheReadInputTokens: 526075, cacheCreationInputTokens: 58406, costUSD: 0.924 },
+    "claude-opus-5-5[1m]": { inputTokens: 2410, outputTokens: 10731, cacheReadInputTokens: 270117, cacheCreationInputTokens: 29693, costUSD: 0.427 },
+  };
+  const billed = { cost: 0.4551, tokens: { input: 7497, output: 36064, cacheRead: 796192, cacheWrite: 88099 } };
+  const prices = { input: 1e-7, output: 5e-7, cacheRead: 1e-8, cacheWrite: 1.25e-7 };
+  const luna = { "openai/gpt-6-luna": modelUsage["openai/gpt-6-luna"] };
+  const lunaBilled = { cost: 0.03, tokens: { input: 5087 - 2000, output: 25333 - 100, cacheRead: 526075, cacheWrite: 58406 } };
+  const cost = (args) => claudeCodeCost({ ownCost: 1.351, requested: "openai/gpt-6-luna", prices, ...args });
+  report("Claude Code cost is billed when the stream accounts for every call", [
+    same(cost({ modelUsage, billed }), { cost_usd: 0.4551, cost_source: "gateway" }, "both models streamed"),
+  ]);
+  const plusList = cost({ modelUsage: luna, billed: lunaBilled });
+  report("Claude Code cost adds list price for calls the stream doesn't show", [
+    same(plusList.cost_source, "gateway+list", "source"),
+    Math.abs(plusList.cost_usd - (0.03 + 2000 * 1e-7 + 100 * 5e-7)) > 1e-12 && `cost ${plusList.cost_usd}`,
+  ]);
+  report("Claude Code cost falls back to its own figure", [
+    same(cost({ modelUsage, billed: { ...billed, tokens: { ...billed.tokens, input: 7000 } } }), { cost_usd: 1.351, cost_source: "claude-code" }, "another model unaccounted for"),
+    same(cost({ modelUsage: luna, billed: null }), { cost_usd: 1.351, cost_source: "claude-code" }, "no billed lookup"),
+    same(cost({ modelUsage: luna, billed: lunaBilled, prices: null }), { cost_usd: 1.351, cost_source: "claude-code" }, "no list price"),
+  ]);
+}
+
+// An agent's sandbox holds no grader, reference solution, earlier result, or transcript, wherever they live.
+{
+  const files = [
+    "README.md", "evals/run", "evals/lib/check.sh", "experiments/README.md", "experiments/run", "experiments/fmt/experiment.json",
+    "evals/cases/a/case.json", "evals/cases/a/check.sh", "evals/results/2026-11-23-pi-x.jsonl", "evals/results/transcripts/t/a-1.jsonl",
+    "evals/test/cases/mock/case.json", "evals/test/cases/mock/check.sh",
+    "experiments/fmt/variants/csv/read/case.json", "experiments/fmt/variants/csv/read/reference.sh",
+    "experiments/fmt/results/2026-11-23-csv-direct-x.jsonl", "experiments/fmt/results/transcripts/t/read-1.json",
+  ];
+  report("sandboxes leave out graders, references, results, and transcripts", [
+    same(sandboxFiles(files), files.slice(0, 6), "sandbox files"),
+  ]);
+}
+
+// 5. The Harbor runner without Docker: the task it writes for a case, and how a finished trial maps to the fields
+//    of a results line and its status (SPEC-2026-11-29-harbor-eval-runner).
+{
+  const dir = mkdtempSync(join(tmpdir(), "ageone-harbor-test-"));
+  const caseDef = { id: "mock-agent", dir: join(here, "cases", "mock-agent"), prompt: "MOCK-BASH: echo ok > out.txt", timeoutSec: 60, maxTurns: 5, mode: "agent" };
+  const tar = join(dir, "repo.tar");
+  writeFileSync(tar, "");
+  writeTask(join(dir, "task"), { caseDef, image: "ageone-evals-case:x", today: "2026-11-30", repoTar: tar, solution: "reference-2", env: { EVALS_MAX_TURNS: "5" } });
+  writeTask(join(dir, "plain"), { caseDef, image: "ageone-evals-case:x", today: "2026-11-30", repoTar: tar, solution: null, env: {} });
+  const file = (...p) => (existsSync(join(dir, ...p)) ? readFileSync(join(dir, ...p), "utf8") : null);
+  const toml = file("task", "task.toml") ?? "";
+  report("a Harbor task runs the case's prompt in its image, with its time and turn limits and its grader", [
+    !toml.includes('docker_image = "ageone-evals-case:x"') && "no docker_image",
+    !toml.includes("timeout_sec = 60") && "no agent timeout",
+    !toml.includes('EVALS_MAX_TURNS = "5"') && "no turn limit",
+    same(file("task", "instruction.md"), caseDef.prompt, "instruction"),
+    !(file("task", "tests", "test.sh") ?? "").includes('bash "$CASE_DIR/check.sh"') && "test.sh doesn't run check.sh",
+    !(file("task", "tests", "test.sh") ?? "").includes("EVAL_TODAY=2026-11-30") && "test.sh doesn't set EVAL_TODAY",
+    !(file("task", "tests", "test.sh") ?? "").includes("/logs/verifier/reward.txt") && "test.sh writes no reward",
+    same(file("task", "tests", "case", "check.sh"), readFileSync(join(caseDef.dir, "check.sh"), "utf8"), "grader copy"),
+    same(file("task", "tests", "lib", "check.sh"), readFileSync(join(here, "..", "lib", "check.sh"), "utf8"), "grader helpers"),
+    !(file("task", "solution", "solve.sh") ?? "").includes('"$CASE_DIR/reference-2.sh"') && "solve.sh doesn't run the named solution",
+    file("plain", "solution", "solve.sh") !== null && "a task for a model has a solution",
+    file("task", "tests", "repo.tar") === null && "no repo copy for REPO_ROOT",
+  ]);
+
+  // Trials as Harbor leaves them: result.json, pi's JSON events, its session, and the grader's output.
+  let n = 0;
+  const piModel = { id: "openai/gpt-6-luna", full: "vercel:openai/gpt-6-luna", gateway: null };
+  const turn = (stop = "toolUse", extra = {}) => [
+    { type: "message_end", message: { role: "assistant", stopReason: stop, responseModel: "openai/gpt-6-luna", usage: { input: 100, output: 10, cost: { total: 0.001 } }, content: [{ type: "text", text: "done" }], ...extra } },
+    { type: "turn_end", message: { stopReason: stop } },
+  ];
+  const trial = async ({ harness = "pi", model = piModel, events = [], reward = 1, exception = null, grader = "", stream = null, maxTurns = 5 }) => {
+    const t = join(dir, `trial-${++n}`);
+    mkdirSync(join(t, "agent", "pi", "sessions"), { recursive: true });
+    mkdirSync(join(t, "verifier"), { recursive: true });
+    writeFileSync(join(t, "agent", "pi.txt"), events.map((e) => JSON.stringify(e)).join("\n") + "\n");
+    writeFileSync(join(t, "agent", "pi", "sessions", "s.jsonl"), events.filter((e) => e.type === "message_end").map((e) => JSON.stringify({ type: "message", message: e.message })).join("\n"));
+    if (stream) writeFileSync(join(t, "agent", "claude-code.txt"), stream);
+    writeFileSync(join(t, "verifier", "grader.txt"), grader);
+    const result = {
+      finished_at: "2026-11-30T00:00:10Z", agent_execution: { started_at: "2026-11-30T00:00:01Z", finished_at: "2026-11-30T00:00:05Z" },
+      exception_info: exception && { exception_type: exception, exception_message: `${exception} happened` },
+      verifier_result: reward === null ? null : { rewards: { reward } },
+    };
+    return trialRecord({ harness, model, config: base, caseDef: { ...caseDef, maxTurns }, trialDir: t, result });
+  };
+  const pass = await trial({ events: [...turn(), ...turn("stop")] });
+  report("a trial that passes is a graded pass, with pi's metrics", [
+    same([pass.status, pass.pass, pass.turns, pass.tokens_in, pass.tokens_out, pass.served_model, pass.output, pass.wall_ms], ["ok", true, 2, 200, 20, "openai/gpt-6-luna", "done", 4000], "fields"),
+    same(pass.cost_source, "pi", "cost source with no gateway to look up"),
+    !pass.transcript.includes("responseModel") && "no transcript from the session",
+  ]);
+  const fail = await trial({ events: turn("stop"), reward: 0, grader: "FAIL: out.txt is not ok\n" });
+  report("a trial the grader fails is a model failure, with the grader's note", [same([fail.status, fail.pass, fail.grader_note], ["ok", false, "FAIL: out.txt is not ok"], "fields")]);
+  const turns = await trial({ events: turn(), maxTurns: 1, reward: 0, exception: "NonZeroAgentExitCodeError" });
+  report("running out of turns is graded, a model failure", [same([turns.status, turns.stop_reason, turns.pass], ["ok", "max_turns", false], "fields")]);
+  const oneCall = await trial({ events: turn("stop"), maxTurns: 1, exception: "NonZeroAgentExitCodeError" });
+  report("a run whose last turn finished keeps its own stop reason at the turn limit", [same([oneCall.status, oneCall.stop_reason, oneCall.pass], ["ok", "stop", true], "fields")]);
+  const statuses = {
+    timeout: await trial({ events: turn(), exception: "AgentTimeoutError" }),
+    infra_error: await trial({ events: turn("error", { errorMessage: "403 Forbidden" }), exception: "NonZeroAgentExitCodeError" }),
+    truncated: await trial({ events: turn("length") }),
+    refused: await trial({ events: turn("stop", { rawStopReason: "content_filter" }) }),
+    model_mismatch: await trial({ events: turn("stop", { responseModel: "openai/gpt-6-sol" }) }),
+  };
+  report("timeouts, gateway errors, truncation, refusals, and model mismatches are never graded", Object.entries(statuses).map(([want, r]) => same([r.status, r.pass], [want, null], want)));
+  const noGrader = await trial({ events: turn("stop"), reward: null, exception: "VerifierTimeoutError" });
+  const noStart = await trial({ events: [], reward: null, exception: "SandboxBuildFailedError" });
+  report("a trial whose grader or container failed is an infra error", [
+    same([noGrader.status, noGrader.pass], ["infra_error", null], "grader timed out"),
+    same([noStart.status, noStart.pass], ["infra_error", null], "container never started"),
+    !String(noStart.error).includes("SandboxBuildFailedError") && `error: ${noStart.error}`,
+  ]);
+  const stream = readFileSync(join(here, "claude-code-stream.jsonl"), "utf8");
+  const cc = await trial({ harness: "claude-code", stream });
+  const ccTurns = await trial({ harness: "claude-code", stream: stream.replace('"subtype":"success","is_error":false', '"subtype":"error_max_turns","is_error":true'), reward: 0 });
+  const ccRefused = await trial({ harness: "claude-code", stream: stream.replace('"stop_reason":"end_turn"', '"stop_reason":"refusal"') });
+  report("a Claude Code trial maps its stream as the local runner does", [
+    same([ccRefused.status, ccRefused.pass], ["refused", null], "a refusal is never graded"),
+    same([cc.status, cc.pass, cc.turns, cc.served_model, cc.output, cc.cost_source], ["ok", true, 2, "openai/gpt-6-luna", "done", "claude-code"], "fields"),
+    same([ccTurns.status, ccTurns.stop_reason, ccTurns.pass], ["ok", "max_turns", false], "out of turns"),
+  ]);
+  const ref = await trial({ harness: "reference", model: { id: "reference", full: "reference" } });
+  const refBroken = await trial({ harness: "reference", model: { id: "reference", full: "reference" }, exception: "NonZeroAgentExitCodeError" });
+  report("the reference and null baselines map to graded runs, or an infra error when the solution fails", [
+    same([ref.status, ref.pass, ref.served_model], ["ok", true, "reference"], "reference"),
+    same(refBroken.status, "infra_error", "failing solution"),
+  ]);
+  // Another Harbor agent: the usage and cost it reports to Harbor, and turns from its trajectory.
+  const steps = [{ source: "user", message: "go" }, { source: "agent", message: "", tool_calls: [{ function_name: "bash" }] }, { source: "agent", message: "done" }];
+  const otherTrial = async (cost) => {
+    const t = join(dir, `trial-${++n}`);
+    mkdirSync(join(t, "agent"), { recursive: true });
+    writeFileSync(join(t, "agent", "trajectory.json"), JSON.stringify({ steps }));
+    const result = { agent_execution: { started_at: "2026-11-30T00:00:01Z", finished_at: "2026-11-30T00:00:03Z" }, agent_result: { n_input_tokens: 300, n_cache_tokens: 100, n_output_tokens: 30, cost_usd: cost }, verifier_result: { rewards: { reward: 1 } } };
+    return trialRecord({ harness: "opencode", model: piModel, config: base, caseDef, trialDir: t, result });
+  };
+  const priced = await otherTrial(0.002);
+  const unpriced = await otherTrial(null);
+  report("another Harbor agent's trial records its own usage and cost estimate", [
+    same([priced.status, priced.pass, priced.turns, priced.tokens_in, priced.tokens_out, priced.cache_read, priced.cost_usd, priced.cost_source, priced.wall_ms], ["ok", true, 2, 300, 30, 100, 0.002, "opencode", 2000], "fields"),
+    !priced.transcript.includes('"steps"') && "no trajectory as the transcript",
+    same([unpriced.cost_usd, unpriced.cost_source], [null, null], "no estimate and no gateway price list"),
+  ]);
+  // Freehand: its session folder (journal, transcript) and the usage it reported, plus the gateway's request fee.
+  const fhModel = { id: "openai/gpt-6-luna:high", full: "vercel:openai/gpt-6-luna:high", gateway: "vercel", effort: null };
+  const fee = base.gateways.vercel.zdrRequestFee;
+  const fhTrial = async ({ status = "done", served = "openai/gpt-6-luna", reward = 1, summary = "Done." } = {}) => {
+    const t = join(dir, `trial-${++n}`);
+    mkdirSync(join(t, "agent", "harness", "log"), { recursive: true });
+    const call = { kind: "model_call", model: served, input_tokens: 150, cached_tokens: 50, output_tokens: 15 };
+    writeFileSync(join(t, "agent", "harness", "log", "journal.jsonl"), [call, { kind: "tool_call", tool: "bash" }, call, { kind: "finish", status, summary }].map((e) => JSON.stringify(e)).join("\n") + "\n");
+    writeFileSync(join(t, "agent", "harness", "transcript.json"), JSON.stringify({ items: [{ role: "user", content: "go" }] }));
+    const result = {
+      agent_execution: { started_at: "2026-12-06T00:00:01Z", finished_at: "2026-12-06T00:00:04Z" },
+      agent_result: { n_input_tokens: 300, n_cache_tokens: 100, n_output_tokens: 30, cost_usd: 0.002, metadata: { model_calls: 2, turn: 2, status } },
+      verifier_result: { rewards: { reward } },
+    };
+    return trialRecord({ harness: "freehand", model: fhModel, config: base, caseDef, trialDir: t, result });
+  };
+  const fh = await fhTrial();
+  const fhTurns = await fhTrial({ status: "stopped_max_turns", reward: 0 });
+  const fhErr = await fhTrial({ status: "error", summary: "503 from the service" });
+  const fhOther = await fhTrial({ served: "openai/gpt-6-sol" });
+  const fhRefused = await fhTrial({ status: "stopped_refusal" });
+  report("a Freehand trial records its usage, its list-price cost plus the request fee, and how it ended", [
+    typeof fee !== "number" && "no zdrRequestFee for vercel in harness/models.json",
+    same([fh.status, fh.pass, fh.turns, fh.tokens_in, fh.tokens_out, fh.cache_read, fh.served_model, fh.stop_reason, fh.output, fh.wall_ms], ["ok", true, 2, 300, 30, 100, "openai/gpt-6-luna", "stop", "Done.", 3000], "fields"),
+    same([Number(fh.cost_usd.toFixed(6)), fh.cost_source], [Number((0.002 + 2 * fee).toFixed(6)), "list+zdr"], "cost"),
+    !fh.transcript.includes('"journal"') || !fh.transcript.includes('"items"') ? "transcript lacks the journal or the transcript" : null,
+    same([fhTurns.status, fhTurns.stop_reason, fhTurns.pass], ["ok", "max_turns", false], "out of turns is a model failure"),
+    same([fhErr.status, fhErr.pass], ["infra_error", null], "an API error after retries"),
+    !String(fhErr.error).includes("503 from the service") && `error: ${fhErr.error}`,
+    same([fhOther.status, fhOther.pass], ["model_mismatch", null], "another model served"),
+    same([fhRefused.status, fhRefused.pass], ["refused", null], "a refusal"),
+  ]);
+  rmSync(dir, { recursive: true, force: true });
+}
+
+// 5b. Each harness as a Harbor agent: keys only as references Harbor resolves, never their values.
+{
+  const config = { ...base, harnesses: { ...base.harnesses, opencode: { package: "opencode-ai", version: "1.0.0", bin: "opencode" } } };
+  const gwName = Object.keys(base.gateways)[0];
+  const gw = base.gateways[gwName];
+  const env = { [gw.keyEnv]: "secret-gateway-key", EXA_API_KEY: "secret-search-key" };
+  const caseDef = { id: "c", maxTurns: 7 };
+  const closedModel = resolveModel(base, `${gwName}:${closed}`);
+  const pi = harborAgent("pi", closedModel, config, caseDef, env);
+  const cc = harborAgent("claude-code", closedModel, config, caseDef, env);
+  const oc = harborAgent("opencode", closedModel, config, caseDef, env);
+  const ccXhigh = harborAgent("claude-code", resolveModel(base, `${gwName}:${closed}:xhigh`), config, caseDef, env);
+  const flag = (a, f) => a.flags[a.flags.indexOf(f) + 1];
+  const throws = (fn) => { try { fn(); return false; } catch { return true; } };
+  report("pi, Claude Code, and other Harbor agents get the route, the model, and keys only as references", [
+    same([pi.agent, pi.model, pi.kwargs.version, pi.kwargs.skip_install], ["pi", `${closedModel.provider}/${closedModel.id}`, base.harnesses.pi.version, true], "pi"),
+    same([cc.agent, cc.model, cc.kwargs.max_turns, cc.env.ANTHROPIC_AUTH_TOKEN, cc.env.CLAUDE_CODE_SUBAGENT_MODEL], ["claude-code", closedModel.id, 7, `\${${gw.keyEnv}}`, closedModel.id], "claude-code"),
+    // Harbor sets Claude Code's credentials from its own flags and replaces these variables with what it resolved.
+    same([flag(cc, "--base-url"), flag(cc, "--api-key-name")], [gw.claudeCodeBaseUrl, "ANTHROPIC_AUTH_TOKEN"], "claude-code route flags"),
+    ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"].some((k) => k in cc.env) && "claude-code gets credentials as agent variables",
+    same([oc.agent, oc.model, oc.kwargs.version, flag(oc, "--base-url"), flag(oc, "--api-key-name"), flag(oc, "--api-format")], ["opencode", `ageone/${closedModel.id}`, "1.0.0", gw.openaiBaseUrl, gw.keyEnv, "openai_chat_completions"], "opencode"),
+    JSON.stringify([pi, cc, oc]).includes("secret-") && "a key's value reached an agent's settings",
+    same(pi.env.EXA_API_KEY, "\${EXA_API_KEY}", "search key reference"),
+    !throws(() => harborAgent("opencode", resolveModel(base, `${gwName}:${openWeight}`), config, caseDef, env)) && "another agent ran an open-weight model without its host allowlist",
+    !throws(() => harborAgent("codex", closedModel, config, caseDef, env)) && "an unpinned agent ran",
+    same([ccXhigh.model, ccXhigh.kwargs.reasoning_effort, ccXhigh.env.ANTHROPIC_DEFAULT_HAIKU_MODEL], [closedModel.id, "xhigh", closedModel.id], "claude-code takes the effort off the model ID"),
+  ]);
+  // A gateway's own name for a model applies with an effort suffix too.
+  const mapped = Object.entries(base.gateways).flatMap(([name, g]) => Object.entries(g.modelIds ?? {}).map(([ours, theirs]) => [name, ours, theirs]))[0];
+  report("a gateway's model ID mapping keeps an effort suffix", mapped ? [
+    same(resolveModel(base, `${mapped[0]}:${mapped[1]}:high`).id, `${mapped[2]}:high`, "mapped ID"),
+  ] : ["no gateway maps a model ID to test with"]);
+  // Freehand: its own adapter from evals/harbor/agents, the Responses API, the effort taken off the model ID, the
+  // case's turn limit, and the list price it records cost at.
+  const prices = { input: 1e-6, output: 5e-6, cacheRead: 5e-8, cacheWrite: 1.25e-6 };
+  const fhModel = resolveModel(base, `${gwName}:openai/gpt-6.1-terra:high`);
+  const fh = harborAgent("freehand", fhModel, base, caseDef, env, { prices });
+  const pin = base.harnesses.freehand;
+  const [module] = pin.agent.split(":");
+  const lock = readFileSync(join(here, "..", "harbor", "pyproject.toml"), "utf8");
+  report("Freehand runs its pinned adapter on the gateway's Responses API with the case's limits and list price", [
+    same([fh.agent, fh.model, fh.pythonPath], [pin.agent, "ageone/openai/gpt-6.1-terra", AGENTS_DIR], "agent"),
+    same([fh.kwargs.api_base, fh.kwargs.api_key_env, fh.kwargs.provider, fh.kwargs.reasoning_effort, fh.kwargs.max_turns, fh.kwargs.unbounded_connection_retries], [gw.openaiBaseUrl, gw.keyEnv, "openai-responses", "high", 7, false], "kwargs"),
+    same(JSON.parse(fh.kwargs.pricing_per_token), { input: 1e-6, cached_input: 5e-8, cache_write: 1.25e-6, output: 5e-6 }, "pricing"),
+    same(fh.env[gw.keyEnv], `\${${gw.keyEnv}}`, "key reference"),
+    JSON.stringify(fh).includes("secret-") && "a key's value reached Freehand's settings",
+    !lock.includes(`"${pin.pypi}==${pin.version}"`) && `evals/harbor/pyproject.toml doesn't pin ${pin.pypi}==${pin.version}`,
+    !existsSync(join(AGENTS_DIR, `${module}.py`)) && `no ${module}.py in evals/harbor/agents`,
+    !throws(() => harborAgent("freehand", fhModel, base, caseDef, env)) && "ran with no price to record cost at",
+    !throws(() => harborAgent("freehand", resolveModel(base, `${gwName}:${openWeight}`), base, caseDef, env, { prices })) && "ran an open-weight model without its host allowlist",
+    !throws(() => harborAgent("freehand", resolveModel(base, `${gwName}:anthropic/claude-haiku-5.5`), base, caseDef, env, { prices })) && "ran a Claude model without the anthropic SDK in the image",
+  ]);
+}
+
+// 4. evals/report --compare, on fixture results lines (no model calls; numbered as in the header).
+compareTests();
 
 // 2. The runner against a mock model, on a vendor route and on each gateway's route.
 const { server, requests, url } = await startMock();
@@ -96,31 +373,43 @@ for (const m of Object.values(routes)) providers[m.provider] = { baseUrl: url, a
 writeFileSync(extra, JSON.stringify({ providers }));
 const env = {
   ...process.env, EVALS_PI_EXTRA_MODELS: extra, EVALS_DIRECT_BASE_URL: url, EVALS_DIRECT_API_KEY: "mock", EVALS_LOOKUP_DELAY_MS: "10",
-  ...Object.fromEntries(Object.values(base.gateways).map((gw) => [gw.keyEnv, "mock"])),
+  // Not a word that turns up in a run: Harbor masks every value it is given as a secret wherever it appears.
+  ...Object.fromEntries(Object.values(base.gateways).map((gw) => [gw.keyEnv, "mock-gateway-key"])),
 };
 const results = join(tmp, "results");
 try {
   const models = ["mock:scripted", ...Object.values(routes).map((m) => m.full)];
   for (const harness of ["pi", "direct"]) {
     // Async, so this process's mock server keeps answering while the runner waits on it.
-    const child = spawn(join(here, "..", "run"), ["--harness", harness, ...models.flatMap((m) => ["--model", m]), "--cases", join(here, "cases"), "--results", results, "--reps", "1"], { env, stdio: "inherit" });
+    const child = spawn(join(here, "..", "run"), ["--harness", harness, ...models.flatMap((m) => ["--model", m]), "--cases", join(here, "cases"), "--results", results, "--reps", "1", "--concurrency", "4"], { env, stdio: "inherit" });
     const code = await new Promise((resolve) => child.on("close", resolve));
     if (code !== 0) throw new Error(`evals/run --harness ${harness} exited ${code}`);
   }
-  const files = readdirSync(results).map((f) => join(results, f));
+  const files = readdirSync(results).filter((f) => f.endsWith(".jsonl")).map((f) => join(results, f));
   const infra = readRecords(files.filter((f) => f.endsWith(".infra.jsonl")));
   const unexpected = infra.filter((r) => r.case !== "mock-error" && !(r.case === "mock-retry" && r.harness === "direct"));
   if (unexpected.length) { failed++; console.error(`infra failures:\n${unexpected.map((r) => `${r.harness} ${r.model} ${r.case}: ${r.status} ${r.error}`).join("\n")}`); }
   const records = readRecords(files.filter((f) => !f.endsWith(".infra.jsonl")));
   // pi retries a failed request within the case's one allowed turn, so mock-retry passes in one turn.
-  const want = [["pi", "mock-agent", 2], ["pi", "mock-direct", 1], ["direct", "mock-direct", 1], ["pi", "mock-retry", 1]];
+  // Each: harness, case, turns, split, whether it passes, and text its transcript must hold.
+  const want = [
+    ["pi", "mock-agent", 2, "train", true, "MOCK-BASH"], ["pi", "mock-isolated", 2, "train", true, "MOCK-BASH"],
+    ["pi", "mock-direct", 1, "test", true, "MOCK-REPLY: 42"],
+    ["direct", "mock-direct", 1, "test", true, "MOCK-REPLY: 42"], ["pi", "mock-retry", 1, "train", true, "MOCK-REPLY: 42"],
+    ["pi", "mock-fail", 1, "train", false, "MOCK-REPLY: 41"], ["direct", "mock-fail", 1, "train", false, "MOCK-REPLY: 41"],
+  ];
   for (const model of models) {
     const m = resolveModel(base, model);
-    for (const [harness, id, turns] of want) {
+    for (const [harness, id, turns, split, pass, said] of want) {
       const r = records.find((x) => x.harness === harness && x.case === id && x.model === m.full);
       const billed = Boolean(m.gateway);
+      const transcript = r?.transcript && join(results, r.transcript);
       report(`${harness} ${m.full} ${id}`, !r ? ["no record"] : [
-        !r.pass && `not passed (${r.grader_note})`,
+        r.pass !== pass && (pass ? `not passed (${r.grader_note})` : "passed, want a failure"),
+        same(r.split, split, "split"),
+        !transcript && "no transcript path",
+        transcript && !existsSync(transcript) && `transcript ${r.transcript} missing`,
+        transcript && existsSync(transcript) && !readFileSync(transcript, "utf8").includes(said) && `transcript lacks the prompt "${said}"`,
         r.turns !== turns && `turns ${r.turns}, want ${turns}`,
         !(r.tokens_in > 0 && r.tokens_out > 0) && "no tokens",
         !(r.cost_usd > 0) && "no cost",
@@ -132,6 +421,8 @@ try {
         !billed && same(r.cost_source, harness === "pi" ? "pi" : "provider", "cost source"),
         !(r.wall_ms > 0) && "no wall time",
         !r.commit && "no commit",
+        // Agent cases run in containers through Harbor; single-call cases on this machine.
+        same(r.runner, harness === "pi" && /agent|isolated/.test(id) ? harborVersion() : "local", "runner"),
       ]);
     }
     // A gateway refusing the request is an infra error, never a model failure, even on the run's last allowed turn.
@@ -155,15 +446,341 @@ try {
       ...sent.map((b, i) => (routing ? !fields(b).includes(JSON.stringify(routing)) : fields(b) !== "[null,null]") && `request ${i + 1}: ${fields(b)}`),
     ]);
   }
+
+  // evals/report: train and test pass rates apart, and failures by case and harness with transcript paths.
+  const evalsReport = (...args) => execFileSync(join(here, "..", "report"), [...args, ...files], { encoding: "utf8", cwd: tmp });
+  const scripted = resolveModel(base, "mock:scripted").full;
+  const rows = evalsReport().split("\n").filter((l) => /^\| (pi|direct) /.test(l)).map((l) => l.split("|").map((c) => c.trim()));
+  const row = (h) => rows.find((c) => c[1] === h && c[2] === scripted) ?? [];
+  // Columns: harness, model, variant, pass rate, train, test, ... pi passes mock-agent, mock-isolated, and mock-retry and
+  // fails mock-fail;
+  // direct fails mock-fail and its mock-retry is an infra error; both pass mock-direct, the one test case.
+  report("report train/test for pi", [same(row("pi").slice(5, 7), ["75%", "100%"], "train and test")]);
+  report("report train/test for direct", [same(row("direct").slice(5, 7), ["0%", "100%"], "train and test")]);
+  const fails = evalsReport("--failures");
+  const fullNames = models.map((m) => resolveModel(base, m).full);
+  const paths = [...fails.matchAll(/^  #\d+ \S+ (\S+)$/gm)].map((m) => m[1]);
+  report("failures list mock-fail for pi and direct on every route", ["pi", "direct"].flatMap((h) => fullNames.map((m) =>
+    !fails.includes(`mock-fail (train) ${h} ${m}: 1 of 1 failed`) && `no mock-fail for ${h} ${m}`)));
+  report("failures list only failed cases", [/mock-agent|mock-isolated|mock-direct|mock-retry|mock-error/.test(fails) && fails]);
+  report("failures link existing transcripts", [
+    same(paths.length, 2 * fullNames.length, "transcript paths"),
+    ...paths.map((p) => !existsSync(join(tmp, p)) && `missing ${p}`),
+  ]);
+  report("failures --split test has none", [same(evalsReport("--failures", "--split", "test").trim(), "No failures.", "failures")]);
+
   // A second run on the same day appends to the same file and continues each case's repetition numbers.
   const again = spawn(join(here, "..", "run"), ["--harness", "direct", "--model", "mock:scripted", "--cases", join(here, "cases"), "--case", "mock-direct", "--results", results, "--reps", "2"], { env, stdio: "inherit" });
   const againCode = await new Promise((resolve) => again.on("close", resolve));
-  const scripted = resolveModel(base, "mock:scripted").full;
-  const reps = readRecords(readdirSync(results).filter((f) => !f.endsWith(".infra.jsonl")).map((f) => join(results, f)))
+  const reps = readRecords(readdirSync(results).filter((f) => f.endsWith(".jsonl") && !f.endsWith(".infra.jsonl")).map((f) => join(results, f)))
     .filter((r) => r.harness === "direct" && r.case === "mock-direct" && r.model === scripted).map((r) => r.rep);
   report("a second run continues the repetition numbers", [againCode !== 0 && `evals/run exited ${againCode}`, same(reps, [1, 2, 3], "reps")]);
+
+  // So does a run on a later day: move today's file to an earlier date, and the next run continues after it.
+  const today = readdirSync(results).find((f) => /^\d{4}-\d{2}-\d{2}-direct-mock_scripted\.jsonl$/.test(f));
+  renameSync(join(results, today), join(results, "2026-01-01-direct-mock_scripted.jsonl"));
+  const later = spawn(join(here, "..", "run"), ["--harness", "direct", "--model", "mock:scripted", "--cases", join(here, "cases"), "--case", "mock-direct", "--results", results, "--reps", "1"], { env, stdio: "inherit" });
+  const laterCode = await new Promise((resolve) => later.on("close", resolve));
+  const laterReps = readRecords([join(results, today)]).filter((r) => r.case === "mock-direct").map((r) => r.rep);
+  report("a run on a later day continues the repetition numbers", [laterCode !== 0 && `evals/run exited ${laterCode}`, same(laterReps, [4], "reps")]);
+
+  // A repetition with no graded result (here removed, as if it couldn't be graded) is the first one a run fills.
+  const earlier = join(results, "2026-01-01-direct-mock_scripted.jsonl");
+  writeFileSync(earlier, readFileSync(earlier, "utf8").split("\n").filter((l) => !l || JSON.parse(l).rep !== 2 || JSON.parse(l).case !== "mock-direct").join("\n"));
+  const gap = spawn(join(here, "..", "run"), ["--harness", "direct", "--model", "mock:scripted", "--cases", join(here, "cases"), "--case", "mock-direct", "--results", results, "--reps", "1"], { env, stdio: "inherit" });
+  const gapCode = await new Promise((resolve) => gap.on("close", resolve));
+  const gapReps = readRecords([join(results, today)]).filter((r) => r.case === "mock-direct").map((r) => r.rep);
+  report("a run fills a repetition that has no graded result", [gapCode !== 0 && `evals/run exited ${gapCode}`, same(gapReps, [4, 2], "reps")]);
+  report("no trace_id in results lines with telemetry off", [records.some((r) => "trace_id" in r) && "a record has trace_id"]);
+
+  // --self-check runs each case's alternate solutions (reference-*.sh) too, and fails on one the grader rejects.
+  const altCases = join(tmp, "alt-cases");
+  const altCase = join(altCases, "mock-alternate");
+  mkdirSync(altCase, { recursive: true });
+  writeFileSync(join(altCase, "case.json"), JSON.stringify({ id: "mock-alternate", split: "train", mode: "direct", title: "Answer 42 in any layout", prompt: "MOCK-REPLY: 42" }));
+  writeFileSync(join(altCase, "check.sh"), 'source "$EVALS_LIB/check.sh"\n[ "$(answer)" = 42 ] || fail "expected 42, got $(answer)"\n');
+  writeFileSync(join(altCase, "reference.sh"), "echo 42\n");
+  writeFileSync(join(altCase, "reference-2.sh"), "printf '\\n42\\n\\n'\n");
+  const selfCheck = () => {
+    try {
+      return { code: 0, out: execFileSync(join(here, "..", "run"), ["--self-check", "--cases", altCases], { encoding: "utf8", stdio: "pipe" }) };
+    } catch (err) {
+      return { code: err.status, out: `${err.stdout ?? ""}${err.stderr ?? ""}` };
+    }
+  };
+  const good = selfCheck();
+  report("self-check passes an alternate the grader accepts", [
+    good.code !== 0 && `exited ${good.code}: ${good.out}`,
+    !good.out.includes("1 cases: reference passes 1, alternates pass 1 of 1, null baseline passes 0") && `summary: ${good.out.trim()}`,
+  ]);
+  writeFileSync(join(altCase, "reference-3.sh"), "echo 41\n");
+  const bad = selfCheck();
+  report("self-check fails an alternate the grader rejects", [
+    bad.code === 0 && "exited 0",
+    !bad.out.includes("reference-3 fails mock-alternate: FAIL: expected 42, got 41") && `output: ${bad.out.trim()}`,
+    !bad.out.includes("alternates pass 1 of 2") && `summary: ${bad.out.trim()}`,
+  ]);
+  // --harness reference with no --model runs reference.sh; --model reference-<name> runs only that alternate.
+  const refRun = (...args) => {
+    const out = join(tmp, `ref-results-${args.join("-") || "none"}`);
+    execFileSync(join(here, "..", "run"), ["--harness", "reference", ...args, "--cases", altCases, "--results", out, "--reps", "1"], { stdio: "pipe" });
+    return readRecords(readdirSync(out).filter((f) => f.endsWith(".jsonl")).map((f) => join(out, f))).map((r) => `${r.model}:${r.pass}`);
+  };
+  report("the reference harness runs reference.sh by default", [same(refRun(), ["reference:true"], "records")]);
+  report("the reference harness runs a named alternate", [same(refRun("--model", "reference-3"), ["reference-3:false"], "records")]);
+
+  // 3. OpenTelemetry, against an in-process OTLP receiver (docs/decisions/2026-11-22-harness-opentelemetry.md).
+  await telemetryTests({ env, results: join(tmp, "otel"), models: ["mock:scripted", routes.vercel.full] });
 } finally {
   server.close();
   rmSync(tmp, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);
+
+async function runEvals(args, env) {
+  const child = spawn(join(here, "..", "run"), args, { env, stdio: ["ignore", "ignore", "pipe"] });
+  let stderr = "";
+  child.stderr.on("data", (c) => (stderr += c));
+  const code = await new Promise((resolve) => child.on("close", resolve));
+  return { code, stderr };
+}
+
+async function telemetryTests({ env: baseEnv, results, models }) {
+  const GATEWAY_SECRET = "sk-gateway-secret-0123456789";
+  const COLLECTOR_SECRET = "otel-collector-secret-0123456789";
+  const OTEL_KEYS = Object.keys(process.env).filter((k) => k.startsWith("OTEL_") || k === "TRACEPARENT" || k === "EVALS_OTEL_CAPTURE_CONTENT");
+  const clean = Object.fromEntries(Object.entries(baseEnv).filter(([k]) => !OTEL_KEYS.includes(k)));
+  const secretEnv = { ...clean, ...Object.fromEntries(Object.values(base.gateways).map((gw) => [gw.keyEnv, GATEWAY_SECRET])) };
+  const caseArgs = (harness, ids, dir) => ["--harness", harness, ...models.flatMap((m) => ["--model", m]), "--cases", join(here, "cases"), "--case", ids, "--results", dir, "--reps", "1"];
+  const recordsIn = (dir) => existsSync(dir) ? readRecords(readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f))) : [];
+  const fullModels = models.map((m) => resolveModel(base, m));
+
+  // Off: an endpoint with OTEL_SDK_DISABLED=true sends nothing and adds no trace_id.
+  {
+    const rx = await startReceiver();
+    const dir = join(results, "off");
+    const r = await runEvals(caseArgs("direct", "mock-direct", dir), { ...secretEnv, OTEL_EXPORTER_OTLP_ENDPOINT: rx.url, OTEL_SDK_DISABLED: "true" });
+    await rx.close();
+    report("telemetry off: OTEL_SDK_DISABLED=true exports nothing", [
+      r.code !== 0 && `evals/run exited ${r.code}: ${r.stderr.slice(-500)}`,
+      same(rx.requests.length, 0, "OTLP requests"),
+      recordsIn(dir).some((x) => "trace_id" in x) && "a record has trace_id",
+      !recordsIn(dir).length && "no records",
+    ]);
+  }
+
+  // On: pi and direct, each its own trace, with the span tree, attributes, metrics, and trace_id.
+  const rx = await startReceiver();
+  const dir = join(results, "on");
+  const onEnv = { ...secretEnv, OTEL_EXPORTER_OTLP_ENDPOINT: rx.url, OTEL_EXPORTER_OTLP_HEADERS: `authorization=Bearer%20${COLLECTOR_SECRET}` };
+  for (const [harness, ids] of [["pi", "mock-agent,mock-direct"], ["direct", "mock-direct"]]) {
+    const r = await runEvals(caseArgs(harness, ids, dir), onEnv);
+    if (r.code !== 0) report(`telemetry on: evals/run --harness ${harness}`, [`exited ${r.code}: ${r.stderr.slice(-1000)}`]);
+  }
+  await rx.close();
+  const spans = rx.spans;
+  const byId = new Map(spans.map((s) => [s.spanId, s]));
+  const kids = (s) => spans.filter((c) => c.parentSpanId === s.spanId);
+  const recs = recordsIn(dir);
+  const runs = spans.filter((s) => s.name === "evals.run");
+  report("telemetry on: one evals.run root per invocation, on the pinned conventions", [
+    same(runs.length, 2, "evals.run spans"),
+    runs.some((s) => s.parentSpanId) && "evals.run has a parent",
+    spans.some((s) => s.schemaUrl !== `https://opentelemetry.io/schemas/${SEMCONV_VERSION}`) && "a span lacks the pinned schema URL",
+    !rx.requests.every((q) => q.headers.authorization === `Bearer ${COLLECTOR_SECRET}`) && "OTEL_EXPORTER_OTLP_HEADERS not sent",
+  ]);
+  report("telemetry on: every results line has its case span's trace_id", [
+    !recs.length && "no records",
+    ...recs.map((x) => {
+      const span = spans.find((s) => s.name === `evals.case ${x.case}` && s.attrs["evals.harness"] === x.harness && s.attrs["evals.model"] === x.model);
+      return !span ? `no case span for ${x.harness} ${x.model} ${x.case}` : x.trace_id !== span.traceId && `${x.harness} ${x.model} ${x.case}: trace_id ${x.trace_id}, span ${span.traceId}`;
+    }),
+  ]);
+  for (const m of fullModels) {
+    for (const [harness, id] of [["pi", "mock-agent"], ["pi", "mock-direct"], ["direct", "mock-direct"]]) {
+      const rec = recs.find((x) => x.harness === harness && x.model === m.full && x.case === id);
+      const c = spans.find((s) => s.name === `evals.case ${id}` && s.attrs["evals.harness"] === harness && s.attrs["evals.model"] === m.full);
+      const problems = [];
+      if (!c || !rec) {
+        report(`telemetry on: ${harness} ${m.full} ${id} span tree`, [!c && "no case span", !rec && "no record"]);
+        continue;
+      }
+      const a = c.attrs;
+      problems.push(
+        byId.get(c.parentSpanId)?.name !== "evals.run" && "case span isn't a child of evals.run",
+        same(a["evals.case.id"], id, "case ID"), same(a["evals.case.split"], rec.split, "split"),
+        same(a["evals.harness.version"], rec.harness_version, "harness version"),
+        same(a["gen_ai.request.model"], m.id, "requested model"), same(a["gen_ai.response.model"], rec.served_model, "served model"),
+        same(a["evals.pass"], rec.pass, "pass"), same(a["evals.score"], rec.score, "score"),
+        same(a["gen_ai.usage.input_tokens"], rec.tokens_in, "input tokens"), same(a["gen_ai.usage.output_tokens"], rec.tokens_out, "output tokens"),
+        same(a["evals.cost_usd"], rec.cost_usd, "cost"), same(a["evals.turns"], rec.turns, "turns"),
+      );
+      const chats = (parent) => kids(parent).filter((s) => s.attrs["gen_ai.operation.name"] === "chat");
+      if (harness === "direct") {
+        const [call] = chats(c);
+        problems.push(!call && "no chat span under the case", call && same(call.name, `chat ${m.id}`, "chat span name"),
+          call && same(call.attrs["gen_ai.usage.output_tokens"], rec.tokens_out, "chat output tokens"));
+      } else {
+        const [agent] = kids(c).filter((s) => s.name === "invoke_agent pi");
+        const turns = agent ? kids(agent).filter((s) => s.name === "pi.turn") : [];
+        const calls = turns.flatMap(chats);
+        const tools = turns.flatMap(kids).filter((s) => s.attrs["gen_ai.operation.name"] === "execute_tool");
+        problems.push(
+          !agent && "no invoke_agent pi span under the case",
+          same(kids(c).filter((s) => s.name === "invoke_agent pi").length, agent ? 1 : 0, "invoke_agent spans (loaded twice?)"),
+          same(turns.length, rec.turns, "pi.turn spans"),
+          same(calls.length, rec.turns, "chat spans"),
+          calls.some((s) => s.name !== `chat ${m.id}` || s.attrs["gen_ai.request.model"] !== m.id) && "a chat span names another model",
+          calls.reduce((n, s) => n + (s.attrs["gen_ai.usage.output_tokens"] ?? 0), 0) !== rec.tokens_out && "chat spans' output tokens don't add up to the record's",
+          !calls.every((s) => s.attrs["gen_ai.response.finish_reasons"]?.length) && "a chat span lacks finish reasons",
+          same(tools.map((s) => s.name), id === "mock-agent" ? ["execute_tool bash"] : [], "tool spans"),
+        );
+      }
+      report(`telemetry on: ${harness} ${m.full} ${id} span tree and attributes`, problems);
+    }
+  }
+  const metric = (name) => rx.metrics.filter((x) => x.name === name).at(-1);
+  const points = (x) => x?.sum?.dataPoints ?? x?.histogram?.dataPoints ?? [];
+  report("telemetry on: token and cost counters and a case duration histogram, by harness, model, and case", [
+    ...["evals.tokens", "evals.cost", "evals.case.duration"].map((n) => !metric(n) && `no ${n}`),
+    metric("evals.case.duration") && !metric("evals.case.duration").histogram && "evals.case.duration isn't a histogram",
+    ...["evals.tokens", "evals.cost", "evals.case.duration"].flatMap((n) => points(metric(n)).map((p) => {
+      const at = attrsOf(p.attributes);
+      return !(at["evals.harness"] && at["gen_ai.request.model"] && at["evals.case.id"]) && `${n} point lacks labels: ${JSON.stringify(at)}`;
+    })),
+  ]);
+  const bodies = rx.requests.map((q) => q.body).join("\n");
+  report("telemetry on: no prompt, completion, or tool content by default", [
+    ...["MOCK-BASH", "MOCK-REPLY", "echo ok"].map((t) => bodies.includes(t) && `exported "${t}"`),
+  ]);
+  report("telemetry on: no secrets in telemetry", [
+    bodies.includes(GATEWAY_SECRET) && "exported a gateway key",
+    bodies.includes(COLLECTOR_SECRET) && "exported the collector header",
+    /authorization/i.test(bodies) && "exported an authorization field",
+  ]);
+
+  // The content flag records prompts and completions.
+  {
+    const rx2 = await startReceiver();
+    const r = await runEvals(caseArgs("direct", "mock-direct", join(results, "content")), { ...secretEnv, OTEL_EXPORTER_OTLP_ENDPOINT: rx2.url, EVALS_OTEL_CAPTURE_CONTENT: "1" });
+    await rx2.close();
+    const all = rx2.requests.map((q) => q.body).join("\n");
+    report("telemetry: EVALS_OTEL_CAPTURE_CONTENT=1 records content, still without secrets", [
+      r.code !== 0 && `evals/run exited ${r.code}`,
+      !all.includes("MOCK-REPLY: 42") && "no prompt or completion in the export",
+      all.includes(GATEWAY_SECRET) && "exported a gateway key",
+    ]);
+  }
+
+  // An unreachable collector warns once and the run goes on.
+  {
+    const dead = join(results, "dead");
+    const r = await runEvals(caseArgs("direct", "mock-direct", dead), { ...secretEnv, OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:9" });
+    const warnings = r.stderr.split("\n").filter((l) => l.startsWith("telemetry:"));
+    report("telemetry: an unreachable collector never fails a run", [
+      r.code !== 0 && `evals/run exited ${r.code}`,
+      same(recordsIn(dead).filter((x) => x.pass).length, models.length, "graded passes"),
+      same(warnings.length, 1, "warnings"),
+    ]);
+  }
+
+  // Redaction: an attribute holding a credential from the environment never leaves the process.
+  {
+    const tel = createTelemetry({ serviceName: "t", scope: "t", env: { SOME_API_KEY: GATEWAY_SECRET, OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:9" }, warn: () => {} });
+    report("telemetry: attributes holding an environment credential are redacted", [
+      same(tel.redact(`Bearer ${GATEWAY_SECRET}`), "Bearer [REDACTED]", "redacted value"),
+    ]);
+  }
+}
+
+function compareTests() {
+  const dir = mkdtempSync(join(tmpdir(), "evals-compare-"));
+  try {
+    // One line per case and repetition, in the results format evals/run writes.
+    const rec = (model, kase, rep, pass, cost, split = "train", effort = null) => JSON.stringify({ case: kase, split, harness: "pi", model, route: "mock", effort, rep, status: "ok", pass, score: pass ? 1 : 0, cost_usd: cost });
+    const write = (name, lines) => {
+      writeFileSync(join(dir, name), lines.join("\n") + "\n");
+      return join(dir, name);
+    };
+    // B passes every case; A fails the first `wins` of them and passes the rest, at a tenth of B's cost unless `cheapB`.
+    const fixture = (name, { cases = 6, wins = cases, cheapB = false, extraA = false } = {}) => {
+      const ids = Array.from({ length: cases }, (_, i) => `case-${i + 1}`);
+      return write(name, [
+        ...ids.flatMap((c, i) => [1, 2].map((rep) => rec("mock:a", c, rep, i >= wins, 0.01, i === 0 ? "test" : "train"))),
+        ...ids.flatMap((c, i) => [1, 2].map((rep) => rec("mock:b", c, rep, true, cheapB ? 0.001 : 0.01, i === 0 ? "test" : "train"))),
+        ...(extraA ? [rec("mock:a", "only-a", 1, true, 0.01)] : []),
+      ]);
+    };
+    const run = (file, ...args) => {
+      try {
+        return { code: 0, out: execFileSync(join(here, "..", "report"), ["--compare", ...args, file], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) };
+      } catch (err) {
+        return { code: err.status, out: String(err.stdout) };
+      }
+    };
+    const allRow = (out) => out.split("\n").find((l) => l.startsWith("| all |"))?.split("|").map((c) => c.trim()) ?? [];
+
+    report("sign-flip p is 0.03125 for 6 cases one way and 0.0625 for 5", [
+      same(signFlipP([1, 1, 1, 1, 1, 1]).p, 0.03125, "6 cases"),
+      same(signFlipP([0.5, 1, 1, 1, 1, 0, 0]).p, 0.0625, "5 non-zero of 7"),
+    ]);
+    const many = signFlipP(Array.from({ length: 25 }, () => 1));
+    report("sign-flip uses a seeded Monte Carlo above 20 differing cases", [many.exact && "exact", many.p >= 0.001 && `p ${many.p}`, same(signFlipP(Array.from({ length: 25 }, () => 1)).p, many.p, "same p twice")]);
+
+    // Eight cases, three repetitions each; a variant fails every repetition of its first `fails` cases.
+    const variant = (label, fails) => ({ label, records: Array.from({ length: 24 }, (_, i) => ({ case: `case-${i % 8}`, pass: i % 8 >= fails, cost_usd: 0.01 })) });
+    const near = bestVariant([variant("near", 3), variant("clean", 0)]);
+    report("the pages call a variant better only when it significantly beats every other one", [
+      same(near.best, null, "3 of 8 cases differ"),
+      same([near.widest.top, near.widest.p, near.widest.nonZero], ["clean", 0.25, 3], "the widest gap"),
+      same(bestVariant([variant("far", 6), variant("clean", 0)]).best, "clean", "6 of 8 cases differ"),
+      same(bestVariant([variant("far", 6), variant("near", 3), variant("clean", 0)]).best, null, "one rival isn't beaten"),
+      same(bestVariant([variant("clean", 0), { label: "empty", records: [] }]).ran, 1, "variants without runs are skipped"),
+    ]);
+
+    const better = run(fixture("better.jsonl", { extraA: true }), "mock:a", "mock:b", "--gate");
+    report("6 cases all better: p = 0.0313, B better, and the gate passes", [
+      same(allRow(better.out).slice(2, 8), ["6", "0.0%", "100.0%", "+100.0 pts", "0.0313", "B better"], "all row"),
+      same(better.code, 0, "exit"),
+    ]);
+    report("unpaired cases are listed and left out", [
+      !better.out.includes("Only A ran (left out): only-a") && "only-a not listed",
+      same(allRow(better.out)[2], "6", "paired cases"),
+    ]);
+    report("train and test get their own rows", [
+      !/^\| train \| 5 \|/m.test(better.out) && "no train row with 5 cases",
+      !/^\| test \| 1 \|/m.test(better.out) && "no test row with 1 case",
+    ]);
+
+    const five = run(fixture("five.jsonl", { cases: 5 }), "mock:a", "mock:b", "--gate");
+    report("under 6 differing cases: a warning instead of a verdict, and the gate fails without a cost gap", [
+      !allRow(five.out)[7]?.startsWith("too few cases differ") && `verdict ${allRow(five.out)[7]}`,
+      same(five.code, 1, "exit"),
+      !five.out.includes("Gate failed: neither better nor cheaper") && five.out,
+    ]);
+
+    const cheap = run(fixture("cheap.jsonl", { cases: 8, wins: 0, cheapB: true }), "mock:a", "mock:b", "--gate");
+    const ratio = allRow(cheap.out)[10] ?? "";
+    report("a clear cost gap: the ratio's interval excludes 1, and the gate passes on cost", [
+      same(ratio, "0.10 [0.10, 0.10]", "ratio"),
+      same(allRow(cheap.out)[11], "B cheaper", "cost verdict"),
+      same(cheap.code, 0, "exit"),
+    ]);
+
+    const worse = run(fixture("worse.jsonl"), "mock:b", "mock:a", "--gate");
+    report("a significantly worse candidate fails the gate", [
+      same(allRow(worse.out)[7], "A better", "verdict"),
+      same(worse.code, 1, "exit"),
+      !worse.out.includes("significantly worse") && worse.out,
+    ]);
+
+    // Usage errors exit 2, apart from a failed gate: no runs for a side, or a side that mixes efforts.
+    const mixed = write("mixed.jsonl", [rec("mock:a", "case-1", 1, true, 0.01), rec("mock:a", "case-1", 2, true, 0.01, "train", "high"), rec("mock:b", "case-1", 1, true, 0.01)]);
+    report("usage errors exit 2", [
+      same(run(fixture("none.jsonl"), "mock:a", "mock:c", "--gate").code, 2, "no runs for B"),
+      same(run(mixed, "mock:a", "mock:b", "--gate").code, 2, "A at two efforts"),
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}

@@ -1,0 +1,16 @@
+# The MLflow view of committed eval and experiment results: `make mlflow` (specs/SPEC-2026-11-23-mlflow-eval-viewer.md).
+[project]
+name = "evals-mlflow"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["mlflow>=3.18.2"]
+
+[dependency-groups]
+dev = ["pytest>=9.2.0"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["."]
+addopts = "-q"
