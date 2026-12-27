@@ -12,11 +12,13 @@ RUN apt-get update \
 # Every harness harness/models.json pins with an npm package, as "<package>@<version>" words, so Harbor finds each at
 # its version and skips installing it.
 ARG HARNESS_PACKAGES
+# npm resolves everything those packages depend on as of this date (npmBefore in harness/models.json).
+ARG NPM_BEFORE
 # ca/ holds the CA of the proxy in front of this machine, if any (cloud sessions), for the downloads here only:
 # it isn't kept in the image, and evals/run mounts the current one into each container at run time.
 RUN --mount=type=bind,source=ca,target=/tmp/ca \
     if [ -f /tmp/ca/ca.crt ]; then export NODE_EXTRA_CA_CERTS=/tmp/ca/ca.crt; fi \
-  && npm install -g --no-audit --no-fund ${HARNESS_PACKAGES} \
+  && npm install -g --no-audit --no-fund --before="${NPM_BEFORE}" ${HARNESS_PACKAGES} \
   && npm cache clean --force
 
 # Harbor's installed agents source nvm before they run; the harnesses are already on PATH here.

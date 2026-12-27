@@ -201,13 +201,16 @@ export function tokenPrices(p) {
   return { input, output, cacheRead: Number.isFinite(read) && read > 0 ? read : input, cacheWrite: Math.max(input, Number.isFinite(write) ? write : 0) };
 }
 
-// npm packages are installed once per version under ~/.cache/ageone/tools; returns the install folder.
+// npm packages are installed once per version and npmBefore date under ~/.cache/ageone/tools; returns the install folder.
+// The version pins only the package itself: npm would take the newest release of everything it depends on. With --before,
+// it takes what was published by npmBefore (harness/models.json), so a release made since, bad or good, never gets in.
 export function ensurePackage({ package: pkg, version }) {
-  const prefix = join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "ageone", "tools", `${pkg.replace("/", "+")}@${version}`);
+  const { npmBefore } = loadConfig();
+  const prefix = join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "ageone", "tools", `${pkg.replace("/", "+")}@${version}-before-${npmBefore}`);
   if (!existsSync(join(prefix, "node_modules", ...pkg.split("/"), "package.json"))) {
     mkdirSync(prefix, { recursive: true });
     console.error(`installing ${pkg}@${version}`);
-    execFileSync("npm", ["install", "--prefix", prefix, "--no-save", "--no-audit", "--no-fund", `${pkg}@${version}`], { stdio: ["ignore", 2, 2] });
+    execFileSync("npm", ["install", "--prefix", prefix, "--no-save", "--no-audit", "--no-fund", `--before=${npmBefore}`, `${pkg}@${version}`], { stdio: ["ignore", 2, 2] });
   }
   return prefix;
 }

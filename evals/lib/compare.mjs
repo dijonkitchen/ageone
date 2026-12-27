@@ -113,6 +113,21 @@ export function compareCases(a, b, { split = null, seed = 42 } = {}) {
   return { split: split ?? "all", cases: pairs.length, pass, cost };
 }
 
+// Whether the two sides were asked and graded alike, by the case_hash evals/run records: the paired cases whose runs
+// carry more than one hash, and how many have a run from before hashes were recorded.
+export function caseVersions(recordsA, recordsB) {
+  const seen = new Map();
+  for (const [side, records] of [["a", recordsA], ["b", recordsB]]) for (const r of records) {
+    if (!seen.has(r.case)) seen.set(r.case, { sides: new Set(), hashes: new Set(), unknown: false });
+    const c = seen.get(r.case);
+    c.sides.add(side);
+    if (r.case_hash) c.hashes.add(r.case_hash);
+    else c.unknown = true;
+  }
+  const paired = [...seen].filter(([, c]) => c.sides.size === 2);
+  return { changed: paired.filter(([, c]) => c.hashes.size > 1).map(([id]) => id).sort(), unknown: paired.filter(([, c]) => c.unknown).length, paired: paired.length };
+}
+
 // Everything evals/report --compare prints: the cases only one side ran, then all cases, train, and test.
 export function compare(recordsA, recordsB, { seed = 42 } = {}) {
   const a = byCase(recordsA);
@@ -121,6 +136,7 @@ export function compare(recordsA, recordsB, { seed = 42 } = {}) {
     onlyA: [...a.keys()].filter((id) => !b.has(id)).sort(),
     onlyB: [...b.keys()].filter((id) => !a.has(id)).sort(),
     reps: { a: minReps(a), b: minReps(b) },
+    versions: caseVersions(recordsA, recordsB),
     splits: [null, "train", "test"].map((split) => compareCases(a, b, { split, seed })),
   };
 }
@@ -178,6 +194,9 @@ export function compareText(result, labelA, labelB) {
     if (result.onlyB.length) lines.push(`Only B ran (left out): ${result.onlyB.join(", ")}`);
     lines.push("");
   }
+  const { changed, unknown, paired } = result.versions;
+  if (changed.length) lines.push(`The prompt, setup, or grader differs between runs of: ${changed.join(", ")}. A difference there may not be the model's.`, "");
+  if (unknown) lines.push(`${unknown} of ${paired} paired cases have runs with no case hash, so this can't tell whether both sides were asked and graded alike.`, "");
   lines.push(
     "| Cases | Paired | Pass rate A | Pass rate B | Difference (B - A) | p (sign-flip) | Pass rate verdict | Cost per pass A | Cost per pass B | Ratio B / A [95% CI] | Cost verdict |",
     "|---|---|---|---|---|---|---|---|---|---|---|",
