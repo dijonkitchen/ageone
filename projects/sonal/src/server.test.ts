@@ -59,6 +59,9 @@ describe("server", () => {
 		const others: Record<string, string>[] = [
 			{ "Sec-Fetch-Site": "cross-site" },
 			{ "Sec-Fetch-Site": "same-site" },
+			// Browsers too old for Sec-Fetch-Site.
+			{ Referer: "https://evil.example/" },
+			{ Origin: "https://evil.example" },
 			// A site whose domain name points at this machine.
 			{ Host: "evil.example", "Sec-Fetch-Site": "same-origin" },
 		];
@@ -70,7 +73,11 @@ describe("server", () => {
 
 	test("analyzes for its own page, a typed address, and local tools", async () => {
 		const own: Record<string, string>[] = [
-			{ Host: `localhost:${server.port}`, "Sec-Fetch-Site": "same-origin" },
+			{
+				Host: `localhost:${server.port}`,
+				Referer: `http://localhost:${server.port}/`,
+				"Sec-Fetch-Site": "same-origin",
+			},
 			{ "Sec-Fetch-Site": "none" },
 			{},
 		];

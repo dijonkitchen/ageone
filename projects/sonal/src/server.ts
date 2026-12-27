@@ -6,12 +6,18 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
 /**
  * Whether a request comes from this server's own page, a typed address, or a local tool
  * (which sends no browser headers), not from another site open in the same browser. The
- * host check stops a site that points its own domain name at this machine.
+ * host check stops a site that points its own domain name at this machine, and the Referer
+ * check covers browsers too old to send Sec-Fetch-Site.
  */
 export const fromOwnPage = (request: Request): boolean => {
+	const url = new URL(request.url);
 	const site = request.headers.get("sec-fetch-site");
+	const from = request.headers.get("referer") ?? request.headers.get("origin");
 	return (
-		LOCAL_HOSTS.has(new URL(request.url).hostname) &&
+		LOCAL_HOSTS.has(url.hostname) &&
+		(from === null ||
+			from === url.origin ||
+			from.startsWith(`${url.origin}/`)) &&
 		(site === null || site === "same-origin" || site === "none")
 	);
 };
