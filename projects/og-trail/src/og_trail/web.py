@@ -35,9 +35,13 @@ class GameStore:
         with self._lock:
             return self._games.get(game_id)
 
-    def submit(self, game: Game, value: str) -> None:
+    def view(self, game: Game) -> dict[str, Any]:
         with self._lock:
-            game.submit(value)
+            return game.view().to_dict()
+
+    def submit(self, game: Game, value: str) -> dict[str, Any]:
+        with self._lock:
+            return game.submit(value).to_dict()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -54,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
             game = self.store.get(parts[2])
             if game is None:
                 return self._json(HTTPStatus.NOT_FOUND, {"error": "No such game."})
-            return self._json(HTTPStatus.OK, {"id": parts[2], "view": game.view().to_dict()})
+            return self._json(HTTPStatus.OK, {"id": parts[2], "view": self.store.view(game)})
         return self._json(HTTPStatus.NOT_FOUND, {"error": "Not found."})
 
     def do_POST(self) -> None:
@@ -66,21 +70,25 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(HTTPStatus.BAD_REQUEST, {"error": "Body must be JSON."})
         if parts == ["api", "games"]:
             seed = body.get("seed")
-            game_id, game = self.store.create(int(seed) if seed is not None else None)
-            return self._json(HTTPStatus.CREATED, {"id": game_id, "view": game.view().to_dict()})
+            try:
+                seed = int(seed) if seed is not None else None
+            except (TypeError, ValueError, OverflowError):
+                return self._json(HTTPStatus.BAD_REQUEST, {"error": "Seed must be a number."})
+            game_id, game = self.store.create(seed)
+            return self._json(HTTPStatus.CREATED, {"id": game_id, "view": self.store.view(game)})
         if len(parts) == 4 and parts[:2] == ["api", "games"] and parts[3] == "input":
             found = self.store.get(parts[2])
             if found is None:
                 return self._json(HTTPStatus.NOT_FOUND, {"error": "No such game."})
             game = found
             try:
-                self.store.submit(game, str(body.get("value", "")))
+                view = self.store.submit(game, str(body.get("value", "")))
             except InvalidInput as exc:
                 return self._json(
                     HTTPStatus.BAD_REQUEST,
-                    {"error": str(exc), "id": parts[2], "view": game.view().to_dict()},
+                    {"error": str(exc), "id": parts[2], "view": self.store.view(game)},
                 )
-            return self._json(HTTPStatus.OK, {"id": parts[2], "view": game.view().to_dict()})
+            return self._json(HTTPStatus.OK, {"id": parts[2], "view": view})
         return self._json(HTTPStatus.NOT_FOUND, {"error": "Not found."})
 
     # --------------------------------------------------------------- helpers

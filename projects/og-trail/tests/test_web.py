@@ -90,6 +90,13 @@ def test_malformed_json_is_a_400(server):
     assert err.value.code == 400
 
 
+@pytest.mark.parametrize("seed", ["abc", [], {}, float("inf")])
+def test_a_seed_that_is_not_a_number_is_a_400(server, seed):
+    status, body, _ = call(server, "/api/games", {"seed": seed})
+    assert status == 400
+    assert "Seed" in body["error"]
+
+
 def test_unknown_route_is_a_404(server):
     with pytest.raises(urllib.error.HTTPError) as err:
         urllib.request.urlopen(server + "/nothing-here")

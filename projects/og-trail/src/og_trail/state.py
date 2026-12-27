@@ -54,6 +54,7 @@ class View:
     choices: list[Choice] = field(default_factory=list)
     status: dict[str, Any] = field(default_factory=dict)
     log: list[str] = field(default_factory=list)
+    logged: int = 0  # messages ever logged, since ``log`` keeps only the latest
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -99,6 +100,7 @@ class GameState:
     cause_of_death: str | None = None
     epitaph: str | None = None
     log: list[str] = field(default_factory=list)
+    logged: int = 0
     rng_state: list[Any] | None = None
 
     @property
@@ -115,6 +117,7 @@ class GameState:
 
     def say(self, *messages: str) -> None:
         self.log.extend(messages)
+        self.logged += len(messages)
         del self.log[:-LOG_LIMIT]
 
     def to_dict(self) -> dict[str, Any]:

@@ -6,6 +6,8 @@
 
 2026-11-21: Amended by Claude: the LLM player goes through the gateway in `harness/models.json`, after the repo moved to Vercel AI Gateway with OpenRouter one setting away ([model gateway decision](../../../../docs/decisions/2026-11-12-model-gateway.md)).
 
+2026-12-27: Amended by Claude, at JC's request to fix the terminal's missing messages: a view counts every message logged, because the log keeps only the latest 12.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -46,6 +48,7 @@ The old repo's stack still holds: Python 3.11+, uv, ruff, pytest, and the standa
 
 - **Engine and content**: carried over from the old repo, since the spec asks for its content: `engine.py` (rules), `state.py` (`GameState`, `View`, `Choice`), and data in `content.py`, `events.py`, and `landmarks.py`.
 - **Frontends**: `cli.py` for the terminal and `web.py` plus `static/index.html` for the browser, both over `Game.view()`/`Game.submit()`.
+  `View.log` holds the latest 12 messages and `View.logged` counts all of them, so a frontend can tell which are new.
 - **Players**: `players.py`, new here.
   A player sees only a `View` and answers with a string, as a frontend would.
   The LLM player reads its model by role from the root [`harness/models.json`](../../../../harness/models.json) (default `cheap`) and posts to the gateway that file sets with `urllib` and that gateway's privacy settings, so it adds no dependency.

@@ -57,7 +57,7 @@ def render(view: View, fresh_log: list[str]) -> str:
 
 def _resolve(view: View, raw: str) -> str:
     raw = raw.strip()
-    if view.input_type == "choice" and raw.isdigit():
+    if view.input_type == "choice" and raw.isdecimal():
         index = int(raw) - 1
         if 0 <= index < len(view.choices):
             return view.choices[index].id
@@ -71,11 +71,12 @@ def play(
     save_path: Path | None = None,
 ) -> Game:
     read = read or input
-    shown = len(game.state.log)
+    shown = game.view().logged
     while True:
         view = game.view()
-        write(render(view, view.log[shown:]))
-        shown = len(view.log)
+        fresh = view.logged - shown
+        write(render(view, view.log[-fresh:] if fresh else []))
+        shown = view.logged
         if view.input_type == "none":
             write("\nThanks for playing.")
             return game

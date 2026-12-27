@@ -265,7 +265,7 @@ def prompt(view: View, error: str | None = None) -> str:
 def parse_answer(view: View, text: str) -> str:
     answer = text.strip().splitlines()[0] if text.strip() else ""
     answer = answer.strip().strip("`'\"").strip()
-    if view.input_type == "choice" and answer.isdigit():
+    if view.input_type == "choice" and answer.isdecimal():
         index = int(answer) - 1
         if 0 <= index < len(view.choices):
             return view.choices[index].id

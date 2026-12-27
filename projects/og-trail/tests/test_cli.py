@@ -2,9 +2,10 @@ import json
 
 from og_trail import cli
 from og_trail.engine import Game
-from og_trail.state import TOTAL_MILES
+from og_trail.players import RulePlayer
+from og_trail.state import LOG_LIMIT, TOTAL_MILES
 
-from .conftest import on_the_trail
+from .conftest import new_game, on_the_trail
 
 
 def scripted(*answers: str):
@@ -79,3 +80,30 @@ def test_main_runs_a_scripted_terminal_game(monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     assert cli.main(["--seed", "3"]) == 0
     assert "OG Trail" in capsys.readouterr().out
+
+
+def test_every_message_is_shown_once_in_a_long_game():
+    """The state's log keeps only the latest messages, so its length can't say what is new."""
+    game = on_the_trail(seed=3)
+    player = RulePlayer()
+    logged: list[str] = []
+    say = game.state.say
+
+    def record(*messages: str) -> None:
+        logged.extend(messages)
+        say(*messages)
+
+    game.state.say = record  # type: ignore[method-assign]
+    out: list[str] = []
+    cli.play(game, read=lambda prompt: player.choose(game.view()), write=out.append)
+    shown = [line[4:] for screen in out for line in screen.splitlines() if line[:4] == "  * "]
+    assert len(logged) > LOG_LIMIT * 2
+    assert shown == logged
+
+
+def test_a_digit_that_is_not_decimal_is_refused():
+    out: list[str] = []
+    game = new_game()
+    cli.play(game, read=scripted("\u00b2", "buy:meds", "\u00b2", "quit"), write=out.append)
+    assert any("not one of the choices" in line for line in out)
+    assert any("whole number" in line for line in out)

@@ -53,6 +53,7 @@ class Game:
         view = builder()
         view.status = self.status()
         view.log = list(self.state.log)
+        view.logged = self.state.logged
         return view
 
     def submit(self, value: str) -> View:
@@ -61,7 +62,7 @@ class Game:
         if view.input_type == "choice":
             if value not in {c.id for c in view.choices}:
                 raise InvalidInput(f"'{value}' is not one of the choices.")
-        elif view.input_type == "number" and not value.isdigit():
+        elif view.input_type == "number" and not value.isdecimal():
             raise InvalidInput("Please enter a whole number.")
         handler: Callable[[str], None] = getattr(self, f"_submit_{self.state.phase}")
         handler(value)

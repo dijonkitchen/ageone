@@ -108,6 +108,7 @@
   const LANDMARKS = [[200,"Paycheck"],[400,"Loans"],[600,"Costco"],[800,"Enroll"],[1000,"Chat"],[1200,"Target"],[1400,"Layoff"],[1600,"Scroll"],[1800,"Lease"]];
   let gameId = null;
   let view = null;
+  let busy = false; // one answer at a time, so a double click can't advance twice
 
   async function api(path, body) {
     const res = await fetch("/api/games" + path, {
@@ -137,10 +138,18 @@
   }
 
   async function submit(value) {
-    $("error").textContent = "";
-    const { ok, data } = await api("/" + gameId + "/input", { value });
-    if (!ok) { $("error").textContent = data.error || "That didn't work."; }
-    if (data.view) render(data.view);
+    if (busy) return;
+    busy = true;
+    const id = gameId;
+    try {
+      $("error").textContent = "";
+      const { ok, data } = await api("/" + id + "/input", { value });
+      if (id !== gameId) return; // a new game started meanwhile
+      if (!ok) { $("error").textContent = data.error || "That didn't work."; }
+      if (data.view) render(data.view);
+    } finally {
+      busy = false;
+    }
   }
 
   function el(tag, cls, text) {

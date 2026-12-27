@@ -158,6 +158,7 @@ def test_parse_answer_accepts_ids_numbers_and_quotes() -> None:
     assert parse_answer(view, "`b`\nbecause") == "b"
     assert parse_answer(view, "2") == "b"
     assert parse_answer(view, "") == ""
+    assert parse_answer(view, "\u00b2") == "\u00b2"
 
 
 def test_prompt_lists_choice_ids_and_errors() -> None:
