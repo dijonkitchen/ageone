@@ -112,7 +112,7 @@ test("explains error statuses and answers that aren't feeds", async () => {
 	).toContain("JSON");
 	expect(await why(body("<opml></opml>"))).toContain("not a feed: <opml>");
 	expect(
-		await why(body("<!DOCTYPE html><html><body>Hi</body></html>")),
+		await why(body("<!-- hi -->\n<!DOCTYPE html><html><body>Hi</body></html>")),
 	).toContain("web page, not a feed");
 });
 
@@ -137,4 +137,15 @@ test("finds the feed a web page names", async () => {
 	).catch((e) => e);
 	expect(error).toBeInstanceOf(PageError);
 	expect(error.feed).toBe("https://a.example/atom.xml?a=1&b=2");
+});
+
+test("an answer made to be slow to read doesn't freeze the page", async () => {
+	const start = performance.now();
+	const hostile = [
+		`<!--${"--><!--".repeat(30_000)}`,
+		`<html>${"<link".repeat(200_000)}`,
+	];
+	for (const text of hostile)
+		await why(site(() => new Response(text))[0], "https://a.example/");
+	expect(performance.now() - start).toBeLessThan(2000);
 });

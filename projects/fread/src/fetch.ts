@@ -35,7 +35,7 @@ export class PageError extends Error {
 
 /** The feed a web page names in a <link rel="alternate">, as browsers and other readers find it. */
 export function feedInPage(html: string, base: string): string | null {
-	for (const [tag] of html.matchAll(/<link\b[^>]*>/gi)) {
+	for (const [tag] of html.matchAll(/<link\b[^<>]*>/gi)) {
 		const attr = (name: string) => {
 			const m = new RegExp(
 				`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`,
@@ -56,6 +56,17 @@ export function feedInPage(html: string, base: string): string | null {
 		}
 	}
 	return null;
+}
+
+/** The text after any leading space and comments. A regular expression for this can be made to backtrack for ages. */
+function afterComments(text: string): string {
+	let rest = text.trimStart();
+	while (rest.startsWith("<!--")) {
+		const end = rest.indexOf("-->", 4);
+		if (end < 0) return "";
+		rest = rest.slice(end + 3).trimStart();
+	}
+	return rest;
 }
 
 function httpProblem(status: number): string {
@@ -118,7 +129,7 @@ export async function fetchFeed(
 	try {
 		return parseFeed(text, url);
 	} catch (error) {
-		if (/^\s*(<!--[\s\S]*?-->\s*)*<(!doctype\s+html|html)\b/i.test(text))
+		if (/^<(!doctype\s+html|html)\b/i.test(afterComments(text)))
 			throw new PageError(feedInPage(text, direct));
 		if (/^\s*\{/.test(text))
 			throw new Error(
