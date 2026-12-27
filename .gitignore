@@ -9,8 +9,16 @@ devenv.local.yaml
 # Obsidian vault settings (see docs/decisions/2026-09-28-obsidian-and-llm-wiki.md)
 .obsidian/
 
-# Built eval and benchmark pages (site/build)
-_site/
+
+# Eval transcripts stay local (evals/results/ and experiments/*/results/); only results lines are committed
+**/results/transcripts/
 
 # Packages pi installs for this project from .pi/settings.json (pi writes its own .gitignore there)
 .pi/npm/
+
+# The scratch MLflow store `make mlflow` rebuilds from committed results (evals/README.md#mlflow)
+/.mlflow/
+
+# Harbor's locked environment and what evals/run builds for it: tasks, job folders, image contexts (evals/lib/harbor.mjs)
+/evals/harbor/.venv/
+/evals/harbor/build/

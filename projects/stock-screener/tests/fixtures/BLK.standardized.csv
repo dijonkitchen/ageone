@@ -92,7 +92,7 @@ fiscal_year,period_ending,statement,tag,value,unit,currency,source
 2023,2023-12-31,income_statement,total_operating_income,6275000000.0,monetary,USD,us-gaap:OperatingIncomeLoss
 2023,2023-12-31,income_statement,total_other_income,880000000.0,monetary,USD,us-gaap:NonoperatingIncomeExpense
 2023,2023-12-31,income_statement,total_pretax_income,7155000000.0,monetary,USD,us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest
-2023,2023-12-31,income_statement,total_revenue,11012000000.0,monetary,USD,us-gaap:Revenues
+2023,2023-12-31,income_statement,total_revenue,17859000000.0,monetary,USD,"operating_revenue: operating income plus expenses matches it, not the Revenues tag"
 2023,2023-12-31,income_statement,weighted_ave_basic_shares_os,149327558.0,shares,USD,us-gaap:WeightedAverageNumberOfSharesOutstandingBasic
 2023,2023-12-31,income_statement,weighted_ave_diluted_shares_os,150706451.0,shares,USD,us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding
 2024,2024-12-31,balance_sheet,accounts_receivable,4304000000.0,monetary,USD,us-gaap:AccountsReceivableNet

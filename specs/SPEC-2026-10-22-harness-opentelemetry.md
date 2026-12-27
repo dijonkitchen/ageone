@@ -4,7 +4,7 @@ Lets [`evals/run`](../evals/README.md) and [`harness/pi`](../harness/README.md) 
 It adds to the JSONL transcripts from [SPEC-2026-10-05-eval-hillclimbing](SPEC-2026-10-05-eval-hillclimbing.md) and does not replace them: transcripts stay the record for grading and tuning, and traces are for finding where time and money go.
 
 It is off by default and repo-wide only for the harness and evals.
-Projects add their own telemetry in their own specs if they grow a long-running service; the volatility project needs none, since MLflow tracing already exports OTLP ([MLflow docs](https://mlflow.org/docs/latest/genai/tracing/opentelemetry/export/)).
+Projects add their own telemetry in their own specs if they grow a long-running service; [mle-lab](../projects/mle-lab/specs/SPEC-2026-10-16-mle-lab.md), the ERCOT demand lab, needs none, since MLflow tracing already exports OTLP ([MLflow docs](https://mlflow.org/docs/latest/genai/tracing/opentelemetry/export/)).
 
 ## Functional requirements
 
@@ -30,7 +30,9 @@ Projects add their own telemetry in their own specs if they grow a long-running 
 - No secrets in telemetry: API keys, `Authorization` headers, and environment values are never attributes; a test checks this against the mock provider.
 - The sandbox rules hold: harnesses get only the OTLP and `TRACEPARENT` variables added to their allowlist, never collector credentials beyond an `OTEL_EXPORTER_OTLP_HEADERS` the user sets.
 - Off costs nothing: with telemetry off, `evals/run` loads no OpenTelemetry code and its run time and results are unchanged.
-- OpenTelemetry packages are pinned devDependencies of the runner, loaded only when telemetry is on, since only one OpenTelemetry SDK can own a process.
+- OpenTelemetry code is loaded only when telemetry is on, since only one OpenTelemetry SDK can own a process.
+  It is either pinned devDependencies of the runner or a small exporter of our own with no dependencies; the decision record says which.
+  (Amended 2026-11-22 from "OpenTelemetry packages are pinned devDependencies of the runner": the runner has no package install step today, see [Harness OpenTelemetry](../docs/decisions/2026-11-22-harness-opentelemetry.md).)
 - Telemetry failures never fail a run: an unreachable collector logs one warning and the run goes on.
 
 ## Definition of done
