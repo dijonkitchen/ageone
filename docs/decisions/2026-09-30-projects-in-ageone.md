@@ -12,6 +12,8 @@
 
 2026-12-24: Amended by Claude, at JC's request: posse-bliki moves to the projects left out, since its spec was dropped on 2026-10-23 ([#47](https://github.com/dijonkitchen/ageone/pull/47)).
 
+2026-12-26: Amended by Claude, at JC's request: roi restarts inside the stock screener, not in its own folder ([Combine roi into the Stock Screener](../../projects/stock-screener/docs/decisions/2026-12-26-combine-roi.md)).
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -83,7 +85,8 @@ Projects included, and why others aren't:
 
 | Included | Old repo |
 |---|---|
-| connect6, og-trail, simplefit, fite, aiprofile, needle, roi, fread, sonal, llm-from-scratch | JC's own code, with work to continue |
+| connect6, og-trail, simplefit, fite, aiprofile, needle, fread, sonal, llm-from-scratch | JC's own code, with work to continue |
+| roi, inside `projects/stock-screener/` | JC's own code; it overlapped with the stock screener |
 | `skills/prompt-injection-prevention` | JC's own skill, shared by projects that read untrusted text |
 
 | Left out | Why |

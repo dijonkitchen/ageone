@@ -94,7 +94,7 @@ function baseImage(config, net) {
   const dir = join(HARBOR_DIR, "image");
   const dockerfile = readFileSync(join(dir, "Dockerfile"), "utf8");
   const packages = Object.values(config.harnesses).filter((h) => h.package).map((h) => `${h.package}@${h.version}`).sort();
-  const args = { NODE_IMAGE, HARNESS_PACKAGES: packages.join(" ") };
+  const args = { NODE_IMAGE, HARNESS_PACKAGES: packages.join(" "), NPM_BEFORE: config.npmBefore };
   const tag = `ageone-evals-base:${digest(dockerfile, JSON.stringify(args))}`;
   const ctx = freshDir(join(BUILD_DIR, "context", "base"));
   writeFileSync(join(ctx, "Dockerfile"), dockerfile);
@@ -188,6 +188,15 @@ RUN --mount=type=bind,source=case,target=/tmp/ageone/case --mount=type=bind,sour
   return buildImage(tag, ctx, { args: { SNAPSHOT: snapshot, EVAL_TODAY: today }, net });
 }
 
+// The commit the agent starts from, read from the image before any agent runs, so grading never asks the agent's own
+// history where it began (evals/lib/check.sh).
+export function startCommit(image) {
+  const r = docker(["run", "--rm", "--network", "none", "--entrypoint", "git", image, "-C", "/app", "rev-parse", "HEAD"]);
+  const sha = r.stdout?.trim();
+  if (r.status !== 0 || !/^[0-9a-f]{40}$/.test(sha)) throw new Error(`can't read the starting commit of ${image}: ${r.stderr || r.stdout}`);
+  return sha;
+}
+
 // ---- Tasks ----
 
 const toml = (v) => (typeof v === "string" ? JSON.stringify(v) : String(v));
@@ -203,11 +212,12 @@ cd /app
 `;
 }
 
-const TEST_SH = (today) => `#!/bin/bash
+const TEST_SH = (today, start) => `#!/bin/bash
 # Written by evals/run (evals/lib/harbor.mjs): grades the agent's work in /app with the case's check.sh and writes
 # Harbor's reward, 1 for a pass (exit 0) and 0 for a failure, keeping the grader's output for the results line.
 set -u
-${scriptPrelude("/tests", today)}export EVAL_OUTPUT="$(mktemp)"
+${scriptPrelude("/tests", today)}export EVAL_START=${start}
+export EVAL_OUTPUT="$(mktemp)"
 node /tests/lib/final-message.mjs /logs/agent/trajectory.json > "$EVAL_OUTPUT" 2>/dev/null || true
 if timeout ${GRADER_TIMEOUT_SEC} bash "$CASE_DIR/check.sh" > /logs/verifier/grader.txt 2>&1; then echo 1; else echo 0; fi > /logs/verifier/reward.txt
 `;
@@ -233,7 +243,7 @@ function link(from, to) {
   }
 }
 
-export function writeTask(dir, { caseDef, image, today, repoTar, solution, env }) {
+export function writeTask(dir, { caseDef, image, start, today, repoTar, solution, env }) {
   mkdirSync(join(dir, "tests", "lib"), { recursive: true });
   const envLines = Object.entries(env).map(([k, v]) => `${k} = ${toml(v)}`).join("\n");
   writeFileSync(join(dir, "task.toml"), `# Written by evals/run from ${relative(ROOT, caseDef.dir)}; see evals/lib/harbor.mjs.
@@ -254,7 +264,7 @@ workdir = "/app"
 ${envLines}
 `);
   writeFileSync(join(dir, "instruction.md"), caseDef.prompt);
-  writeFileSync(join(dir, "tests", "test.sh"), TEST_SH(today), { mode: 0o755 });
+  writeFileSync(join(dir, "tests", "test.sh"), TEST_SH(today, start), { mode: 0o755 });
   cpSync(caseDef.dir, join(dir, "tests", "case"), { recursive: true });
   cpSync(join(ROOT, "evals", "lib", "check.sh"), join(dir, "tests", "lib", "check.sh"));
   writeFileSync(join(dir, "tests", "lib", "final-message.mjs"), FINAL_MESSAGE);
@@ -375,10 +385,14 @@ export function prepare({ config, runs, solution, today, net, runId, extraEnv = 
   const images = new Map();
   for (const run of runs) {
     const { caseDef, rep } = run;
-    if (!images.has(caseDef.id)) images.set(caseDef.id, caseImage(snap.tag, caseDef, today, net));
+    if (!images.has(caseDef.id)) {
+      const tag = caseImage(snap.tag, caseDef, today, net);
+      images.set(caseDef.id, { tag, start: startCommit(tag) });
+    }
+    const { tag: image, start } = images.get(caseDef.id);
     run.task = `${caseDef.id}-r${rep}`;
     writeTask(join(tasksDir, run.task), {
-      caseDef, image: images.get(caseDef.id), today, repoTar: snap.tar, solution,
+      caseDef, image, start, today, repoTar: snap.tar, solution,
       env: { EVALS_MAX_TURNS: String(caseDef.maxTurns), ...extraEnv(run) },
     });
   }
