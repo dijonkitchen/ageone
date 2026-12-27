@@ -1,6 +1,6 @@
 # Priorities
 
-updated_at: 2026-12-26
+updated_at: 2026-12-27
 
 Table of specs, listing their ID, dependency (if any), priority, description, difficulty, and status.
 Priority 1 is the highest.

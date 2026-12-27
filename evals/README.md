@@ -47,7 +47,8 @@ One folder per case in `cases/`, named by its kebab-case ID:
 - Anything else in the folder, such as fixtures or a Node grader, is for these scripts.
 
 Each run gets a fresh container holding a copy of the repo's tracked and new files without any eval case folder (anything holding a `case.json`, including experiments' cases) or results folder (`evals/results/` and `experiments/*/results/`), so no model can read the graders, reference solutions, or earlier answers and grader notes.
-The copy is committed to its own Git history as `base`, then the case's `setup.sh` as `setup`, so graders can diff against the start, `$start` in `lib/check.sh`, which stays put if the model commits its own work.
+The copy is committed to its own Git history as `base`, then the case's `setup.sh` as `setup`, so graders can diff against the start, `$start` in `lib/check.sh`.
+The runner reads that commit from the image before the model starts and names it to the grader as `EVAL_START`, so it stays put whatever the model does to its history: commit, amend, squash, or start over.
 Nothing from the machine is in the container besides the route's key, search API keys, and the proxy settings and CA bundle a cloud session needs.
 The grader runs in the same container after the agent finishes: Harbor uploads `check.sh`, a copy of the case folder (`$CASE_DIR`), `lib/check.sh` (`$EVALS_LIB`), and a copy of the repo snapshot (`$REPO_ROOT`) only then, and a pass is Harbor's reward.
 Direct cases get an empty directory.
@@ -63,8 +64,11 @@ Add a case for every task a model fails, and turn completed tasks into regressio
 ## Results
 
 `results/<date>-<harness>-<model>.jsonl` holds one JSON line per case, model, and repetition:
-`case` and its `split`, `pass`, `score`, `tokens_in` (cache reads and writes included), `tokens_out`, `cache_read`, `cost_usd`, `turns`, `wall_ms`, the `served_model` reported by the provider, `harness` and `harness_version`, `runner` (`harbor@<version>`, or `local` for a single-call case, which runs on this machine), `date`, `commit`, and `dirty`, `transcript`, plus `experiment` and `variant` for [SPEC-2026-09-27-eval-benchmark-pages](../specs/SPEC-2026-09-27-eval-benchmark-pages.md) pages.
+`case`, its `case_hash` and `split`, `pass`, `score`, `tokens_in` (cache reads and writes included), `tokens_out`, `cache_read`, `cost_usd`, `turns`, `wall_ms`, the `served_model` reported by the provider, `harness` and `harness_version`, `runner` (`harbor@<version>`, or `local` for a single-call case, which runs on this machine), `date`, `commit`, and `dirty`, `transcript`, plus `experiment` and `variant` for [SPEC-2026-09-27-eval-benchmark-pages](../specs/SPEC-2026-09-27-eval-benchmark-pages.md) pages.
 `model` includes its route (`vercel:anthropic/claude-sonnet-5`), and `route`, `role`, and `effort` are recorded too.
+`case_hash` is a short hash of the case folder (without its reference solutions) and `lib/check.sh`: what the model was asked and how it was graded, which `commit` can't say when `dirty` is true.
+Lines from before 2026-12-27 don't have it.
+A single-call run also keeps the model's answer as `output`, unless its case is held out, so anyone can grade it again; agent transcripts are too large to commit.
 A later run on the same day appends to the same file, and any later run numbers its repetitions after the graded ones already in the folder for that harness, model, and variant, whatever their day, so `--reps 2` after a one-repetition run adds repetitions 2 and 3; a repetition that couldn't be graded keeps its number when it runs again.
 
 Every run also saves its transcript (the pi session JSONL, Claude Code's stream-json output, the direct request and response, or the reference script's output) to `results/transcripts/<start time>-<harness>-<model>/<case>-<rep>.<ext>`, which is git-ignored; `transcript` is that path relative to the results folder.
@@ -116,6 +120,7 @@ New cases default to `train`; put a new case in `test` only before anyone has re
 `evals/report --compare <A> <B>` pairs two sets of graded runs by case and prints, for all cases, `train`, and `test`:
 each side's pass rate, the difference (B minus A) with its sign-flip p-value (exact up to 20 cases that differ, a seeded Monte Carlo of 100,000 flips above that), each side's cost per passed task, and the ratio B over A with a 95% interval from 10,000 case resamples.
 Each side is a role, a `creator/model` ID, a `<route>:<model>` ID, or a results file; a model side takes its runs in `--harness` (default `pi`) with no variant unless `--variant` is given, and `--harness-b` and `--variant-b` set them for B alone.
+It names the cases whose `case_hash` differs between runs, where a difference may come from the prompt or grader instead of the model, and counts the cases with runs too old to tell.
 Cases only one side ran are listed and left out, and a model side whose runs span more than one effort is refused: compare its results files instead.
 With fewer than 6 cases that differ, no pass-rate result can reach p < 0.05, so it says so instead of giving a verdict.
 A fixed seed means the same results always print the same numbers.
