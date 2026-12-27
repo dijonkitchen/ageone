@@ -11,6 +11,7 @@ bun run build   # static bundle in dist/ (no LLM player without the server)
 ```
 
 The LLM player in the browser sends its turns to the local server's `/api/chat`, which uses the `cheap` role and the gateway's key (`AI_GATEWAY_API_KEY` by default) from the server's environment, so the key never reaches the page.
+The server listens on this machine only and refuses model calls from other sites' pages, since each call spends the key's credit.
 Without a key, the LLM side forfeits on its first turn.
 
 ## Players

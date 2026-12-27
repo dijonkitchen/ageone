@@ -131,6 +131,15 @@ stable IDs. Tests reference these IDs (see `test/`).
   `GameClient` over the pure core and SHALL reject illegal moves with the
   same reasons as the core.
 
+### REQ-SERVER — Local web server
+
+- **AC-SERVER-1** — THE SYSTEM SHALL serve the web UI and the LLM player's
+  model calls on the loopback address only, so other machines can't reach
+  them.
+- **AC-SERVER-2** — WHEN a model call comes from another site's page or
+  under a host name that isn't local, THE SYSTEM SHALL refuse it without
+  calling the model.
+
 ## 4. Non-functional requirements
 
 - **NFR-1 (Maintainability)** — The core is pure TypeScript with no

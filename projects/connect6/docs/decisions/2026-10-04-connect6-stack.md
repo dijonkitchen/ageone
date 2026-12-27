@@ -6,6 +6,8 @@
 
 2026-11-21: Amended by Claude: the LLM player goes through the gateway in `harness/models.json` (`src/cli/gateway.ts`, was `openrouter.ts`), after the repo moved to Vercel AI Gateway with OpenRouter one setting away ([model gateway decision](../../../../docs/decisions/2026-11-12-model-gateway.md)).
 
+2026-12-27: Amended by Claude, at JC's request: the web server listens on this machine only and answers model calls only from its own page, because each call spends the gateway key's credit.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -50,7 +52,7 @@ The old repo's stack (TypeScript, Bun, Biome, Vite, vanilla UI) mostly holds; Vi
 - **Players**: `src/core/agents/`. Random and heuristic carry over; MCTS and LLM are new.
   MCTS searches whole turns on a private flat board that keeps per-window stone counts, so wins, threats, and cell scores are cheap.
   The LLM player takes its model call as an injected `Chat` function, so the core stays free of network code.
-- **Edges**: `src/cli/gateway.ts` reads the model for a role from the root [`harness/models.json`](../../../../harness/models.json) and calls the gateway that file sets with `fetch` and that gateway's privacy settings; `src/cli/server.ts` serves the UI and proxies the browser LLM player's calls; `src/cli/tournament.ts` runs games headless.
+- **Edges**: `src/cli/gateway.ts` reads the model for a role from the root [`harness/models.json`](../../../../harness/models.json) and calls the gateway that file sets with `fetch` and that gateway's privacy settings; `src/cli/server.ts` serves the UI and proxies the browser LLM player's calls, listening on `127.0.0.1` and refusing calls from other sites or host names; `src/cli/tournament.ts` runs games headless.
 - **UI**: the old vanilla TypeScript UI, with MCTS and LLM options, forfeits shown, and a stale-loop guard so changing players mid-game can't interleave two games.
 
 ### High-level C4(context/container/component/code) diagram
@@ -76,7 +78,7 @@ None at runtime; Biome, TypeScript, and `@types/bun` for development.
 
 - `Agent.chooseMove(state) -> Promise<Move>`, throwing `ForfeitError` when a player gives up; `Agent.usage` for token and cost counts.
 - `GameClient` (`getState`, `applyMove`, `reset`), with `LocalGameClient` in memory.
-- `POST /api/chat` with `{ role, messages }`, answering `{ content, tokens, cost }`.
+- `POST /api/chat` with `{ role, messages }`, answering `{ content, tokens, cost }`, or 403 unless it comes from the server's own page.
 - `bun run tournament --players a,b[,c] --games N --seed S [--size 19] [--iterations 300] [--role cheap] [--out file]`.
 
 ## Key Results and retrospective feedback
