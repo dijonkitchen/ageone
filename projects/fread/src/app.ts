@@ -382,7 +382,7 @@ async function refresh(urls = state.feeds.map((f) => f.url)): Promise<void> {
 		($("#failures") as HTMLDetailsElement).open = true;
 	status(
 		failed
-			? `${failed} feed${failed > 1 ? "s" : ""} couldn't be updated; the reasons are above the articles.`
+			? `${failed} feed${failed > 1 ? "s" : ""} couldn't be updated; ${store.failures(state, current.feed).size ? "the reasons are above the articles" : "All articles says why"}.`
 			: "Up to date.",
 		true,
 	);
