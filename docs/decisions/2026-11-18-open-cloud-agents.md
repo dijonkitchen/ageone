@@ -8,6 +8,8 @@
 T3 Code's built-in Forgejo and Gitea support replaces the planned pull request adapter.
 GitHub access starts with a fine-grained token per box; GitHub App tokens wait until per-thread scoping is needed.
 
+2026-11-21: Accepted by JC, who keeps using Claude Pro meanwhile, so building the first mate never blocks other specs.
+
 ## Objective Context
 
 JC asked for open options to recreate cloud agents driven from a native phone app: sandboxed agents, the most cost-effective harness and models, agnostic to both, on GitHub or personal git repositories, without lock-in.

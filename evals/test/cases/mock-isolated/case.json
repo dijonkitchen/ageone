@@ -1,0 +1,8 @@
+{
+  "id": "mock-isolated",
+  "split": "train",
+  "title": "The agent's workspace and filesystem hold no grader, reference solution, or earlier result",
+  "prompt": "MOCK-BASH: { ls -a evals evals/test; ls -a /; } > seen.txt 2>&1",
+  "timeoutSec": 60,
+  "maxTurns": 5
+}
