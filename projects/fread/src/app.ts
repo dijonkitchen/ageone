@@ -1,7 +1,7 @@
 // The page: wires the pure modules to the DOM, IndexedDB, and the service worker. Every feed string goes in
 // as text, except article HTML, which goes in only after sanitize().
 
-import { fetchFeed, normalizeFeedUrl } from "./fetch";
+import { fetchFeed, normalizeFeedUrl, PageError } from "./fetch";
 import { parseOpml, toOpml } from "./opml";
 import { IMAGE_PLACEHOLDER_CLASS, sanitize } from "./sanitize";
 import * as store from "./store";
@@ -75,8 +75,11 @@ function el<K extends keyof HTMLElementTagNameMap>(
 	return node;
 }
 
-function status(text: string): void {
+let clearing: ReturnType<typeof setTimeout> | undefined;
+function status(text: string, brief = false): void {
+	clearTimeout(clearing);
 	$("#status").textContent = text;
+	if (brief) clearing = setTimeout(() => status(""), 5000);
 }
 
 const dateText = (iso: string | null) =>
@@ -107,6 +110,11 @@ function render(): void {
 			feedButton(f.url, f.title, counts.get(f.url) ?? 0, f.error),
 		),
 	);
+	const shown = state.feeds.find((f) => f.url === current.feed);
+	$("#menu-title").textContent = shown?.title ?? "All articles";
+	const unread = shown ? (counts.get(shown.url) ?? 0) : total;
+	$("#menu-count").textContent = unread ? String(unread) : "";
+	renderFailures();
 	($("#unread-only") as HTMLInputElement).checked = state.settings.unreadOnly;
 	const items = store.visibleItems(state, current.feed);
 	const list = $("#items");
@@ -143,6 +151,35 @@ function render(): void {
 	renderReader();
 }
 
+/** Above the articles: why the feeds on show couldn't be fetched, for touch, keyboard, and screen reader alike. */
+function renderFailures(): void {
+	const reasons = store.failures(state, current.feed);
+	const count = [...reasons.values()].flat().length;
+	const box = $("#failures") as HTMLDetailsElement;
+	box.hidden = !count;
+	$("#failures summary").textContent = current.feed
+		? "This feed couldn't be updated"
+		: `${count} feed${count > 1 ? "s" : ""} couldn't be updated`;
+	$("#reasons").replaceChildren(
+		...[...reasons].map(([reason, titles]) =>
+			el(
+				"li",
+				{},
+				...(current.feed
+					? []
+					: [el("strong", { textContent: titles.join(", ") })]),
+				el("p", { textContent: reason }),
+			),
+		),
+	);
+}
+
+/** On phones the feed list and controls fold away behind one button; wide screens always show them. */
+function setMenu(open: boolean): void {
+	document.body.classList.toggle("menu-open", open);
+	$("#menu").setAttribute("aria-expanded", String(open));
+}
+
 function feedButton(
 	url: string | null,
 	title: string,
@@ -154,12 +191,12 @@ function feedButton(
 		{
 			type: "button",
 			className: `feed${current.feed === url ? " current" : ""}`,
-			title: error ? `Last fetch failed: ${error}` : title,
+			title,
 		},
-		el("span", {
-			className: "feed-title",
-			textContent: `${error ? "⚠ " : ""}${title}`,
-		}),
+		el("span", { className: "feed-title", textContent: title }),
+		...(error
+			? [el("span", { className: "failed", textContent: "Not updated" })]
+			: []),
 		el("span", {
 			className: "count",
 			textContent: unread ? String(unread) : "",
@@ -167,7 +204,10 @@ function feedButton(
 	);
 	button.addEventListener("click", () => {
 		current = { feed: url, item: null };
+		($("#failures") as HTMLDetailsElement).open = error !== null;
+		setMenu(false);
 		render();
+		$("#articles").scrollTop = 0;
 	});
 	return el("li", {}, button);
 }
@@ -300,30 +340,48 @@ async function summarizeItem(
 
 async function refresh(urls = state.feeds.map((f) => f.url)): Promise<void> {
 	if (!navigator.onLine) {
-		status("Offline: showing saved articles.");
+		status("Offline: showing saved articles.", true);
 		return;
 	}
 	let done = 0;
 	const queue = [...urls];
+	let failed = 0;
+	const fetchOne = async (url: string): Promise<void> => {
+		try {
+			const feed = await fetchFeed(url, state.settings.proxy);
+			update(store.mergeFeed(state, url, feed, new Date().toISOString()));
+		} catch (error) {
+			// Added by its web page's address: follow the page to its feed, once.
+			const known = state.feeds.find((f) => f.url === url);
+			if (error instanceof PageError && error.feed && !known?.fetchedAt) {
+				const found = error.feed;
+				if (current.feed === url) current = { feed: found, item: null };
+				update(store.moveFeed(state, url, found));
+				try {
+					const feed = await fetchFeed(found, state.settings.proxy);
+					update(store.mergeFeed(state, found, feed, new Date().toISOString()));
+					return;
+				} catch (second) {
+					update(store.feedFailed(state, found, (second as Error).message));
+				}
+			} else update(store.feedFailed(state, url, (error as Error).message));
+			failed++;
+		}
+	};
 	const worker = async () => {
 		for (let url = queue.shift(); url; url = queue.shift()) {
-			try {
-				const feed = await fetchFeed(url, state.settings.proxy);
-				update(store.mergeFeed(state, url, feed, new Date().toISOString()));
-			} catch (error) {
-				update(store.feedFailed(state, url, (error as Error).message));
-			}
+			await fetchOne(url);
 			status(`Fetched ${++done} of ${urls.length} feeds.`);
 		}
 	};
 	await Promise.all(Array.from({ length: Math.min(4, urls.length) }, worker));
-	const failed = state.feeds.filter(
-		(f) => urls.includes(f.url) && f.error,
-	).length;
+	if (failed && urls.length === 1)
+		($("#failures") as HTMLDetailsElement).open = true;
 	status(
 		failed
-			? `${failed} feed${failed > 1 ? "s" : ""} failed; hover for why.`
+			? `${failed} feed${failed > 1 ? "s" : ""} couldn't be updated; the reasons are above the articles.`
 			: "Up to date.",
+		true,
 	);
 }
 
@@ -345,7 +403,21 @@ function wire(): void {
 			store.addFeeds(state, [{ url, title: url, site: null, folder: null }]),
 		);
 		current = { feed: url, item: null };
+		setMenu(false);
 		await refresh([url]);
+	});
+	$("#menu").addEventListener("click", () =>
+		setMenu(!document.body.classList.contains("menu-open")),
+	);
+	document.addEventListener("keydown", (event) => {
+		if (
+			event.key !== "Escape" ||
+			!document.body.classList.contains("menu-open")
+		)
+			return;
+		if (($("#settings") as HTMLDialogElement).open) return;
+		setMenu(false);
+		$("#menu").focus();
 	});
 	$("#refresh").addEventListener("click", () => refresh());
 	$("#mark-all").addEventListener("click", () =>
@@ -366,6 +438,7 @@ function wire(): void {
 		try {
 			const subs = parseOpml(await file.text());
 			update(store.addFeeds(state, subs));
+			setMenu(false);
 			status(`Imported ${subs.length} subscriptions.`);
 			await refresh(subs.map((s) => s.url));
 		} catch (error) {

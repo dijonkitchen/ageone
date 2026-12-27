@@ -1,5 +1,6 @@
 // Test the built site in Chrome at the path GitHub Pages serves it from: it installs, reads a feed, and with
-// both servers stopped still lists and opens the saved articles. CI runs it before publishing.
+// the servers stopped still lists and opens the saved articles. At phone size the menu stays folded away, and a
+// feed that failed says why without hovering. CI runs it before publishing.
 // Usage: bun run test:site [<site folder holding fread/>]; CHROME names the browser (default google-chrome).
 import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,13 +34,23 @@ const app = Bun.serve({
 });
 const feeds = Bun.serve({
 	port: 0,
-	fetch: () =>
-		new Response(readFileSync(FEED), {
-			headers: {
-				"content-type": "application/atom+xml",
-				"access-control-allow-origin": "*",
-			},
-		}),
+	fetch: (request) =>
+		new URL(request.url).pathname === "/blog"
+			? new Response(
+					'<!doctype html><link rel="alternate" type="application/atom+xml" href="/blog.xml">',
+					{ headers: { "access-control-allow-origin": "*" } },
+				)
+			: new Response(readFileSync(FEED), {
+					headers: {
+						"content-type": "application/atom+xml",
+						"access-control-allow-origin": "*",
+					},
+				}),
+});
+// A site that is up but gives no permission to browser readers, as many are.
+const blocked = Bun.serve({
+	port: 0,
+	fetch: () => new Response(readFileSync(FEED)),
 });
 const page = `http://localhost:${app.port}${PREFIX}fread/`;
 const feed = `http://localhost:${feeds.port}/atom.xml`;
@@ -177,11 +188,65 @@ async function run(): Promise<void> {
 	);
 	check(!strangers.length, `asks only the site and the feed ${strangers}`);
 	check(!errors.length, `the console shows no errors ${errors}`);
+
+	// An iPhone's size: the articles get the screen, and everything else is behind the menu button.
+	await send("Emulation.setDeviceMetricsOverride", {
+		width: 390,
+		height: 844,
+		deviceScaleFactor: 3,
+		mobile: true,
+	});
+	await send("Emulation.setTouchEmulationEnabled", { enabled: true });
+	const visible = (selector: string) =>
+		evaluate(
+			`document.querySelector(${JSON.stringify(selector)}).checkVisibility()`,
+		);
+	await evaluate("document.querySelector('.back').click()");
+	const top = await evaluate(
+		"document.querySelector('#items').getBoundingClientRect().top",
+	);
+	check(
+		top < 80 && !(await visible("#feed-menu")),
+		`on a phone the articles start ${top}px down, with the menu folded away`,
+	);
+	const add = async (url: string) => {
+		await evaluate("document.querySelector('#menu').click()");
+		check(await visible("#feed-menu"), "the menu button opens the menu");
+		await evaluate(
+			`document.querySelector('#add-url').value = ${JSON.stringify(url)};
+			document.querySelector('#add').requestSubmit()`,
+		);
+	};
+	await add(`http://localhost:${blocked.port}/feed`);
+	await until("the failed feed says why", async () =>
+		(
+			await evaluate(
+				"document.querySelector('#reasons').checkVisibility() && document.querySelector('#reasons').textContent",
+			)
+		)
+			?.toString()
+			.includes("Only a proxy can get around that"),
+	);
+	check(!(await visible("#feed-menu")), "a blocked feed says why, in view");
+	await add(`http://localhost:${feeds.port}/blog`);
+	await until("a web page's address leads to its feed", async () =>
+		(await listed()).some((title) => title === online[0]),
+	);
+	check(
+		(await evaluate(
+			"document.documentElement.scrollWidth <= innerWidth && document.querySelector('#failures').hidden",
+		)) === true,
+		"a web page's address leads to its feed, and nothing is wider than the phone",
+	);
+	const saved = await evaluate(
+		"document.querySelector('#feeds button').click(), [...document.querySelectorAll('#items .item-title')].map((n) => n.textContent)",
+	);
 	await Bun.sleep(1000); // let the last write reach IndexedDB
 
 	// Offline for real: nothing answers any more, and the browser's own HTTP cache is emptied.
 	app.stop(true);
 	feeds.stop(true);
+	blocked.stop(true);
 	await send("Network.clearBrowserCache");
 	await send("Network.emulateNetworkConditions", {
 		offline: true,
@@ -198,7 +263,7 @@ async function run(): Promise<void> {
 		return titles.length ? titles : null;
 	});
 	check(
-		JSON.stringify(offline) === JSON.stringify(online),
+		JSON.stringify(offline) === JSON.stringify(saved),
 		`lists all ${offline.length} saved articles offline`,
 	);
 	check((await openFirst()) === article, "opens the same article offline");
@@ -210,5 +275,6 @@ try {
 	chrome.kill();
 	app.stop(true);
 	feeds.stop(true);
+	blocked.stop(true);
 }
 process.exit(0);

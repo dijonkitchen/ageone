@@ -116,6 +116,31 @@ export function feedFailed(state: State, url: string, error: string): State {
 	};
 }
 
+/** Point a subscription at another address, for a feed added by its web page's address. */
+export function moveFeed(state: State, from: string, to: string): State {
+	if (state.feeds.some((f) => f.url === to)) return removeFeed(state, from);
+	return {
+		...state,
+		feeds: state.feeds.map((f) =>
+			f.url === from
+				? { ...f, url: to, title: f.title === from ? to : f.title, error: null }
+				: f,
+		),
+	};
+}
+
+/** Why feeds failed, each reason once with the feeds it stopped. */
+export function failures(
+	state: State,
+	feed: string | null = null,
+): Map<string, string[]> {
+	const reasons = new Map<string, string[]>();
+	for (const f of state.feeds)
+		if (f.error && (feed === null || f.url === feed))
+			reasons.set(f.error, [...(reasons.get(f.error) ?? []), f.title]);
+	return reasons;
+}
+
 export function markRead(state: State, key: string, read = true): State {
 	const item = state.items[key];
 	if (!item || item.read === read) return state;
