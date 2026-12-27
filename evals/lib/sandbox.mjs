@@ -1,8 +1,9 @@
 // Cases, the files an agent case's container gets (evals/lib/harbor.mjs builds it), and a fresh empty directory with
 // its own Git history for each single-call case, which runs on this machine.
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { ROOT } from "../../harness/config.mjs";
 
 const GIT_ID = ["-c", "user.name=evals", "-c", "user.email=evals@localhost", "-c", "commit.gpgsign=false"];
@@ -37,6 +38,21 @@ export function loadCases(casesDir) {
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
+const filesUnder = (dir) => readdirSync(dir, { withFileTypes: true, recursive: true })
+  .filter((d) => !d.isDirectory()).map((d) => join(d.parentPath, d.name)).sort();
+
+// What a run was asked and how it was graded, as one short hash of the case folder and the shared grader helpers: the
+// commit alone can't say, since many runs come from a tree with uncommitted changes. Reference solutions are left out,
+// because a run with a model never uses them.
+export function caseHash(caseDef) {
+  const h = createHash("sha256");
+  for (const f of filesUnder(caseDef.dir)) {
+    const name = relative(caseDef.dir, f);
+    if (!/^reference(-[a-z0-9-]+)?\.sh$/.test(name)) h.update(name).update("\0").update(readFileSync(f)).update("\0");
+  }
+  return h.update(readFileSync(join(ROOT, "evals", "lib", "check.sh"))).digest("hex").slice(0, 12);
+}
+
 // Of the repo's files, the ones an agent case's sandbox gets: none from an eval case folder (any folder holding a
 // case.json, wherever it lives: graders and reference solutions) or from a results folder of the evals or an
 // experiment (earlier answers, grader notes, and transcripts), so no agent can read how it will be graded.
@@ -61,7 +77,7 @@ export function makeSandbox(runDir, caseDef, rep) {
     git(work, "add", "-A");
     git(work, "commit", "-q", "--allow-empty", "-m", "setup");
   }
-  return { dir, work, output: join(dir, "output.txt") };
+  return { dir, work, output: join(dir, "output.txt"), start: git(work, "rev-parse", "HEAD") };
 }
 
 // Setup, reference, and grader scripts get the case folder, the grader helpers (source "$EVALS_LIB/check.sh"),
