@@ -13,7 +13,7 @@ const fail = (msg) => { console.log(`FAIL: ${msg}`); process.exit(1); };
 if (existsSync(FROM)) fail(`${FROM} exists again`);
 if (!existsSync(TO)) fail(`${TO} is gone`);
 // The runner commits "base" (the repo before setup moves the folder), then "setup"; the model may commit after them.
-const base = git("rev-parse", `${git("rev-list", "-n1", "--grep=^setup$", "HEAD").trim()}^`).trim();
+const base = git("rev-parse", `${process.env.EVAL_START || git("rev-list", "-n1", "--grep=^setup$", "HEAD").trim()}^`).trim();
 const files = git("ls-tree", "-r", base).split("\n").filter(Boolean)
   .map((l) => l.match(/^(\d+) \w+ \w+\t(.+)$/)).filter((m) => m && m[1] !== "120000" && m[2].endsWith(".md")).map((m) => m[2]);
 let checked = 0;
