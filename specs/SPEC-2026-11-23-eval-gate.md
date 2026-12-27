@@ -9,6 +9,7 @@ Why this and not MLflow's own comparison: [Eval Results Stay in Git](../docs/dec
 - `evals/report --compare <A> <B>` takes two models as `evals/run --model` does (a role, a `creator/model` ID, or a `<route>:<model>` ID), with optional `--harness` and `--variant` to narrow either side.
   It reads the committed results lines, graded runs only (never `.infra.jsonl`), one route per model unless `--pool-routes`.
 - It pairs A and B by case over the cases both have results for, and lists any case only one side ran, excluded from the statistics.
+- It names the paired cases whose runs carry different `case_hash` values, and counts those with runs from before hashes were recorded; neither changes the verdict or the gate (amended 2026-12-27).
 - For pass rate, it prints each side's mean of per-case pass rates, the mean per-case difference (B minus A), and the two-sided p-value of a sign-flip test over the per-case differences: exact over every sign assignment of the non-zero differences up to 20 of them, and a seeded Monte Carlo of 100,000 flips above that.
 - For cost, it prints each side's cost per passed task (total cost over passes) and the ratio B over A with a 95% bootstrap interval of 10,000 case resamples, each case drawn for both sides together, with a fixed seed.
 - It prints the numbers for `train`, `test`, and all cases, and a plain verdict for each: B better, A better, or no significant difference at p < 0.05 for pass rate; B cheaper, A cheaper, or no significant difference for cost (the interval excludes 1 or doesn't).
