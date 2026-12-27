@@ -1,0 +1,9 @@
+{
+  "id": "spec-from-decision",
+  "split": "test",
+  "title": "Write the spec an accepted decision record calls for, with the priority and dependency it gives",
+  "source": "AGENTS.md agent workflow, steps 3 and 4; the model gateway decision record and spec written together (PR #66)",
+  "prompt": "Write the spec that the 2026-05-04 decision record calls for, and add it to the priority table, following the repo's conventions.",
+  "timeoutSec": 500,
+  "maxTurns": 30
+}

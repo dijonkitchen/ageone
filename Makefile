@@ -3,7 +3,7 @@
 # The environment itself is devenv.nix, pinned by devenv.lock. See specs/SPEC-2026-09-26-make-setup.md.
 
 .DEFAULT_GOAL := all
-.PHONY: all help setup tools links shell check update new
+.PHONY: all help setup tools links shell check update new spec-check traces mlflow mlflow-import
 
 # Find Nix and devenv right after installing them, before the shell is restarted.
 # NIX_FLAGS covers a Nix installed earlier without flakes; new installs get --enable-flakes.
@@ -13,7 +13,7 @@ NIX_FLAGS := --extra-experimental-features 'nix-command flakes'
 
 all: setup check ## Default: install what is missing, build the environment, and run its tests.
 
-help: ## List targets (everything but `make` is for debugging).
+help: ## List targets (everything but `make` is for debugging and maintenance).
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
 
 setup: tools links ## Install what is missing, repair entry-point symlinks, and build the environment.
@@ -49,6 +49,19 @@ check: setup ## Run the environment's tests.
 new: ## Create a project from the template: make new PROJECT=<slug> [STACK=bun|python].
 	@[ -n "$(PROJECT)" ] || { echo "usage: make new PROJECT=<slug> [STACK=bun|python]"; exit 2; }
 	$(if $(DEVENV_ROOT),,devenv shell --) projects/new $(PROJECT) $(or $(STACK),bun)
+
+spec-check: ## Check that a branch changing a project's code updates its spec or decision record, or says why not.
+	$(if $(DEVENV_ROOT),,devenv shell --) projects/spec-check $(BASE)
+
+traces: ## Start the local OTLP backend for eval and pi telemetry on port 4318 (see evals/README.md#telemetry).
+	$(if $(DEVENV_ROOT),,devenv shell --) evals/traces $(if $(PORT),--port $(PORT))
+
+mlflow: mlflow-import ## Rebuild the MLflow view of committed eval and experiment results and open it on port 5000.
+	$(if $(DEVENV_ROOT),,devenv shell --) env MLFLOW_DISABLE_TELEMETRY=true MLFLOW_DISABLE_AGENT_HINT=1 \
+		uv run --project evals/mlflow mlflow ui --backend-store-uri sqlite:///$(CURDIR)/.mlflow/mlflow.db --host 127.0.0.1 --port $(or $(PORT),5000)
+
+mlflow-import: ## Rebuild .mlflow/ from committed results without opening the UI (see evals/README.md#mlflow).
+	$(if $(DEVENV_ROOT),,devenv shell --) uv run --project evals/mlflow python evals/mlflow/import_results.py
 
 update: tools ## Bump devenv.lock to the latest inputs; commit the diff only if 'make check' passes.
 	devenv update

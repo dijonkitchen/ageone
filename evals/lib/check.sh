@@ -1,12 +1,20 @@
 # Helpers for case graders (check.sh), which run in the sandbox after the harness finishes.
-# The sandbox is a Git repo: HEAD is the starting state, so `git diff HEAD` shows what the model changed.
+# The sandbox is a Git repo whose starting state is the runner's last commit, "setup" (or "base" for a case without
+# a setup.sh), so `git diff "$start"` shows what the model changed, whether or not it committed.
+# When grading, the runner names that commit in EVAL_START, read before the model started: the model can amend, squash,
+# or write its own "setup" commit, so its history can't be asked where it began. Setup and reference scripts have no
+# EVAL_START and look the commit up.
 set -euo pipefail
 
 fail() { echo "FAIL: $*"; exit 1; }
 today="${EVAL_TODAY:-$(date -u +%F)}"
+start=${EVAL_START:-$(git rev-list -n1 --grep='^setup$' HEAD 2>/dev/null || true)}
+start=${start:-$(git rev-list --max-parents=0 HEAD 2>/dev/null | head -n1)}
+# Without this, a missing commit would make every diff below empty, which reads as "nothing else changed".
+[ -z "${EVAL_START:-}" ] || git cat-file -e "$start^{commit}" 2>/dev/null || fail "the starting commit $start is gone"
 
 # Paths changed since the start (modified, added, deleted, untracked), one per line.
-changed() { git add -A -N . && git diff HEAD --name-only; }
+changed() { git add -A -N . && git diff "$start" --name-only; }
 
 # Fail unless every changed path matches one of the given extended regexes.
 only_changed() {
