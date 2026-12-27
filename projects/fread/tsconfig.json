@@ -12,5 +12,5 @@
 		"verbatimModuleSyntax": true,
 		"resolveJsonModule": true
 	},
-	"include": ["src", "build.ts"]
+	"include": ["src", "test", "build.ts"]
 }

@@ -6,6 +6,8 @@
 
 2026-12-26: Amended by Claude, merging `main`: nothing publishes the build yet, because the repository is private and [no longer deploys to GitHub Pages](../../../../docs/decisions/2026-09-28-eval-pages.md).
 
+2026-12-27: Amended by Claude, at JC's request: the repository is public again, so fread is published to GitHub Pages, in its own folder of the repository's site.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -57,7 +59,8 @@ The old repo, [dijonkitchen/fread](https://github.com/dijonkitchen/fread), was p
 - **Summaries**: optional and off by default; the role list comes from [`harness/models.json`](../../../../harness/models.json) at build time, and the request goes to OpenRouter with the reader's own key (kept in the browser) and the repo's routing (zero data retention, no data collection).
   Article text is quoted as untrusted data with no tools, and the answer is shown as plain text.
 - **Build and publishing**: `bun build.ts` bundles `src/app.ts` and copies `public/` into `dist/`, which any static host can serve.
-  Where to publish it is open: GitHub Pages can't keep a private repository's site private without GitHub Enterprise Cloud.
+  The [Pages workflow](../../../../.github/workflows/pages.yml) builds it, tests it in Chrome at its published path (install, reading a feed, then reading with every server stopped), and publishes it from `main` to <https://dijonkitchen.github.io/ageone/fread/>.
+  A repository has one Pages site, so each app that is published gets a folder in it; [the eval pages](../../../../docs/decisions/2026-09-28-eval-pages.md) stay in the repository.
 
 ### High-level C4(context/container/component/code) diagram
 
@@ -78,6 +81,14 @@ DOMPurify over a hand-written sanitizer: sanitizing HTML is easy to get subtly w
 One JSON record over one IndexedDB record per item: simple, atomic, and fast enough for thousands of items; if it grows slow, split items into their own store behind the same `store.ts` functions.
 
 Images off by default trades a less pretty first read (comics feeds need one click) for the spec's privacy promise.
+
+A public page over a private one: anyone can open and use the app, but it ships no subscriptions, articles, or keys; those stay in each reader's own browser.
+If the repository turns private again, GitHub Free takes the site down, though installed copies keep working offline.
+
+All of `dijonkitchen.github.io` is one origin to the browser, so any other page published there could read fread's stored feeds and OpenRouter key.
+That is fine while JC controls every page on it; use a separate domain before one runs scripts from someone else.
+
+The browser test drives the runner's own Chrome over the DevTools protocol instead of adding Playwright: no new dependency, at the cost of a little protocol code.
 
 ### Dependencies
 

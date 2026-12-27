@@ -14,7 +14,10 @@ self.addEventListener("install", (event) => {
 	event.waitUntil(
 		caches
 			.open(CACHE)
-			.then((cache) => cache.addAll(SHELL))
+			// Past the browser's HTTP cache, which could hold the last build's files and pin them under this version.
+			.then((cache) =>
+				cache.addAll(SHELL.map((url) => new Request(url, { cache: "reload" }))),
+			)
 			.then(() => self.skipWaiting()),
 	);
 });
