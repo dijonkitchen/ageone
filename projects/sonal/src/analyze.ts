@@ -75,6 +75,8 @@ export const validateSummary =
 	};
 
 const SUMMARY_COMMENTS = 40;
+/** Characters of a comment the summary may rest on, and the page shows. */
+export const EXCERPT_LENGTH = 400;
 
 export const summarize = async (
 	chat: Chat,
@@ -99,7 +101,7 @@ export const summarize = async (
 		themes: themes.map((t) => t.name),
 		comments: [...picked.values()].map((c) => ({
 			id: c.id,
-			text: c.text.slice(0, 400),
+			text: c.text.slice(0, EXCERPT_LENGTH),
 		})),
 	});
 	return askStructured(

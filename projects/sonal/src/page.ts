@@ -1,3 +1,4 @@
+import { EXCERPT_LENGTH } from "./analyze.ts";
 import type { Analysis, Sentiment } from "./types.ts";
 
 export const escapeHtml = (text: string): string =>
@@ -57,16 +58,17 @@ export const resultPage = (a: Analysis): string => {
 	const legend = sentiments
 		.map((s) => `<span>${s}: ${a.split[s]} (${pct(a.split[s])}%)</span>`)
 		.join("");
-	const quote = (id: string) => {
+	// Only the cited list carries the anchor, so a citation has one target.
+	const quote = (id: string, anchor = "") => {
 		const c = byId.get(id);
 		return c
-			? `<blockquote id="c-${escapeHtml(id)}">${escapeHtml(c.text.slice(0, 300))} <small>— ${escapeHtml(c.author)}, ${c.likes} likes</small></blockquote>`
+			? `<blockquote${anchor}>${escapeHtml(c.text.slice(0, EXCERPT_LENGTH))} <small>— ${escapeHtml(c.author)}, ${c.likes} likes</small></blockquote>`
 			: "";
 	};
 	const themes = a.themes
 		.map(
 			(t) =>
-				`<section><h3>${escapeHtml(t.name)} <small>(${t.count})</small></h3>${t.examples.map(quote).join("")}</section>`,
+				`<section><h3>${escapeHtml(t.name)} <small>(${t.count})</small></h3>${t.examples.map((id) => quote(id)).join("")}</section>`,
 		)
 		.join("");
 	const summary = a.summary
@@ -81,7 +83,7 @@ export const resultPage = (a: Analysis): string => {
 		)
 		.join("");
 	const cited = [...new Set(a.summary.flatMap((s) => s.cites))]
-		.map(quote)
+		.map((id) => quote(id, ` id="c-${escapeHtml(id)}"`))
 		.join("");
 	return shell(
 		`Sonal: ${a.video.title}`,

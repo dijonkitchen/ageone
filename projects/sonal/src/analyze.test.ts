@@ -145,6 +145,13 @@ describe("page", () => {
 		expect(html).toContain("audio");
 		expect(html).toContain('href="#c-c"');
 	});
+	test("gives a citation one target that holds all the summary could read", async () => {
+		const text = `${"audio ".repeat(60)}EVIDENCE`.padEnd(500, ".");
+		const long = comments.map((c) => (c.id === "c" ? { ...c, text } : c));
+		const html = resultPage(await analyze(fakeModel(), video, long));
+		expect(html.split('id="c-c"')).toHaveLength(2);
+		expect(html.slice(html.indexOf('id="c-c"'))).toContain("EVIDENCE");
+	});
 });
 
 describe("analyzeUrl", () => {
@@ -175,6 +182,32 @@ describe("analyzeUrl", () => {
 		expect(second).toEqual(first);
 		expect(counter.fetches).toBe(1);
 		expect(log).toHaveLength(calls);
+	});
+
+	test("two requests at once for a video share one analysis, and a failure can be retried", async () => {
+		const counter = { fetches: 0 };
+		let broken = true;
+		const model = fakeModel();
+		const deps = {
+			sources: [source(counter)],
+			chat: async (messages: Parameters<typeof model>[0]) => {
+				if (broken) throw new Error("gateway down");
+				return model(messages);
+			},
+			cache: fileCache(mkdtempSync(join(tmpdir(), "sonal-"))),
+		};
+		const both = () =>
+			Promise.allSettled([
+				analyzeUrl(deps, "https://youtu.be/dQw4w9WgXcQ"),
+				analyzeUrl(deps, "https://youtu.be/dQw4w9WgXcQ"),
+			]);
+		const failed = await both();
+		expect(failed.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+		expect(counter.fetches).toBe(1);
+		broken = false;
+		const worked = await both();
+		expect(worked.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+		expect(counter.fetches).toBe(2);
 	});
 
 	test("rejects unsupported URLs", async () => {

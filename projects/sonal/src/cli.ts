@@ -3,7 +3,7 @@
 import { join } from "node:path";
 import { fileCache } from "./cache.ts";
 import { gatewayChat } from "./model.ts";
-import { errorPage, formPage, resultPage } from "./page.ts";
+import { startServer } from "./server.ts";
 import { analyzeUrl } from "./service.ts";
 import { youtubeSource } from "./youtube.ts";
 
@@ -17,23 +17,7 @@ const deps = () => ({
 
 const [first, second] = process.argv.slice(2);
 if (first === "--serve") {
-	const d = deps();
-	const server = Bun.serve({
-		port: Number(second ?? 3000),
-		async fetch(request) {
-			const url = new URL(request.url).searchParams.get("url");
-			const headers = { "content-type": "text/html; charset=utf-8" };
-			if (!url) return new Response(formPage(), { headers });
-			try {
-				return new Response(resultPage(await analyzeUrl(d, url)), { headers });
-			} catch (error) {
-				return new Response(errorPage((error as Error).message), {
-					status: 502,
-					headers,
-				});
-			}
-		},
-	});
+	const server = startServer(deps(), Number(second ?? 3000));
 	console.log(`Sonal at http://localhost:${server.port}`);
 } else if (first) {
 	console.log(JSON.stringify(await analyzeUrl(deps(), first), null, 2));

@@ -11,5 +11,6 @@ bun run src/eval.ts --append    # classifier accuracy vs the old word list
 ```
 
 Results are cached per video in `.cache/`.
+The page is served on this machine only, and analyzes only for its own page, since each analysis spends your YouTube quota and model credit.
 From the repo root, `evals/run --harness direct --model default --case sonal-classify` runs the classifier's eval through the harness runner.
 See the [stack decision](docs/decisions/2026-10-23-sonal-stack.md).

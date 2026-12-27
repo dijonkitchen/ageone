@@ -8,6 +8,8 @@
 
 2026-12-23: Amended by Claude: the classifier's accuracy is measured through the eval runner, with the case [`sonal-classify`](../../../../evals/cases/sonal-classify/case.json).
 
+2026-12-27: Amended by Claude, at JC's request: the page is served on this machine only and analyzes only for its own page, because each analysis spends YouTube quota and model credit; requests at once for a video share one analysis.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -51,12 +53,13 @@ The word list survives only as `src/baseline.ts`, the bar the classifier must be
 - **Untrusted comments**: the model call is quarantined (`src/quarantine.ts`). It has no tools, sees comments only as JSON string values, and its reply is accepted only if it validates: known comment IDs, enum sentiments, short `[a-z0-9 ]` theme labels, and summary sentences whose citations all exist, with links stripped. Everything is HTML-escaped on the page.
   The shared [prompt injection skill](../../../../specs/SPEC-2026-09-30-prompt-injection-skill.md) is not on `main` yet, so this applies its approach by hand (data stays out of control flow; output is structured and checked) and should switch to the library when it lands.
   This does not stop a comment from skewing the labels it is given; it limits the damage to a wrong label.
-- **Cache**: one JSON file per video in `.cache/`, so a repeat visit neither refetches nor reclassifies.
+- **Cache**: one JSON file per video in `.cache/`, so a repeat visit neither refetches nor reclassifies; requests for a video already being analyzed wait for that analysis.
+- **Server**: `src/server.ts` listens on `127.0.0.1` and refuses to analyze for other sites' pages or other host names.
 
 ### High-level C4(context/container/component/code) diagram
 
 ```text
-browser ─> Bun.serve (src/cli.ts) ─> analyzeUrl (src/service.ts) ─> cache (.cache/<video>.json)
+browser ─> Bun.serve (src/server.ts) ─> analyzeUrl (src/service.ts) ─> cache (.cache/<video>.json)
                                           ├─> CommentSource (src/youtube.ts) ─> YouTube Data API
                                           └─> classify + summarize (src/analyze.ts) ─> quarantined Chat (src/model.ts) ─> model gateway
 ```
