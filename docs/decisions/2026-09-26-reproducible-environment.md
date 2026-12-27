@@ -14,6 +14,8 @@
 
 2026-12-24: Amended by Claude, at JC's request: say where the evals, CI, and npm tools get their versions now, that Renovate isn't used, and that nothing runs the weekly update yet.
 
+2026-12-27: Amended by Claude, at JC's request to check what this repo takes on faith: npm harness installs stop at a date, and workflows pin actions by commit.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -63,6 +65,11 @@ Use [devenv](https://devenv.sh) (Nix underneath) for the environment, with nixpk
 - devenv itself comes from the nixpkgs commit pinned in `devenv.lock`: devenv versions write different lock formats, so an unpinned devenv makes machines rewrite each other's lock.
 - `nixos-unstable` instead of devenv's default `cachix/devenv-nixpkgs/rolling`: security fixes arrive sooner, and our evals test each bump instead of devenv's testing.
 - npm tools (the harnesses and pi's extensions) stay pinned by exact version in `harness/models.json` and `.pi/settings.json`, not Nix: nixpkgs lags or lacks fast-moving npm tools.
+  An exact version pins only the tool: npm picks the newest release of everything it depends on when it installs.
+  On 2026-12-27, 29 of the harnesses' 143 packages resolved to other versions than on 2026-11-18, with no change here.
+  So the harnesses install as of the `npmBefore` date in `harness/models.json`, moved by hand with the versions ([Update a harness](../../harness/README.md#update-a-harness)).
+  A lock file would also check each package's hash, but it would be a second copy of the pins, about 1,800 lines, to keep in step; npm's registry already refuses to change a published version.
+- Workflows pin each action to a commit, with its version in a comment, because a tag can be moved to other code; Dependabot updates both.
 - Updates: `make update` (`devenv update`) on a weekly schedule, opened as a PR, merged only if `make check` and the evals pass.
   One lockfile diff per bump.
   Nothing runs this yet: no workflow does, and `devenv.lock` still holds its first pins, committed on 2026-09-27 (checked 2026-12-24).
