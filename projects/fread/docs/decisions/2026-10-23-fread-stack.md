@@ -8,6 +8,8 @@
 
 2026-12-27: Amended by Claude, at JC's request: the repository is public again, so fread is published to GitHub Pages, in its own folder of the repository's site.
 
+2026-12-27: Amended by Claude, after JC tried the published app on a phone: a failed feed says why where touch, keyboard, and screen readers reach it, and the controls fold behind one button on phones.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -56,6 +58,10 @@ The old repo, [dijonkitchen/fread](https://github.com/dijonkitchen/fread), was p
 - **Offline and install**: a web app manifest and a service worker that caches the app shell with a version hash from the build; articles are read offline from IndexedDB.
   A Content Security Policy in the page allows scripts and styles only from itself.
 - **Fetching**: straight from each feed's site, with no cookies or referrer; a CORS proxy is an opt-in setting with a `{url}` template, since many sites don't send CORS headers.
+  Browsers report a missing CORS header and a dead site as the same error, so a failed request is repeated to the same address in `no-cors` mode, whose answer can't be read but proves the site is up.
+  On a secure page an http feed address is asked for over https, since browsers block the http request; a web page's address is followed once to the feed the page names.
+- **Phones**: under 800px one bar shows what is on show and Refresh, and a menu button opens the feeds and every other control over the articles; wide screens keep three panes.
+  Why feeds failed is listed above the articles, never only in a tooltip, which touch screens don't show.
 - **Summaries**: optional and off by default; the role list comes from [`harness/models.json`](../../../../harness/models.json) at build time, and the request goes to OpenRouter with the reader's own key (kept in the browser) and the repo's routing (zero data retention, no data collection).
   Article text is quoted as untrusted data with no tools, and the answer is shown as plain text.
 - **Build and publishing**: `bun build.ts` bundles `src/app.ts` and copies `public/` into `dist/`, which any static host can serve.
