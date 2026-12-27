@@ -35,7 +35,7 @@ export class PageError extends Error {
 
 /** The feed a web page names in a <link rel="alternate">, as browsers and other readers find it. */
 export function feedInPage(html: string, base: string): string | null {
-	for (const [tag] of html.matchAll(/<link\b[^<>]*>/gi)) {
+	for (const [tag] of withoutComments(html).matchAll(/<link\b[^<>]*>/gi)) {
 		const attr = (name: string) => {
 			const m = new RegExp(
 				`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`,
@@ -58,16 +58,30 @@ export function feedInPage(html: string, base: string): string | null {
 	return null;
 }
 
-/** The text after any leading space and comments. A regular expression for this can be made to backtrack for ages. */
-function afterComments(text: string): string {
-	let rest = text.trimStart();
-	while (rest.startsWith("<!--")) {
-		const end = rest.indexOf("-->", 4);
-		if (end < 0) return "";
-		rest = rest.slice(end + 3).trimStart();
+/** Text without its comments. A regular expression for this can be made to backtrack for ages. */
+function withoutComments(text: string): string {
+	const parts: string[] = [];
+	let at = 0;
+	for (;;) {
+		const start = text.indexOf("<!--", at);
+		if (start < 0) {
+			parts.push(text.slice(at));
+			break;
+		}
+		parts.push(text.slice(at, start));
+		const end = text.indexOf("-->", start + 4);
+		if (end < 0) break;
+		at = end + 3;
 	}
-	return rest;
+	return parts.join("");
 }
+
+/** Whether an answer that isn't a feed is a web page, by what the site calls it or by how it starts. */
+const isPage = (type: string | null, text: string): boolean =>
+	/^\s*(text\/html|application\/xhtml\+xml)\b/i.test(type ?? "") ||
+	/^(<\?xml\b[^<>]*>)?\s*<(!doctype\s+html|html)\b/i.test(
+		withoutComments(text).trimStart(),
+	);
 
 function httpProblem(status: number): string {
 	if (status === 404 || status === 410)
@@ -126,15 +140,17 @@ export async function fetchFeed(
 	}
 	if (!response.ok) throw new Error(httpProblem(response.status));
 	const text = await response.text();
+	// Relative links start from where the answer came from, after any redirect; a proxy's own address doesn't count.
+	const base = proxy ? url : response.url || direct;
 	try {
-		return parseFeed(text, url);
+		return parseFeed(text, base);
 	} catch (error) {
-		if (/^<(!doctype\s+html|html)\b/i.test(afterComments(text)))
-			throw new PageError(feedInPage(text, direct));
 		if (/^\s*\{/.test(text))
 			throw new Error(
 				"This is a JSON file. fread reads RSS and Atom feeds; the site may offer one of those too.",
 			);
+		if (isPage(response.headers.get("content-type"), text))
+			throw new PageError(feedInPage(text, base));
 		throw new Error(
 			`The site answered, but not with a feed fread can read (${(error as Error).message}).`,
 		);

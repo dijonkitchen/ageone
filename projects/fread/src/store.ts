@@ -118,6 +118,7 @@ export function feedFailed(state: State, url: string, error: string): State {
 
 /** Point a subscription at another address, for a feed added by its web page's address. */
 export function moveFeed(state: State, from: string, to: string): State {
+	if (from === to) return state;
 	if (state.feeds.some((f) => f.url === to)) return removeFeed(state, from);
 	return {
 		...state,

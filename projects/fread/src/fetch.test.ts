@@ -149,3 +149,39 @@ test("an answer made to be slow to read doesn't freeze the page", async () => {
 		await why(site(() => new Response(text))[0], "https://a.example/");
 	expect(performance.now() - start).toBeLessThan(2000);
 });
+
+/** A response as the browser gives it, with the address it finally came from. */
+function answer(text: string, url: string, type = "text/html"): Response {
+	const response = new Response(text, { headers: { "content-type": type } });
+	Object.defineProperty(response, "url", { value: url });
+	return response;
+}
+
+test("relative links start from the final address, or the feed's own behind a proxy", async () => {
+	const rss = RSS.replace("<title>a", "<link>/post</link><title>a");
+	const link = async (from: string, proxy: string | null, final: string) =>
+		(
+			await fetchFeed(
+				from,
+				proxy,
+				site(() => answer(rss, final, "text/xml"))[0],
+				true,
+			)
+		).items[0]?.link;
+	expect(await link("http://a.example/f", null, "https://a.example/f")).toBe(
+		"https://a.example/post",
+	);
+	expect(await link(URL_, "https://p.example/", "https://p.example/x")).toBe(
+		"https://a.example/post",
+	);
+	const page =
+		'<!-- <link rel="alternate" type="application/rss+xml" href="retired.xml"> --><title>Blog</title><link rel="alternate" type="application/rss+xml" href="feed.xml">';
+	const error = await fetchFeed(
+		"https://a.example/blog",
+		null,
+		site(() => answer(page, "https://a.example/blog/"))[0],
+	).catch((e) => e);
+	// No doctype or <html>, a commented-out feed, and a redirect that added a slash.
+	expect(error).toBeInstanceOf(PageError);
+	expect(error.feed).toBe("https://a.example/blog/feed.xml");
+});

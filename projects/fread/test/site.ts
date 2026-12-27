@@ -228,6 +228,10 @@ async function run(): Promise<void> {
 			.includes("Only a proxy can get around that"),
 	);
 	check(!(await visible("#feed-menu")), "a blocked feed says why, in view");
+	check(
+		(await evaluate("document.activeElement.id")) === "menu",
+		"closing the menu leaves focus on its button",
+	);
 	await add(`http://localhost:${feeds.port}/blog`);
 	await until("a web page's address leads to its feed", async () =>
 		(await listed()).some((title) => title === online[0]),

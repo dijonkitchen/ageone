@@ -168,6 +168,7 @@ test("moving a subscription to the feed its page names", () => {
 		url: "https://c.example/rss",
 		title: "https://c.example/rss",
 	});
+	expect(store.moveFeed(s, page, page)).toBe(s);
 	// Already subscribed: the page's entry goes, the feed's stays.
 	expect(store.moveFeed(s, page, URL_A).feeds.map((x) => x.url)).toEqual([
 		URL_A,

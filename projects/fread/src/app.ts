@@ -176,6 +176,9 @@ function renderFailures(): void {
 
 /** On phones the feed list and controls fold away behind one button; wide screens always show them. */
 function setMenu(open: boolean): void {
+	// Closing hides whatever had focus, so hand it to the button, which stays.
+	if (!open && document.body.classList.contains("menu-open"))
+		$("#menu").focus();
 	document.body.classList.toggle("menu-open", open);
 	$("#menu").setAttribute("aria-expanded", String(open));
 }
@@ -417,7 +420,6 @@ function wire(): void {
 			return;
 		if (($("#settings") as HTMLDialogElement).open) return;
 		setMenu(false);
-		$("#menu").focus();
 	});
 	$("#refresh").addEventListener("click", () => refresh());
 	$("#mark-all").addEventListener("click", () =>
