@@ -11,7 +11,7 @@ import { ROOT, loadConfig, resolveModel, splitEffort } from "../harness/config.m
 import { ADAPTERS, emptyRun, listPrices } from "./lib/adapters.mjs";
 import { containerNetwork, ensureDocker, harborAgent, harborVersion, prepare as prepareHarbor, runJob, trialRecord } from "./lib/harbor.mjs";
 import { append, freeReps, gradedReps, resultsFile, summarize, table, transcriptsDir } from "./lib/results.mjs";
-import { loadCases, makeSandbox, repoCommit, scriptEnv } from "./lib/sandbox.mjs";
+import { caseHash, loadCases, makeSandbox, repoCommit, scriptEnv } from "./lib/sandbox.mjs";
 
 const USAGE = `usage: evals/run [options]
 
@@ -136,6 +136,7 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
   mkdirSync(join(runDir, "home"));
   // Single-call cases need one of our adapters; a Harbor-only harness runs the agent cases.
   const runnable = cases.filter((c) => (harness !== "direct" || c.mode === "direct") && (!adapter.harborOnly || c.mode === "agent"));
+  const hashes = new Map(runnable.map((c) => [c.id, caseHash(c)]));
   const all = { ok: [], infra: [] };
   for (const modelArg of models) {
     if (harness === "reference" && !REFERENCE_NAME.test(modelArg)) throw new Error(`--harness reference takes reference or reference-<name>, not ${modelArg}`);
@@ -163,9 +164,12 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
       const record = {
         date, commit, dirty,
         experiment: opt.experiment ?? null, variant: opt.variant ?? null,
-        case: caseDef.id, split: caseDef.split, harness, harness_version: adapter.version(config), model: model.full, route: model.route, role: model.role, effort: splitEffort(model).effort, rep,
+        case: caseDef.id, case_hash: hashes.get(caseDef.id), split: caseDef.split, harness, harness_version: adapter.version(config), model: model.full, route: model.route, role: model.role, effort: splitEffort(model).effort, rep,
         ...metrics, pass, score: pass === null ? null : pass ? 1 : 0, wall_ms, grader_note,
         transcript: transcriptPath, runner,
+        // Transcripts stay on the machine that ran them, so a single call's short answer is kept here to be graded again.
+        // Held-out cases keep only their pass or fail.
+        ...(caseDef.mode === "direct" && caseDef.split !== "test" ? { output: output ?? "" } : {}),
         // Only with telemetry on, so results lines are unchanged without it.
         ...(caseTelemetry ? { trace_id: caseTelemetry.traceId } : {}),
       };
@@ -235,7 +239,7 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
         if (r.status === "ok") {
           try {
             execFileSync("bash", [join(caseDef.dir, "check.sh")], {
-              cwd: box.work, env: scriptEnv(caseDef, { EVAL_OUTPUT: box.output }), stdio: "pipe", timeout: 120_000,
+              cwd: box.work, env: scriptEnv(caseDef, { EVAL_OUTPUT: box.output, EVAL_START: box.start }), stdio: "pipe", timeout: 120_000,
             });
             pass = true;
           } catch (err) {
