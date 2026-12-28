@@ -299,6 +299,16 @@ async function run(): Promise<void> {
 	// touchStart lists every finger that is down; touchEnd only the ones being lifted.
 	const touch = (type: "touchStart" | "touchEnd", touchPoints: Point[]) =>
 		send("Input.dispatchTouchEvent", { type, touchPoints });
+	check(
+		await evaluate(`{
+			window.AudioContext = class extends AudioContext {
+				constructor() { super(); window.sound = true; }
+			};
+			document.body.click();
+			window.sound;
+		}`),
+		"a click with no pointer, as assistive technology sends, starts sound",
+	);
 	await touch("touchStart", [{ x: 422, y: 20, id: 0 }]);
 	await touch("touchEnd", []);
 	const spots = (await evaluate(`(() => {
@@ -363,6 +373,21 @@ async function run(): Promise<void> {
 			(await click("Kick")).screen === "title",
 		"touch: assistive technology can press the buttons",
 	);
+	await click("Punch");
+	await evaluate(`document.querySelector('button[aria-label="Kick"]').focus()`);
+	for (const down of ["keyDown", "keyUp"])
+		await send("Input.dispatchKeyEvent", {
+			type: down,
+			code: "Space",
+			key: " ",
+			text: down === "keyDown" ? " " : "",
+			windowsVirtualKeyCode: 32,
+		});
+	check(
+		(await frames(4)).screen === "title",
+		"touch: Space presses the button in focus, not punch",
+	);
+	await evaluate("document.activeElement.blur()");
 	await tournament("touch", (button, down) => {
 		const thumb = button === "punch" || button === "kick" ? 1 : 0;
 		const point = { ...spots[button], id: thumb };

@@ -20,6 +20,9 @@ const gameKeys = new Set(KEYS.flatMap((m) => Object.keys(m)));
 
 addEventListener("keydown", (e: KeyboardEvent) => {
 	sfx.start();
+	// Space or Enter on a touch button in focus presses that button.
+	if (e.target instanceof HTMLButtonElement && /^(Space|Enter)$/.test(e.code))
+		return;
 	if (gameKeys.has(e.code)) e.preventDefault();
 	held.add(e.code);
 });
@@ -28,6 +31,7 @@ addEventListener("blur", () => held.clear());
 // A touch counts as a gesture only when it ends, a mouse click when it starts.
 addEventListener("pointerdown", () => sfx.start());
 addEventListener("pointerup", () => sfx.start());
+addEventListener("click", () => sfx.start()); // assistive technology may send only this
 
 function inputs(): [Input, Input] {
 	const pads =
