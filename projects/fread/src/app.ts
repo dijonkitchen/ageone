@@ -453,6 +453,8 @@ function open(key: string): void {
 	update(store.markRead(state, key));
 }
 
+/** Summaries on their way: they are paid for, so nothing may reload the page before they are saved. */
+let summarizing = 0;
 async function summarizeItem(
 	key: string,
 	button: HTMLButtonElement,
@@ -465,6 +467,7 @@ async function summarizeItem(
 	}
 	button.disabled = true;
 	status("Summarizing…");
+	summarizing++;
 	try {
 		const text = await summarize(item, role, apiKey);
 		update(
@@ -478,6 +481,8 @@ async function summarizeItem(
 	} catch (error) {
 		status(`Summary failed: ${(error as Error).message}`);
 		button.disabled = false;
+	} finally {
+		summarizing--;
 	}
 }
 
@@ -664,11 +669,17 @@ function followUpdates(): void {
 	let controlled = worker.controller !== null;
 	let outdated = false;
 	const reload = async () => {
-		await saving;
+		// Until nothing more was queued while waiting.
+		let last: Promise<void>;
+		do {
+			last = saving;
+			await last;
+		} while (last !== saving);
 		const busy =
 			current.item ||
 			current.menu ||
 			current.settings ||
+			summarizing ||
 			$("#articles").scrollTop > 0 ||
 			($("#add-url") as HTMLInputElement).value;
 		if (outdated && !busy) location.reload();
@@ -688,12 +699,12 @@ function followUpdates(): void {
 
 async function main(): Promise<void> {
 	wire();
+	followUpdates(); // before the first wait, so no takeover is missed
 	state = await load();
 	// A reload keeps the browser's history, so come back to what was open.
 	place = entry()?.place ?? null;
 	replace(entry() ?? LIST);
 	render();
-	followUpdates();
 	await refresh();
 }
 

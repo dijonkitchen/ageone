@@ -439,6 +439,111 @@ async function run(): Promise<void> {
 	);
 	await until("its articles show", ready);
 
+	// Nothing is lost to an update: not a summary still on its way, here from a stand-in for the model,
+	const summaries = (on: boolean) =>
+		evaluate(
+			`document.querySelector('#open-settings').click();
+			document.querySelector('#summaries').checked = ${on};
+			document.querySelector('#api-key').value = ${on ? "'test-key'" : "''"};
+			document.querySelector('#settings button[value=save]').click()`,
+		).then(() =>
+			until("settings close", () => evaluate("history.state.depth === 0")),
+		);
+	const second = "document.querySelectorAll('#items button.item')[1].click()";
+	const updated = async (name: string) => {
+		const old = await evaluate("caches.keys().then(String)");
+		release(name);
+		await comeBack();
+		await until(
+			`${name} arrives`,
+			async () =>
+				(await evaluate("caches.keys().then(String)").catch(() => old)) !== old,
+		);
+		await Bun.sleep(1000);
+	};
+	await summaries(true);
+	await evaluate(
+		`const network = window.fetch;
+		window.fetch = (url, init) => String(url).includes("openrouter")
+			? new Promise((done) => { window.answer = () => done(Response.json({ choices: [{ message: { content: "In short." } }] })); })
+			: network(url, init);
+		${second};
+		[...document.querySelectorAll('#reader button')].find((b) => b.textContent === "Summarize").click()`,
+	);
+	await goBack();
+	await until("the list is back", () => visible("#articles"));
+	await updated("fread, fourth release");
+	check(
+		(await title()) === "fread, third release",
+		"an update waits for a summary on its way",
+	);
+	await evaluate("window.answer()");
+	await until("the summary is in", () =>
+		evaluate("document.querySelector('#status').textContent === ''"),
+	);
+	await comeBack();
+	await until(
+		"the update shows after the summary",
+		async () => (await title()) === "fread, fourth release",
+	);
+	await until("its articles show", ready);
+	await evaluate(second);
+	check(
+		(await evaluate("document.querySelector('#reader').textContent")).includes(
+			"In short.",
+		),
+		"the summary was kept",
+	);
+	await goBack();
+	await until("the list is back", () => visible("#articles"));
+	await summaries(false);
+
+	// nor a change made while an earlier one is still being saved, here to a slow database,
+	const slow = (until: string) =>
+		`{ const open = IDBFactory.prototype.open;
+		const ready = ${until};
+		IDBFactory.prototype.open = function (...args) {
+			const request = {};
+			ready.then(() => setTimeout(() => {
+				const real = open.apply(this, args);
+				real.onupgradeneeded = () => { request.result = real.result; request.onupgradeneeded?.(); };
+				real.onsuccess = () => { request.result = real.result; request.onsuccess(); };
+			}, 200));
+			return request;
+		}; }`;
+	await Bun.sleep(1000); // let the writes so far reach IndexedDB
+	await evaluate(
+		`${slow("new Promise((done) => { window.letGo = done; })")}
+		document.querySelector('#unread-only').click()`,
+	);
+	await updated("fread, fifth release");
+	await evaluate("document.querySelector('#unread-only').click(), letGo()");
+	await until(
+		"the update shows after the changes",
+		async () => (await title()) === "fread, fifth release",
+	);
+	await until("its articles show", ready);
+	check(
+		!(await evaluate("document.querySelector('#unread-only').checked")),
+		"the last change was kept",
+	);
+
+	// and an update that takes over while the app is still opening isn't missed.
+	const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", {
+		source: slow(`new Promise((done) => {
+			navigator.serviceWorker.addEventListener("controllerchange", done);
+			setTimeout(done, 5000);
+		})`),
+	});
+	release("fread, sixth release");
+	await send("Page.reload");
+	await until(
+		"an update during startup shows",
+		async () => (await title()) === "fread, sixth release",
+	);
+	await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+	await until("its articles show", ready);
+
 	const saved = await evaluate(
 		"document.querySelector('#feeds button').click(), [...document.querySelectorAll('#items .item-title')].map((n) => n.textContent)",
 	);
