@@ -9,6 +9,7 @@
 	},
 	"scripts": {
 		"build": "bun build.ts",
-		"serve": "bun build.ts && bunx serve dist"
+		"serve": "bun build.ts && bunx serve dist",
+		"test:site": "bun test/site.ts"
 	}
 }

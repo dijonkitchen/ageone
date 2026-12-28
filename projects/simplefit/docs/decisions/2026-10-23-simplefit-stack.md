@@ -4,6 +4,8 @@
 
 2026-10-23: Proposed by Claude, implementing [SPEC-2026-09-30-simplefit-rebuild](../../specs/SPEC-2026-09-30-simplefit-rebuild.md)
 
+2026-12-27: Amended by Claude: published by the Pages workflow that fread added, after a browser test of installing, offline use, updates, and backups
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -61,7 +63,8 @@ The spec allows a build step if justified: typechecked formulas and data validat
   - The worker caches all files of its version together and serves only from its own cache, so one launch never mixes versions.
   - A new version installs in the background and waits. At the next launch, the page activates it before use and reloads once.
 - **Install**: a manifest with an SVG icon, plus 180 and 512 pixel PNG icons that the build draws (iOS uses the PNG apple-touch-icon).
-- **Publishing**: `bun build.ts` writes `dist/`. The root [Site workflow](../../../../.github/workflows/site.yml) builds it into the Pages site at `simplefit/`.
+- **Publishing**: `bun build.ts` writes `dist/`. The root [Pages workflow](../../../../.github/workflows/pages.yml) builds it into the repository's one Pages site and publishes `main` to <https://dijonkitchen.github.io/ageone/simplefit/>.
+- **Browser test** (`test/site.ts`): before publishing, Chrome loads the built app at its published path and checks that it can be installed, opens and logs with the server gone, moves whole to a new version on the launch after the one that downloads it, and restores a backup where there is no data.
 
 ### High-level C4(context/container/component/code) diagram
 
@@ -78,6 +81,11 @@ index.html + app.ts --> advice.ts --> formulas.ts
 `localStorage` over IndexedDB: the data is a few hundred small records, and synchronous reads keep the code simple. Safari may clear storage for sites not added to the home screen after weeks without use. The installed app, the persistence request, and the 30-day backup reminder cover that risk.
 
 Activating updates at launch over `skipWaiting` on install: a running app never swaps files under itself, and the cost is one quick reload at launch when an update is waiting.
+
+Every page on `dijonkitchen.github.io` is one origin to the browser, so any other page published there could read this app's data; [fread's record](../../../fread/docs/decisions/2026-10-23-fread-stack.md) has the same risk and the same answer, that JC controls every page on it.
+
+The browser test drives Chrome over the DevTools protocol, as fread's does, instead of adding Playwright; the driver is copied rather than shared because [each project keeps its own toolchain](../../../../docs/decisions/2026-09-30-projects-in-ageone.md).
+It covers Chrome only, so installing on a real iPhone and Android phone is still checked by hand.
 
 The FRIEND table is from the 2022 paper's treadmill standards. The 20–29 medians were checked against the paper's abstract and table snippet, and the rest came from a published transcription, so the test pins the medians and checks the table's ordering.
 

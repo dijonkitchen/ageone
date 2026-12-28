@@ -11,6 +11,7 @@ on:
       - devenv.*
       - harness/models.json # fread's summary roles are built in
       - projects/fread/**
+      - projects/simplefit/**
   push:
     branches: [main]
     paths: *paths
@@ -30,6 +31,14 @@ jobs:
           echo "$HOME/.nix-profile/bin" >> "$GITHUB_PATH"
       - name: Set up and check the pinned environment
         run: make
+      - name: Build SimpleFit and test it at its published path
+        run: |
+          devenv shell -- bash -euc '
+            cd projects/simplefit
+            bun install --frozen-lockfile
+            bun run build ../../_site/simplefit
+            bun run test:site ../../_site
+          '
       # Another app adds a step like this one, with its own folder under _site/.
       - name: Build fread and test it at its published path
         run: |

@@ -13,7 +13,10 @@ The root [`AGENTS.md`](../../AGENTS.md) applies here too; this file adds only wh
 Run from this folder, inside the root `make shell` environment.
 - `make check`: lint, format check, typecheck, and tests; CI runs it whenever this folder changes.
 - `make fix`: apply lint and format fixes.
-- `bun run build`: build the PWA into `dist/` (the Site workflow publishes it at `simplefit/` on Pages); serve `dist/` with any static server to try it.
+- `bun run build`: build the PWA into `dist/`; serve `dist/` with any static server to try it.
+- `bun run test:site <folder>`: test the site built into `<folder>/simplefit/` in Chrome: installing, offline use, updating, and moving a backup.
+
+The [Pages workflow](../../.github/workflows/pages.yml) runs both, then publishes `main` to <https://dijonkitchen.github.io/ageone/simplefit/>, which anyone can open.
 
 ## Rules
 

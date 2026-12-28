@@ -1,0 +1,333 @@
+// Test the built app in Chrome at the path GitHub Pages serves it from: it installs, keeps its data, works with the
+// server gone, moves to a new version on the launch after the one that downloads it, and restores a backup on a
+// device that has none of the data. CI runs it before publishing.
+// Usage: bun run test:site [<site folder holding simplefit/>]; CHROME names the browser (default google-chrome).
+import {
+	cpSync,
+	existsSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const PREFIX = "/ageone/";
+const work = mkdtempSync(join(tmpdir(), "simplefit-"));
+
+function check(ok: unknown, what: string): void {
+	if (!ok) throw new Error(`failed: ${what}`);
+	console.log(`ok: ${what}`);
+}
+
+// The next release: every file the page loads says so, which shows if two releases are ever mixed.
+const site = resolve(process.argv[2] ?? "_site");
+const nextSite = join(work, "next");
+cpSync(join(site, "simplefit"), join(nextSite, "simplefit"), {
+	recursive: true,
+});
+function edit(file: string, change: (text: string) => string): void {
+	const path = join(nextSite, "simplefit", file);
+	const before = readFileSync(path, "utf8");
+	const after = change(before);
+	if (after === before) throw new Error(`nothing to change in ${file}`);
+	writeFileSync(path, after);
+}
+edit("index.html", (html) => html.replace("<html ", '<html data-html="next" '));
+edit("app.js", (js) => `${js}\ndocument.documentElement.dataset.js = "next";`);
+edit("styles.css", (css) => `${css}\nhtml { --css: next; }`);
+edit("sw.js", (js) => js.replace(/simplefit-[0-9a-f]{12}/, "simplefit-next"));
+
+const serve = (folder: string, port = 0) =>
+	Bun.serve({
+		port,
+		fetch(request) {
+			const path = decodeURIComponent(new URL(request.url).pathname);
+			if (!path.startsWith(PREFIX) || path.includes(".."))
+				return new Response("not found", { status: 404 });
+			let file = join(folder, path.slice(PREFIX.length));
+			if (existsSync(file) && statSync(file).isDirectory())
+				file = join(file, "index.html");
+			return existsSync(file)
+				? new Response(Bun.file(file), {
+						headers: { "cache-control": "max-age=600" }, // as GitHub Pages does
+					})
+				: new Response("not found", { status: 404 });
+		},
+	});
+let server = serve(site);
+const port = server.port;
+const page = `http://localhost:${port}${PREFIX}simplefit/`;
+
+// Chrome, driven over the DevTools protocol so the test adds no dependency.
+const profile = join(work, "chrome");
+const log = join(work, "chrome.txt");
+const chrome = Bun.spawn(
+	[
+		process.env.CHROME ?? "google-chrome",
+		"--headless=new",
+		"--no-first-run",
+		"--remote-debugging-port=0",
+		`--user-data-dir=${profile}`,
+		"about:blank",
+	],
+	{ stdout: "ignore", stderr: Bun.file(log) },
+);
+
+async function until<T>(
+	what: string,
+	probe: () => T | Promise<T>,
+	seconds = 15,
+): Promise<NonNullable<T>> {
+	for (let i = 0; i < seconds * 10; i++) {
+		const value = await probe();
+		if (value) return value as NonNullable<T>;
+		await Bun.sleep(100);
+	}
+	throw new Error(`timed out: ${what}`);
+}
+
+async function run(): Promise<void> {
+	const portFile = join(profile, "DevToolsActivePort");
+	// A busy CI machine can take far longer than 15 seconds to start Chrome for the first time.
+	const debugPort = await until(
+		"Chrome starts",
+		() => {
+			if (chrome.exitCode !== null)
+				throw new Error(`Chrome stopped: ${readFileSync(log, "utf8")}`);
+			return (
+				existsSync(portFile) && readFileSync(portFile, "utf8").split("\n")[0]
+			);
+		},
+		60,
+	);
+	const tab = await until("Chrome opens a tab", async () => {
+		const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+		const tabs = (await response.json()) as {
+			type: string;
+			webSocketDebuggerUrl: string;
+		}[];
+		return tabs.find((t) => t.type === "page");
+	});
+	const socket = new WebSocket(tab.webSocketDebuggerUrl);
+	await new Promise((done, fail) => {
+		socket.onopen = done;
+		socket.onerror = fail;
+	});
+
+	type Reply = {
+		id?: number;
+		method?: string;
+		// biome-ignore lint/suspicious/noExplicitAny: protocol messages are untyped here
+		params?: any;
+		// biome-ignore lint/suspicious/noExplicitAny: protocol messages are untyped here
+		result?: any;
+		error?: { message: string };
+	};
+	const requests: string[] = [];
+	const errors: string[] = [];
+	const waiting = new Map<number, (message: Reply) => void>();
+	socket.onmessage = (event) => {
+		const message = JSON.parse(String(event.data)) as Reply;
+		if (message.id) {
+			waiting.get(message.id)?.(message);
+			waiting.delete(message.id);
+		} else if (message.method === "Network.requestWillBeSent")
+			requests.push(message.params.request.url);
+		else if (message.method === "Runtime.exceptionThrown")
+			errors.push(JSON.stringify(message.params.exceptionDetails));
+	};
+	let id = 0;
+	const send = async (method: string, params: object = {}) => {
+		const reply = await new Promise<Reply>((done) => {
+			waiting.set(++id, done);
+			socket.send(JSON.stringify({ id, method, params }));
+		});
+		if (reply.error) throw new Error(`${method}: ${reply.error.message}`);
+		return reply.result;
+	};
+	const evaluate = async (expression: string) => {
+		const { result, exceptionDetails } = await send("Runtime.evaluate", {
+			expression,
+			awaitPromise: true,
+			returnByValue: true,
+			userGesture: true,
+		});
+		if (exceptionDetails)
+			throw new Error(`${expression}: ${JSON.stringify(exceptionDetails)}`);
+		return result.value;
+	};
+	/** Close the app and open it again. */
+	const launch = async () => {
+		await send("Page.navigate", { url: "about:blank" });
+		await send("Page.navigate", { url: page });
+		await until("the app shows", () =>
+			evaluate(
+				`location.href === ${JSON.stringify(page)} && !!document.querySelector("#next")?.textContent`,
+			).catch(() => false),
+		);
+	};
+	const text = (selector: string): Promise<string> =>
+		evaluate(`document.querySelector(${JSON.stringify(selector)}).textContent`);
+	const stored = (): Promise<string> =>
+		evaluate(`localStorage.getItem("simplefit")`);
+	/** Which release each kind of file on the page came from. */
+	const release = (): Promise<string> =>
+		evaluate(`[
+			document.documentElement.dataset.html,
+			document.documentElement.dataset.js,
+			getComputedStyle(document.documentElement).getPropertyValue("--css").trim(),
+		].map((from) => from || "first").join()`);
+
+	for (const domain of ["Page", "Network", "Runtime", "DOM"])
+		await send(`${domain}.enable`);
+	await launch();
+	const scope = await until("the service worker takes over", () =>
+		evaluate(
+			`navigator.serviceWorker.controller
+				? navigator.serviceWorker.ready.then((r) => r.scope) : null`,
+		),
+	);
+	check(scope === page, `the service worker covers only ${page}`);
+	const manifest = await send("Page.getAppManifest");
+	check(
+		manifest.url === `${page}manifest.webmanifest` && !manifest.errors.length,
+		"the manifest loads without errors",
+	);
+	const { installabilityErrors } = await send("Page.getInstallabilityErrors");
+	check(
+		!installabilityErrors.length,
+		`Chrome can install it ${JSON.stringify(installabilityErrors)}`,
+	);
+
+	const enter = (selector: string, value: string) =>
+		evaluate(`{
+			const input = document.querySelector(${JSON.stringify(selector)});
+			input.value = ${JSON.stringify(value)};
+			input.dispatchEvent(new Event("change", { bubbles: true }));
+		}`);
+	const add = async (kind: string, value: string) => {
+		await enter("#log-kind", kind);
+		await enter("#log-value", value);
+		await evaluate(`document.querySelector("#log-form").requestSubmit()`);
+	};
+	await enter("[name=birthYear]", "1980");
+	await add("rhr", "60");
+	await add("zone2", "45");
+	check(
+		(await text("#entries")).includes("Zone 2: 45 min") &&
+			(await text("#week")).includes("45 / 150 min") &&
+			(await text("#zones")).includes("resting 60 bpm"),
+		"logs entries, and the week and heart rate zones follow",
+	);
+	const data = await stored();
+
+	// Airplane mode: nothing answers any more, and the browser's own HTTP cache is emptied.
+	const offline = (on: boolean) =>
+		send("Network.emulateNetworkConditions", {
+			offline: on,
+			latency: 0,
+			downloadThroughput: -1,
+			uploadThroughput: -1,
+		});
+	await server.stop(true);
+	await send("Network.clearBrowserCache");
+	await offline(true);
+	await launch();
+	check(
+		(await stored()) === data &&
+			(await text("#entries")).includes("Zone 2: 45 min") &&
+			(await release()) === "first,first,first",
+		"opens in airplane mode with its data",
+	);
+	await add("strength", "1");
+	const later = await stored();
+	check(later !== data, "and logs there too");
+
+	// A new version is published.
+	await offline(false);
+	server = serve(nextSite, port);
+	await launch();
+	await until("the new version downloads", () =>
+		evaluate(
+			`navigator.serviceWorker.getRegistration().then((r) => !!r.waiting)`,
+		),
+	);
+	check(
+		(await release()) === "first,first,first",
+		"the launch that downloads a new version stays on the old one",
+	);
+	await launch();
+	await until("the next launch is the new version", async () =>
+		(await release().catch(() => "")).includes("next"),
+	);
+	await until("the page has settled", () =>
+		evaluate(
+			`document.readyState === "complete" && !!document.querySelector("#next").textContent`,
+		).catch(() => false),
+	);
+	check(
+		(await release()) === "next,next,next",
+		"the next launch runs the new one, with no file from the old",
+	);
+	check((await stored()) === later, "the data is unchanged by the update");
+	const caches = await evaluate("caches.keys()");
+	check(
+		JSON.stringify(caches) === '["simplefit-next"]',
+		"the old version's files are gone",
+	);
+
+	// Move to another device: export here, then import where there is nothing.
+	const hidden = (selector: string) =>
+		evaluate(`document.querySelector(${JSON.stringify(selector)}).hidden`);
+	const downloads = join(work, "downloads");
+	await send("Browser.setDownloadBehavior", {
+		behavior: "allow",
+		downloadPath: downloads,
+	});
+	check(!(await hidden("#backup-reminder")), "it asks for a first backup");
+	await evaluate(`document.querySelector("#export").click()`);
+	const backup = await until("the backup downloads", () =>
+		existsSync(downloads)
+			? readdirSync(downloads).find((name) => name.endsWith(".json"))
+			: undefined,
+	);
+	check(await hidden("#backup-reminder"), "the reminder clears after export");
+	const kept = await stored();
+	await send("Storage.clearDataForOrigin", {
+		origin: new URL(page).origin,
+		storageTypes: "all",
+	});
+	await launch();
+	check(!(await stored()), "another device starts empty");
+	const { root } = await send("DOM.getDocument");
+	const { nodeId } = await send("DOM.querySelector", {
+		nodeId: root.nodeId,
+		selector: "#import",
+	});
+	await send("DOM.setFileInputFiles", {
+		nodeId,
+		files: [join(downloads, backup)],
+	});
+	await until("the backup is imported", stored);
+	check(
+		(await stored()) === kept && (await hidden("#backup-reminder")),
+		"importing the backup there restores all of it",
+	);
+
+	const strangers = requests.filter(
+		(url) => !url.startsWith(page) && !/^(about|blob|data):/.test(url),
+	);
+	check(!strangers.length, `asks only its own site for files ${strangers}`);
+	check(!errors.length, `the page throws no errors ${errors}`);
+}
+
+try {
+	await run();
+} finally {
+	chrome.kill();
+	server.stop(true);
+}
+process.exit(0);
