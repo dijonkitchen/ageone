@@ -220,6 +220,15 @@ def test_a_github_name_that_changed_hands_belongs_to_its_latest_owner() -> None:
     assert Client().get(url).context["profile"].user == after
 
 
+def test_a_refresh_takes_back_a_github_name_someone_else_had_since() -> None:
+    back_again = sign_in_with_github("ada", uid="2")
+    sign_in_with_github("ada", uid="1")
+    jobs.run_job(Job.objects.create(user=back_again), fake_fetch, lambda: lambda m: "")
+    Profile.objects.filter(user=back_again).update(visibility=Visibility.PUBLIC)
+    page = Client().get(reverse("public_profile", args=["ada"]))
+    assert page.status_code == 200 and page.context["profile"].user == back_again
+
+
 def test_ingest_dedupes_by_source_and_key() -> None:
     user = make_user()
     github.ingest(user, "ada", fake_fetch)
@@ -402,6 +411,8 @@ def test_refresh_accept_and_public_page() -> None:
     assert (
         "Maintains the engine repo" in page and "https://github.com/ada/engine" in page
     )
+    # The fact as the worker accepted it, since the linked page can change or go.
+    assert "ada/engine (Python): A tiny engine" in page
 
 
 def test_rejected_patch_changes_nothing_and_evidence_is_not_reoffered() -> None:
@@ -461,6 +472,22 @@ def test_an_interrupted_refresh_fails_so_it_can_be_retried(
     assert job.status == JobStatus.FAILED and "refresh again" in job.error
 
 
+def test_a_refresh_given_up_on_proposes_nothing_when_it_ends_after_all() -> None:
+    user = make_user()
+    Job.objects.create(user=user)
+    job = jobs.next_job()
+    assert job is not None
+
+    def slow_chat(messages: list[dict[str, str]]) -> str:
+        Job.objects.update(status=JobStatus.FAILED, error="interrupted")
+        return claims_json("Uses Python", [Evidence.objects.earliest("id").id])
+
+    jobs.run_job(job, fake_fetch, lambda: slow_chat)
+    job.refresh_from_db()
+    assert job.status == JobStatus.FAILED and job.error == "interrupted"
+    assert not Patch.objects.exists()
+
+
 def test_repeated_refresh_clicks_ask_github_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -499,7 +526,12 @@ def load_settings(**env: str) -> "subprocess.CompletedProcess[str]":
     """The settings a fresh process starts with, given only these AIPROFILE_ variables."""
     kept = {k: v for k, v in os.environ.items() if not k.startswith("AIPROFILE_")}
     return subprocess.run(
-        [sys.executable, "-c", "from aiprofile import settings; print(settings.DEBUG)"],
+        [
+            sys.executable,
+            "-c",
+            "from aiprofile.settings import *; print(DEBUG, "
+            "SESSION_COOKIE_SECURE, CSRF_COOKIE_SECURE)",
+        ],
         env={**kept, "PYTHONPATH": str(Path(__file__).parent.parent / "src"), **env},
         capture_output=True,
         text=True,
@@ -508,10 +540,11 @@ def load_settings(**env: str) -> "subprocess.CompletedProcess[str]":
 
 
 def test_unset_settings_never_mean_debug_or_a_known_secret() -> None:
+    """Nor sign-in cookies sent over an unencrypted connection."""
     missing = load_settings()
     assert missing.returncode != 0 and "AIPROFILE_SECRET_KEY" in missing.stderr
-    assert load_settings(AIPROFILE_SECRET_KEY="x").stdout == "False\n"
-    assert load_settings(AIPROFILE_DEBUG="1").stdout == "True\n"
+    assert load_settings(AIPROFILE_SECRET_KEY="x").stdout == "False True True\n"
+    assert load_settings(AIPROFILE_DEBUG="1").stdout == "True False False\n"
 
 
 def test_anonymous_is_sent_to_sign_in() -> None:
