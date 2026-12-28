@@ -208,6 +208,12 @@ async function run(): Promise<void> {
 	/** Oldest first. */
 	const cacheNames = (): Promise<string> =>
 		evaluate("caches.keys().then((keys) => keys.join())");
+	/** Whether no version is still downloading or waiting to take over. */
+	const settled = (): Promise<boolean> =>
+		evaluate(
+			`navigator.serviceWorker.getRegistration().then((r) =>
+				!r.installing && !r.waiting && r.active.state === "activated")`,
+		);
 	/** Which release each kind of file on the page came from. */
 	const running = (): Promise<string> =>
 		evaluate(`[
@@ -301,11 +307,7 @@ async function run(): Promise<void> {
 	await launch();
 	await until(
 		"the broken version is tried and dropped",
-		() =>
-			served.has("app.broken.js") &&
-			evaluate(
-				`navigator.serviceWorker.getRegistration().then((r) => !r.installing && !r.waiting)`,
-			),
+		() => served.has("app.broken.js") && settled(),
 	);
 	check(
 		(await running()) === "first,first,first" && (await stored()) === later,
@@ -319,11 +321,8 @@ async function run(): Promise<void> {
 	// Chrome lets the old version's worker finish first, which can take it the 30 seconds it waits when idle.
 	await until(
 		"the new version downloads and takes over",
-		() =>
-			evaluate(
-				`navigator.serviceWorker.getRegistration().then(async (r) =>
-					!r.installing && !r.waiting && r.active.state === "activated" && (await caches.has("simplefit-next")))`,
-			),
+		async () =>
+			(await cacheNames()).includes("simplefit-next") && (await settled()),
 		60,
 	);
 	check(
@@ -557,7 +556,7 @@ async function run(): Promise<void> {
 		await launch();
 		await until(
 			`the caches are in the order of release: ${order}`,
-			async () => (await cacheNames()) === order,
+			async () => (await cacheNames()) === order && (await settled()),
 			60,
 		);
 	}
