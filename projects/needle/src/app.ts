@@ -106,6 +106,8 @@ async function main() {
 		e.preventDefault();
 		const question = $<HTMLInputElement>("question").value.trim();
 		if (!question) return;
+		const button = $<HTMLButtonElement>("ask");
+		button.disabled = true; // one question at a time
 		status("Searching and answering…");
 		try {
 			const p = providers(loadSettings());
@@ -117,6 +119,8 @@ async function main() {
 			status(`Saved ${path}`);
 		} catch (err) {
 			status(`Failed: ${err instanceof Error ? err.message : String(err)}`);
+		} finally {
+			button.disabled = false;
 		}
 	});
 

@@ -102,9 +102,8 @@ export async function mirror(
 		if (path.startsWith(".needle/")) continue;
 		const content = await from.read(path);
 		if (content === undefined) continue;
-		// An empty file is what an interrupted copy leaves.
 		const there = await to.read(path);
-		if (there) {
+		if (there !== undefined) {
 			if (there !== content) kept++;
 			continue;
 		}

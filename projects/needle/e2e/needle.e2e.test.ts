@@ -236,6 +236,59 @@ test("a slow search never adds to the results of a newer one", async () => {
 	]);
 });
 
+test("two tabs saving at once both stay searchable", async () => {
+	await fresh();
+	const other = await context.newPage();
+	await other.goto(base);
+	await other.waitForSelector("#notes", { state: "attached" });
+	// Hold this tab's rebuild once it has listed its notes, while the other tab saves one more.
+	await page.evaluate(() => {
+		const tab = window as unknown as { release: () => void; held: boolean };
+		const files = FileSystemFileHandle.prototype;
+		const getFile = files.getFile;
+		const release = new Promise<void>((resolve) => {
+			tab.release = resolve;
+		});
+		files.getFile = async function () {
+			if (!tab.held) {
+				tab.held = true;
+				await release;
+			}
+			return getFile.call(this);
+		};
+	});
+	await page.fill("#question", "tardigrade survival");
+	await page.click("#ask");
+	await page.waitForFunction(
+		() => (window as unknown as { held?: boolean }).held,
+	);
+	expect(await page.isDisabled("#ask")).toBe(true);
+	await other.fill("#question", "rust ownership");
+	await other.click("#ask");
+	await other.waitForTimeout(500);
+	await page.evaluate(() =>
+		(window as unknown as { release: () => void }).release(),
+	);
+	for (const tab of [page, other])
+		await tab.waitForFunction(() =>
+			document.getElementById("status")?.textContent?.startsWith("Saved"),
+		);
+	expect(await page.isDisabled("#ask")).toBe(false);
+	await page.reload();
+	await page.waitForSelector("#notes li");
+	for (const word of ["tardigrade", "rust"]) {
+		await page.fill("#library-search", word);
+		await page.waitForFunction(
+			(word) => {
+				const found = [...document.querySelectorAll("#notes li")];
+				return found.length === 1 && found[0]?.textContent?.startsWith(word);
+			},
+			word,
+			{ timeout: 5000 },
+		);
+	}
+});
+
 test("a note reached with the keyboard shows an outline", async () => {
 	await fresh();
 	await askQuestion("tardigrade survival");

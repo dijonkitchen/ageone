@@ -13,10 +13,11 @@ test("mirror copies new notes, not the index, and never overwrites an edited one
 
 	await to.write("research/a.md", "one, edited in Obsidian");
 	await from.write("research/b.md", "two");
-	await to.write("research/b.md", ""); // left by an interrupted copy
 	expect(await mirror(from, to)).toEqual({ written: 1, kept: 1 });
+	await to.write("research/b.md", "");
+	expect(await mirror(from, to)).toEqual({ written: 0, kept: 2 });
 	expect(await to.read("research/a.md")).toBe("one, edited in Obsidian");
-	expect(await to.read("research/b.md")).toBe("two");
+	expect(await to.read("research/b.md")).toBe("");
 });
 
 test("crc32 matches the standard check value", () => {

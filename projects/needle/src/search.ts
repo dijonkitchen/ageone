@@ -22,7 +22,15 @@ export function buildIndex(docs: Map<string, string>): Index {
 	return index;
 }
 
-export async function rebuildIndex(vault: Vault): Promise<Index> {
+// One rebuild at a time across tabs, each reading every note saved by then, so an older one can't drop a newer note.
+export function rebuildIndex(vault: Vault): Promise<Index> {
+	const rebuild = () => rebuildNow(vault);
+	return "locks" in navigator
+		? navigator.locks.request("needle-index", rebuild)
+		: rebuild(); // the unit tests, which have no tabs
+}
+
+async function rebuildNow(vault: Vault): Promise<Index> {
 	const docs = new Map<string, string>();
 	for (const path of await vault.list()) {
 		if (!path.startsWith("research/") || !path.endsWith(".md")) continue;

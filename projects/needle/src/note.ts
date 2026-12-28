@@ -33,6 +33,36 @@ export function notePath(id: string): string {
 // Single-line text keeps frontmatter values valid YAML double-quoted strings and Markdown links intact.
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
+// Source titles and snippets come from the web, so nothing in them may act as Markdown: an image, for one, would load
+// from its site when the note is opened in Obsidian.
+const escapeText = (text: string) =>
+	oneLine(text).replace(/[\\`*_[\]<>#|~=$%&^!]/g, "\\$&");
+const unescapeText = (text: string) =>
+	text.replace(/\\([\\`*_[\]<>#|~=$%&^!])/g, "$1");
+
+// A link's address may not end the link early.
+const linkUrl = (url: string) =>
+	url.replace(/[\s()<>\\]/g, (c) =>
+		c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c),
+	);
+
+// The model has read the web too. Its answer keeps its formatting, but defines no footnotes, which could pass for the
+// sources, and has no images, embeds, or HTML, which could load something: a backslash turns each into plain text.
+const FOOTNOTE = /^[ \t>*+\-\d.)]*\[\^[^\]]+\]:.*(\n|$)/gm;
+const LOADS = /(\\*)(!\[|<(?=[a-z/!?]))/gi;
+const isEscaped = (slashes: string) => slashes.length % 2 === 1;
+const cleanAnswer = (answer: string) =>
+	answer
+		.replace(FOOTNOTE, "")
+		.replace(LOADS, (all, slashes: string) =>
+			isEscaped(slashes) ? all : `${slashes}\\${all.slice(slashes.length)}`,
+		)
+		.trim();
+const readAnswer = (answer: string) =>
+	answer.replace(LOADS, (all, slashes: string) =>
+		isEscaped(slashes) ? all.slice(1) : all,
+	);
+
 export function serializeNote(note: Note): string {
 	const frontmatter = [
 		"---",
@@ -46,14 +76,14 @@ export function serializeNote(note: Note): string {
 	];
 	const footnotes = note.sources.map(
 		(s, i) =>
-			`[^${i + 1}]: [${oneLine(s.title).replace(/[[\]]/g, "")}](${s.url}) — ${oneLine(s.snippet)}`,
+			`[^${i + 1}]: [${escapeText(s.title)}](${linkUrl(s.url)}) — ${escapeText(s.snippet)}`,
 	);
 	return [
 		...frontmatter,
 		"",
 		`# ${oneLine(note.question)}`,
 		"",
-		note.answer.trim(),
+		cleanAnswer(note.answer),
 		...(footnotes.length ? ["", ...footnotes] : []),
 		"",
 	].join("\n");
@@ -82,15 +112,23 @@ export function parseNote(markdown: string): Note {
 	const lines = body.split("\n");
 	const answerLines: string[] = [];
 	for (const line of lines) {
-		const f = /^\[\^\d+\]: \[(.*)\]\((\S+)\) — (.*)$/.exec(line);
+		const f = /^\[\^\d+\]: \[((?:\\.|[^\\\]])*)\]\(([^\s()]+)\) — (.*)$/.exec(
+			line,
+		);
 		if (f)
-			sources.push({ title: f[1] ?? "", url: f[2] ?? "", snippet: f[3] ?? "" });
+			sources.push({
+				title: unescapeText(f[1] ?? ""),
+				url: f[2] ?? "",
+				snippet: unescapeText(f[3] ?? ""),
+			});
 		else answerLines.push(line);
 	}
-	const answer = answerLines
-		.join("\n")
-		.replace(/^\s*# .*\n/, "")
-		.trim();
+	const answer = readAnswer(
+		answerLines
+			.join("\n")
+			.replace(/^\s*# .*\n/, "")
+			.trim(),
+	);
 	const str = (key: string) => String(fields.get(key) ?? "");
 	return {
 		id: str("id"),
