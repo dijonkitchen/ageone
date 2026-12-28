@@ -1,4 +1,4 @@
-// Offline app shell: the build replaces __VERSION__ with a hash of the files, so a new build replaces the cache.
+// Offline app shell: the build puts a hash of the files in the cache name, so a new build replaces the cache.
 // Feeds are fetched by the page and their articles kept in IndexedDB, so they are read offline from there.
 const CACHE = "fread-__VERSION__";
 const SHELL = [

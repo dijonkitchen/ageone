@@ -28,7 +28,7 @@ for (const file of [
 const sw = join(out, "sw.js");
 writeFileSync(
 	sw,
-	readFileSync(sw, "utf8").replace(
+	readFileSync(sw, "utf8").replaceAll(
 		"__VERSION__",
 		hash.digest("hex").slice(0, 12),
 	),

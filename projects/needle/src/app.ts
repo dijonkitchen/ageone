@@ -102,10 +102,27 @@ async function main() {
 	};
 	await renderList();
 
+	// A device short on space may clear this page's storage, notes included, unless the browser agreed to keep it.
+	const showRisk = async () => {
+		const kept = await navigator.storage.persisted();
+		const saved = (await vault.list()).some((p) => p.startsWith("research/"));
+		$("at-risk").hidden = kept || !saved;
+	};
+	showRisk();
+	// Asked once a visit, with the first question: Firefox shows a prompt, which the answer doesn't wait for.
+	let keeping: Promise<unknown> | undefined;
+	const keepStorage = () => {
+		keeping ??= navigator.storage
+			.persist()
+			.then(showRisk)
+			.catch(() => {});
+	};
+
 	$("ask-form").addEventListener("submit", async (e) => {
 		e.preventDefault();
 		const question = $<HTMLInputElement>("question").value.trim();
 		if (!question) return;
+		keepStorage();
 		const button = $<HTMLButtonElement>("ask");
 		button.disabled = true; // one question at a time
 		status("Searching and answering…");
@@ -116,6 +133,7 @@ async function main() {
 			const path = `research/${note.id}.md`;
 			showNote((await vault.read(path)) ?? "");
 			await renderList();
+			await showRisk();
 			status(`Saved ${path}`);
 		} catch (err) {
 			status(`Failed: ${err instanceof Error ? err.message : String(err)}`);

@@ -654,6 +654,38 @@ function readSettings(): void {
 	});
 }
 
+/**
+ * Show a new version as soon as its worker takes over. An app left open looks for one whenever it comes back into view.
+ * Only a list at its top is reloaded, where nothing is lost: an article being read stays, and the update waits.
+ */
+function followUpdates(): void {
+	if (!("serviceWorker" in navigator)) return;
+	const worker = navigator.serviceWorker;
+	let controlled = worker.controller !== null;
+	let outdated = false;
+	const reload = async () => {
+		await saving;
+		const busy =
+			current.item ||
+			current.menu ||
+			current.settings ||
+			$("#articles").scrollTop > 0 ||
+			($("#add-url") as HTMLInputElement).value;
+		if (outdated && !busy) location.reload();
+	};
+	worker.addEventListener("controllerchange", () => {
+		outdated = controlled; // the first worker ever takes over a page of its own version
+		controlled = true;
+		reload();
+	});
+	const registering = worker.register("sw.js").catch(() => undefined);
+	document.addEventListener("visibilitychange", async () => {
+		if (document.visibilityState !== "visible") return;
+		reload();
+		(await registering)?.update().catch(() => {}); // offline, for one
+	});
+}
+
 async function main(): Promise<void> {
 	wire();
 	state = await load();
@@ -661,8 +693,7 @@ async function main(): Promise<void> {
 	place = entry()?.place ?? null;
 	replace(entry() ?? LIST);
 	render();
-	if ("serviceWorker" in navigator)
-		navigator.serviceWorker.register("sw.js").catch(() => {});
+	followUpdates();
 	await refresh();
 }
 
