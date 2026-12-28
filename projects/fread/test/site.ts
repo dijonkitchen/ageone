@@ -66,14 +66,15 @@ const chrome = Bun.spawn(
 		`--user-data-dir=${profile}`,
 		"about:blank",
 	],
-	{ stdout: "ignore", stderr: "ignore" },
+	{ stdout: "ignore", stderr: Bun.file(join(profile, "stderr.txt")) },
 );
 
 async function until<T>(
 	what: string,
 	probe: () => T | Promise<T>,
+	seconds = 15,
 ): Promise<NonNullable<T>> {
-	for (let i = 0; i < 150; i++) {
+	for (let i = 0; i < seconds * 10; i++) {
 		const value = await probe();
 		if (value) return value as NonNullable<T>;
 		await Bun.sleep(100);
@@ -83,9 +84,19 @@ async function until<T>(
 
 async function run(): Promise<void> {
 	const portFile = join(profile, "DevToolsActivePort");
+	// A busy CI machine can take far longer than 15 seconds to start Chrome for the first time.
 	const port = await until(
 		"Chrome starts",
-		() => existsSync(portFile) && readFileSync(portFile, "utf8").split("\n")[0],
+		() => {
+			if (chrome.exitCode !== null)
+				throw new Error(
+					`Chrome stopped: ${readFileSync(join(profile, "stderr.txt"), "utf8")}`,
+				);
+			return (
+				existsSync(portFile) && readFileSync(portFile, "utf8").split("\n")[0]
+			);
+		},
+		60,
 	);
 	const target = (await until("Chrome opens a tab", async () => {
 		const response = await fetch(`http://127.0.0.1:${port}/json/list`);
@@ -202,6 +213,7 @@ async function run(): Promise<void> {
 			`document.querySelector(${JSON.stringify(selector)}).checkVisibility()`,
 		);
 	await evaluate("document.querySelector('.back').click()");
+	await until("Back returns to the list", () => visible("#articles"));
 	const top = await evaluate(
 		"document.querySelector('#items').getBoundingClientRect().top",
 	);
@@ -211,7 +223,7 @@ async function run(): Promise<void> {
 	);
 	const add = async (url: string) => {
 		await evaluate("document.querySelector('#menu').click()");
-		check(await visible("#feed-menu"), "the menu button opens the menu");
+		await until("the menu button opens the menu", () => visible("#feed-menu"));
 		await evaluate(
 			`document.querySelector('#add-url').value = ${JSON.stringify(url)};
 			document.querySelector('#add').requestSubmit()`,
@@ -241,6 +253,41 @@ async function run(): Promise<void> {
 			"document.documentElement.scrollWidth <= innerWidth && document.querySelector('#failures').hidden",
 		)) === true,
 		"a web page's address leads to its feed, and nothing is wider than the phone",
+	);
+	// Going back in the browser, as an iPhone's edge swipe and Android's back do, closes what is on top.
+	const goBack = () => evaluate("history.back()");
+	const entries = await evaluate("history.length");
+	for (let round = 0; round < 3; round++) {
+		await evaluate(
+			"document.querySelector('#articles').scrollTop = 40, document.querySelectorAll('#items button.item')[1].click()",
+		);
+		check(await visible("#reader"), "an article opens");
+		await evaluate("document.querySelector('#menu').click()");
+		check(await visible("#feed-menu"), "the menu opens over it");
+		await evaluate("document.querySelector('#open-settings').click()");
+		check(await visible("#settings"), "settings open over the menu");
+		await goBack();
+		await until(
+			"going back closes settings",
+			async () =>
+				!(await visible("#settings")) && (await visible("#feed-menu")),
+		);
+		await goBack();
+		await until("then the menu", () => visible("#reader"));
+		await goBack();
+		await until("then the article", () => visible("#articles"));
+		check(
+			(await evaluate("history.state.depth")) === 0 &&
+				(await evaluate("document.querySelector('#articles').scrollTop")) ===
+					(await evaluate(
+						"Math.min(40, document.querySelector('#articles').scrollHeight - document.querySelector('#articles').clientHeight)",
+					)),
+			"going back ends at the list, scrolled as it was",
+		);
+	}
+	check(
+		(await evaluate("history.length")) <= entries + 3,
+		"opening and closing doesn't pile up history",
 	);
 	const saved = await evaluate(
 		"document.querySelector('#feeds button').click(), [...document.querySelectorAll('#items .item-title')].map((n) => n.textContent)",

@@ -10,6 +10,8 @@
 
 2026-12-27: Amended by Claude, after JC tried the published app on a phone: a failed feed says why where touch, keyboard, and screen readers reach it, and the controls fold behind one button on phones.
 
+2026-12-28: Amended by Claude, after JC's back swipe did nothing on a phone: an open article, the menu, and settings are browser history entries.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -62,6 +64,9 @@ The old repo, [dijonkitchen/fread](https://github.com/dijonkitchen/fread), was p
   On a secure page an http feed address is asked for over https, since browsers block the http request; a web page's address is followed once to the feed the page names.
 - **Phones**: under 800px one bar shows what is on show and Refresh, and a menu button opens the feeds and every other control over the articles; wide screens keep three panes.
   Why feeds failed is listed above the articles, never only in a tooltip, which touch screens don't show.
+- **Going back**: an open article, the phone menu, and settings each add a browser history entry over the list, so an iPhone's edge swipe, Android's back, and the browser's button close them, and the app's own buttons take the same path.
+  The list is always the first entry, so picking feeds adds nothing and going back from it leaves the app.
+  iOS has offered its own edge swipe in Home Screen apps [since 12.2](https://firt.dev/ios-12.2/), client-side routes included, so fread adds no swipe of its own, which would compete with sideways scrolling in articles.
 - **Summaries**: optional and off by default; the role list comes from [`harness/models.json`](../../../../harness/models.json) at build time, and the request goes to OpenRouter with the reader's own key (kept in the browser) and the repo's routing (zero data retention, no data collection).
   Article text is quoted as untrusted data with no tools, and the answer is shown as plain text.
 - **Build and publishing**: `bun build.ts` bundles `src/app.ts` and copies `public/` into `dist/`, which any static host can serve.
