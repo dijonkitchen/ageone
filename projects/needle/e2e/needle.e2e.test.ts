@@ -63,6 +63,20 @@ test("M1: ask, get a cited answer, and the saved note survives a reload", async 
 	);
 });
 
+test("M1: the app shell installs offline", async () => {
+	await fresh();
+	await page.evaluate(() => navigator.serviceWorker.ready);
+	await page.reload();
+	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+	await context.setOffline(true);
+	await page.reload();
+	expect(await page.title()).toBe("Needle");
+	await askQuestion("Offline works?");
+	expect(await page.locator("#notes li").count()).toBe(1);
+	const manifest = await (await fetch(`${base}manifest.webmanifest`)).json();
+	expect(manifest.display).toBe("standalone");
+});
+
 // Chrome and Safari decide by themselves whether to keep a site's storage, and Firefox asks, so each answer is played here.
 for (const keeps of [true, false])
 	test(`saving a note asks the browser to keep it, and ${keeps ? "it does" : "warns when it won't"}`, async () => {
@@ -96,20 +110,6 @@ test("notes the browser may clear are pointed out when the app opens", async () 
 	await page.reload();
 	await page.waitForSelector("#at-risk:visible");
 	expect(await page.textContent("#at-risk")).toContain("Export");
-});
-
-test("M1: the app shell installs offline", async () => {
-	await fresh();
-	await page.evaluate(() => navigator.serviceWorker.ready);
-	await page.reload();
-	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-	await context.setOffline(true);
-	await page.reload();
-	expect(await page.title()).toBe("Needle");
-	await askQuestion("Offline works?");
-	expect(await page.locator("#notes li").count()).toBe(1);
-	const manifest = await (await fetch(`${base}manifest.webmanifest`)).json();
-	expect(manifest.display).toBe("standalone");
 });
 
 test("M2: the model is picked by role and gets fenced, untrusted sources", async () => {
