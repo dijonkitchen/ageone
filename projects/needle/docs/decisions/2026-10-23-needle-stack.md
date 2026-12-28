@@ -8,6 +8,8 @@
 
 2026-12-28: Amended by Claude, from review: mirroring never overwrites a note edited in the chosen folder, a model key is saved for one gateway, and nothing from the web or the model can load something when a note is opened.
 
+2026-12-28: Amended by Claude: the prompt injection library is on `main`, and generated notes were checked in Obsidian.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -55,7 +57,7 @@ The page is one form, one list, and a settings panel, so plain DOM code written 
   The extra `private` role picks the first open-weight model; an open-weight model, whatever its role, is pinned to the gateway's allowlisted hosts.
   The one place that knows how each gateway takes routing is `resolveModel()` in `src/providers.ts`, mirroring `GATEWAY_API` in `harness/config.mjs`; a third gateway needs an entry in both.
 - Search results and snippets are untrusted: `src/untrusted.ts` strips control characters, escapes angle brackets, flags instruction-like text, and fences each source in `<untrusted>` tags, following the policy of `skills/prompt-injection-prevention`.
-  That skill's library is Python and not yet on `main`, so the browser port is a small local copy of the policy; replace it with a shared port if one appears.
+  That skill's library is Python, so it can't run in the browser, and the port here is a small local copy of the policy; replace it with a shared port if one appears.
 - A saved note is opened in Obsidian, which loads images and renders HTML, so `src/note.ts` escapes all Markdown in source titles and snippets, and images, embeds, HTML, and footnote definitions in the model's answer.
   The cost: a tag in an answer's code sample shows a backslash in Obsidian.
 - The vault is the database.
@@ -83,3 +85,9 @@ Notes are `research/<id>.md` files in the `research/v1` format: frontmatter (`sc
 An id is the time, the question, and eight random characters, so no two saves share a file.
 
 ## Key Results and retrospective feedback
+
+2026-12-28, definition of done item 4: Claude opened two notes written by `ask()` in Obsidian 1.16.2 for Linux, in reading view and live preview.
+
+- A real answer from the `default` role over three pasted web results: all six frontmatter fields showed as properties, the three footnotes linked to their sources, and clicking a marker went to its footnote.
+- A hostile note, with images, HTML, an iframe, an embed, and a fake footnote in its source and answer: Obsidian requested none of its addresses, which pointed at a local server that did record the images of an unescaped control note.
+  Web addresses in such text still show as links, which load only when clicked.
