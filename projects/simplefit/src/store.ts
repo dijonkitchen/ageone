@@ -77,12 +77,12 @@ export interface Data {
 
 /** The whole numbers the settings and backups accept, from lowest to highest. */
 export const LIMITS = {
-	birthYear: [1900, 2100],
+	birthYear: [1900, new Date().getFullYear()],
 	maxHr: [100, 230],
 	zone2: [0, 1500],
 	zone4: [0, 300],
 	strength: [0, 14],
-} as const;
+} satisfies Record<string, [number, number]>;
 
 const within = (v: unknown, [min, max]: readonly [number, number]) =>
 	Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
@@ -146,6 +146,9 @@ export function latest(data: Data, kind: Kind, onOrBefore?: Day): Entry | null {
 
 export const serialize = (data: Data): string => JSON.stringify(data);
 
+const isRecord = (v: unknown) =>
+	typeof v === "object" && v !== null && !Array.isArray(v);
+
 /** Read stored or imported data; throws with a reason if it isn't SimpleFit data. */
 export function parse(json: string): Data {
 	let raw: unknown;
@@ -158,15 +161,17 @@ export function parse(json: string): Data {
 	if (!d || typeof d !== "object" || d.version !== 1)
 		throw new Error("not a SimpleFit backup (version 1)");
 	const defaults = emptyData();
-	const p = { ...defaults.profile, ...(d.profile ?? {}) };
+	const p = { ...defaults.profile, ...d.profile };
 	if (
+		!isRecord(d.profile ?? {}) ||
 		!(p.birthYear === null || within(p.birthYear, LIMITS.birthYear)) ||
 		!(p.maxHr === null || within(p.maxHr, LIMITS.maxHr)) ||
 		![null, "female", "male"].includes(p.sex)
 	)
 		throw new Error("the profile is malformed");
-	const t = { ...defaults.targets, ...(d.targets ?? {}) };
+	const t = { ...defaults.targets, ...d.targets };
 	if (
+		!isRecord(d.targets ?? {}) ||
 		!(["zone2", "zone4", "strength"] as const).every((name) =>
 			within(t[name], LIMITS[name]),
 		)

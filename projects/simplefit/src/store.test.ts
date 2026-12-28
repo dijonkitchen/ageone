@@ -70,12 +70,17 @@ test("a backup with numbers the app wouldn't take is refused", () => {
 		'"profile":{"maxHr":-10}',
 		'"profile":{"maxHr":180.5}',
 		'"profile":{"birthYear":-100}',
+		`"profile":{"birthYear":${new Date().getFullYear() + 1}}`,
+		'"profile":42',
+		'"profile":[]',
 	])
 		expect(() => parse(backup(part))).toThrow("profile");
 	for (const part of [
 		'"targets":{"zone2":1e309}',
 		'"targets":{"strength":-1}',
 		'"targets":{"zone4":301}',
+		'"targets":"none"',
+		'"targets":[]',
 	])
 		expect(() => parse(backup(part))).toThrow("targets");
 	expect(() => parse(backup('"lastExport":"not-a-date"'))).toThrow(

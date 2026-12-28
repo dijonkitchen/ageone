@@ -448,18 +448,35 @@ async function run(): Promise<void> {
 			`${inOther}.querySelector("#entries").textContent.includes("Zone 2: 22 min")`,
 		),
 	);
-	await evaluate(`document.querySelector("#other").remove()`);
+	await evaluate(
+		`dispatchEvent(new StorageEvent("storage", { key: "simplefit", newValue: ${JSON.stringify(newer)} }))`,
+	);
+	check(
+		(await text("#entries")).includes("Zone 2: 22 min"),
+		"late news of an older save hides nothing",
+	);
 
-	// Storage is full for a while.
+	// Storage is full for a while, but not for the other tab.
 	const full = `Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };`;
 	await evaluate(`window.setItem = Storage.prototype.setItem; ${full}`);
 	await add("zone2", "31");
 	await add("zone2", "32");
+	await evaluate(`{
+		const tab = ${inOther};
+		tab.querySelector("#log-value").value = 30;
+		tab.querySelector("#log-form").requestSubmit();
+	}`);
+	await until("what the other tab saved shows here too", () =>
+		evaluate(
+			`document.querySelector("#entries").textContent.includes("Zone 2: 30 min")`,
+		),
+	);
+	await evaluate(`document.querySelector("#other").remove()`);
 	check(
 		!(await hidden("#problem")) &&
 			(await text("#problem")).includes("export a backup now") &&
 			(await text("#entries")).includes("Zone 2: 31 min") &&
-			(await stored()) === both,
+			!(await stored()).includes('"value":31'),
 		"says so for as long as it can't save",
 	);
 	await evaluate("Storage.prototype.setItem = window.setItem");
@@ -467,13 +484,12 @@ async function run(): Promise<void> {
 	const caughtUp = await stored();
 	check(
 		(await hidden("#problem")) &&
-			[31, 32, 33].every((n) => caughtUp.includes(`"value":${n}`)),
-		"and saves all of it once it can",
+			[21, 22, 30, 31, 32, 33].every((n) => caughtUp.includes(`"value":${n}`)),
+		"and saves all of it once it can, with what the other tab saved meanwhile",
 	);
 
-	check(await hidden("#show-all"), "nine entries show without a button");
+	check(await hidden("#show-all"), "ten entries show without a button");
 	await add("zone2", "34");
-	await add("zone2", "35");
 	const shown = () =>
 		evaluate(`document.querySelectorAll("#entries li").length`);
 	const recent = await shown();
@@ -527,6 +543,28 @@ async function run(): Promise<void> {
 				`Object.entries(localStorage).some(([key, value]) => key.startsWith("simplefit-unreadable-") && value === "{damaged")`,
 			)),
 		"sets unreadable data aside, then starts afresh",
+	);
+
+	// A release is withdrawn, so the one before it is published again, then the withdrawn one is after all.
+	for (const [folder, order] of [
+		[site, `simplefit-next,simplefit-${version}`],
+		[nextSite, `simplefit-${version},simplefit-next`],
+	] as const) {
+		await server.stop(true);
+		server = serve(folder, port);
+		await launch();
+		await until(
+			`the caches are in the order of release: ${order}`,
+			() =>
+				evaluate(
+					`caches.keys().then((keys) => keys.join() === ${JSON.stringify(order)})`,
+				),
+			60,
+		);
+	}
+	check(
+		true,
+		"going back a release, and forward again, keeps the caches in order",
 	);
 
 	const strangers = requests.filter(

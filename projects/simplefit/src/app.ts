@@ -24,9 +24,11 @@ const KEY = "simplefit";
 const $ = <T extends HTMLElement>(id: string) =>
 	document.getElementById(id) as T;
 
-// Why what is on screen isn't saved on this device; shown until a save works.
+type Edit = (data: Data) => Data;
+// Edits that couldn't be saved, to make again on whatever is stored by the time a save works.
+let pending: Edit[] = [];
+// Why the last change isn't saved on this device; shown until a save works.
 let problem = "";
-let unsaved = false;
 // Nothing but an import the person agreed to writes over data that can't be read.
 const UNREADABLE =
 	"The data saved here can't be read, so nothing new can be added. Open SimpleFit again, or import a backup to replace it.";
@@ -64,36 +66,42 @@ let shownDay = today();
 let showAll = false;
 const RECENT = 10;
 
-/** Show the data and keep it on this device; false if it couldn't be kept. */
-function save(next: Data): boolean {
+/** What is saved now, by any tab, with this one's pending edits made. Throws if it can't be read. */
+function current(): Data {
+	const raw = saved();
+	return pending.reduce(
+		(data, edit) => edit(data),
+		raw ? parse(raw) : emptyData(),
+	);
+}
+
+/** Show the data and keep it on this device. */
+function save(next: Data): void {
 	data = next;
 	try {
 		localStorage.setItem(KEY, serialize(data));
-		unsaved = false;
+		pending = [];
 		problem = "";
 	} catch {
-		unsaved = true;
 		problem =
 			"Couldn't save on this device: export a backup now, or this is gone when you close the app.";
 	}
 	render();
-	return !unsaved;
 }
 
-/** Make a change to what is saved now, which another tab may have added to since this one read it; false if not made. */
-function change(edit: (data: Data) => Data): boolean {
-	let now = data;
-	if (!unsaved) {
-		const raw = saved();
-		try {
-			now = raw ? parse(raw) : emptyData();
-		} catch {
-			problem = UNREADABLE;
-			render();
-			return false;
-		}
+/** Make a change; false if it can't be made because what is saved can't be read. */
+function change(edit: Edit): boolean {
+	let now: Data;
+	try {
+		now = current();
+	} catch {
+		problem = UNREADABLE;
+		render();
+		return false;
 	}
-	save(edit(now));
+	const next = edit(now);
+	pending.push(edit);
+	save(next);
 	return true;
 }
 
@@ -318,9 +326,8 @@ $<HTMLFormElement>("log-form").addEventListener("submit", (event) => {
 	const value = Number($<HTMLInputElement>("log-value").value);
 	const day = $<HTMLInputElement>("log-day").value;
 	try {
-		const logged = change((d) =>
-			addEntry(d, { id: crypto.randomUUID(), day, kind, value }),
-		);
+		const entry = { id: crypto.randomUUID(), day, kind, value };
+		const logged = change((d) => addEntry(d, entry));
 		$("log-error").textContent = "";
 		if (logged) $<HTMLInputElement>("log-value").value = "";
 	} catch (e) {
@@ -344,7 +351,8 @@ $<HTMLFormElement>("settings").addEventListener("change", (event) => {
 });
 
 $("export").addEventListener("click", () => {
-	if (!change((d) => exported(d, new Date().toISOString()))) return;
+	const at = new Date().toISOString();
+	if (!change((d) => exported(d, at))) return;
 	const blob = new Blob([JSON.stringify(data, null, 2)], {
 		type: "application/json",
 	});
@@ -367,13 +375,15 @@ $<HTMLInputElement>("import").addEventListener("change", async (event) => {
 		const n = imported.entries.length;
 		const empty = [null, serialize(emptyData())].includes(saved());
 		if (
-			(unsaved || !empty) &&
+			(pending.length || !empty) &&
 			!confirm(
 				`Replace everything saved here, including your profile and targets, with this backup of ${n} entries?`,
 			)
 		)
 			return;
-		if (save(imported))
+		pending = [() => imported];
+		save(imported);
+		if (!pending.length)
 			$("backup-status").textContent = `Imported ${n} entries.`;
 	} catch (e) {
 		$("backup-status").textContent =
@@ -388,9 +398,9 @@ $("show-all").addEventListener("click", () => {
 
 // What another tab saves shows here too.
 window.addEventListener("storage", (event) => {
-	if (unsaved || (event.key !== KEY && event.key !== null)) return;
+	if (event.key !== KEY && event.key !== null) return;
 	try {
-		data = event.newValue ? parse(event.newValue) : emptyData();
+		data = current(); // not event.newValue, which this tab may have added to since
 		render();
 	} catch {} // the next change here says so
 });

@@ -54,7 +54,7 @@ The spec allows a build step if justified: typechecked formulas and data validat
 - **Data** (`src/store.ts`): one JSON record in `localStorage`, with every change a pure function.
   - Data that fails validation on load is set aside under another key before anything new is saved. If there is no room to do that, nothing is saved until the person imports a backup over it.
   - Each change starts from what is stored now, not from what the page read earlier, so two open tabs don't undo each other's logs. A tab also shows what another one saves.
-  - If saving fails, the app keeps the changes on screen, says so until a save works, and then saves all of them.
+  - If saving fails, the app keeps the changes on screen and says so until a save works, then makes all of them again on whatever is stored by that time.
   - Validation covers ranges as well as types (one `LIMITS` table, shared with the settings form), and entries stay in the order they were logged within a day.
   - The app asks the browser to make storage persistent.
 - **Advice** (`src/advice.ts`): weeks start on Monday.
@@ -86,6 +86,7 @@ index.html + app.ts --> advice.ts --> formulas.ts
 ### Choices and Tradeoffs/Risks
 
 `localStorage` over IndexedDB: the data is a few hundred small records, and synchronous reads keep the code simple. Safari may clear storage for sites not added to the home screen after weeks without use. The installed app, the persistence request, and the 30-day backup reminder cover that risk.
+Two tabs could still lose a log if both saved within the same few milliseconds, since `localStorage` has no transactions. One person logging by hand can't do that, so it isn't worth IndexedDB.
 
 Versioned file names over holding a new worker back until the page activates it at launch: the first build did the latter, and the browser test caught it failing.
 Chrome can hold the old worker for up to 30 seconds, so an app reopened right after a download stayed on the old version and then reloaded itself while in use.

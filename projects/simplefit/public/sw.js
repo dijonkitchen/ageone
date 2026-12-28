@@ -17,7 +17,8 @@ const FILES = [
 self.addEventListener("install", (event) => {
 	event.waitUntil(
 		caches
-			.open(CACHE)
+			.delete(CACHE) // still there from before a newer version was withdrawn, and out of order below
+			.then(() => caches.open(CACHE))
 			.then((cache) =>
 				cache.addAll(FILES.map((f) => new Request(f, { cache: "reload" }))),
 			)
