@@ -87,7 +87,6 @@ An id is the time, the question, and eight random characters, so no two saves sh
 ## Key Results and retrospective feedback
 
 2026-12-28, definition of done item 4: Claude opened two notes written by `ask()` in Obsidian 1.16.2 for Linux, in reading view and live preview.
-
 - A real answer from the `default` role over three pasted web results: all six frontmatter fields showed as properties, the three footnotes linked to their sources, and clicking a marker went to its footnote.
 - A hostile note, with images, HTML, an iframe, an embed, and a fake footnote in its source and answer: Obsidian requested none of its addresses, which pointed at a local server that did record the images of an unescaped control note.
   Web addresses in such text still show as links, which load only when clicked.
