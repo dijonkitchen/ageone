@@ -25,7 +25,7 @@ const released = new Map<string, { body: string; type: string }>();
 let hold: Promise<void> | undefined;
 function release(
 	title: string,
-	{ waits = false, workerOnly = false } = {},
+	{ waits = false, old = [] as string[] } = {},
 ): void {
 	const built = (file: string) =>
 		readFileSync(join(site, "fread", file), "utf8");
@@ -37,15 +37,22 @@ function release(
 		html = html
 			.replace("script-src 'self'", `script-src 'self' ${other}`)
 			.replace("</title>", `</title><script src="${other}/held.js"></script>`);
+	const before = /VERSION = "([0-9a-f]{12})"/.exec(built("sw.js"))?.[1];
+	if (!before) throw new Error("no version in sw.js");
 	const version = createHash("sha256").update(html).digest("hex").slice(0, 12);
-	const worker = built("sw.js").replaceAll(/\b[0-9a-f]{12}\b/g, version);
-	const page = html.replaceAll(/\b[0-9a-f]{12}\b/g, version);
-	for (const path of workerOnly ? [] : ["", "index.html"])
-		released.set(`${PREFIX}fread/${path}`, { body: page, type: "text/html" });
-	released.set(`${PREFIX}fread/sw.js`, {
-		body: worker,
-		type: "text/javascript",
-	});
+	const files: [path: string, body: string, type: string][] = [
+		["", html, "text/html"],
+		["index.html", html, "text/html"],
+		["app.js", built("app.js"), "text/javascript"],
+		["styles.css", built("styles.css"), "text/css"],
+		["sw.js", built("sw.js"), "text/javascript"],
+	];
+	for (const [path, body, type] of files)
+		if (!old.includes(path))
+			released.set(`${PREFIX}fread/${path}`, {
+				body: body.replaceAll(before, version),
+				type,
+			});
 }
 
 // The site under its real path, and a feed on another origin that allows browser readers.
@@ -660,12 +667,21 @@ async function run(): Promise<void> {
 	);
 	await until("its articles show", ready);
 
-	// A release caught half published, a new worker with the old page, waits until it is whole.
-	await updated("fread, ninth release", { workerOnly: true });
-	check(
-		(await title()) === "fread, eighth release",
-		"half a release changes nothing",
+	// A release caught half published, with a file still from the last one, waits until it is whole.
+	const eighth = await evaluate(
+		"document.querySelector('meta[name=version]').content",
 	);
+	for (const old of ["", "index.html", "app.js", "styles.css"]) {
+		// Its own title, and so its own version, or a worker refused before would not be new.
+		const name = `fread, release with an old "${old || "./"}"`;
+		await updated(name, { old: [old] });
+		check(
+			(await evaluate(
+				"document.querySelector('meta[name=version]').content",
+			)) === eighth,
+			`${name} changes nothing`,
+		);
+	}
 	release("fread, ninth release");
 	await comeBack();
 	await until(

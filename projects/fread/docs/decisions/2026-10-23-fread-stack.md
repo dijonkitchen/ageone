@@ -63,7 +63,7 @@ The old repo, [dijonkitchen/fread](https://github.com/dijonkitchen/fread), was p
   The cached version answers first, so a new one is downloaded behind it; when its worker takes over, the page reloads if it is showing the top of a list.
   The page carries its version in its HTML and asks the worker for the worker's, so it also notices one that took over before its own script ran.
   It reloads at most once per version in a tab, so it can't reload for ever.
-  A worker whose release is only half published, with the old page still there, doesn't install, and the browser tries it again later.
+  The build writes the version in the script and styles too, and a worker that finds an older one among its files, from a release only half published, doesn't install, and the browser tries it again later.
   An open article, menu, or settings is left alone, as is a page with a summary or an import on its way or a change it could not save, and the update shows on the next visit or when the app next comes back into view.
   The version that brings this in is the exception: the page before it can't reload itself, so it shows on the second visit.
   An app left open checks for a new version each time it comes back into view, which asks only fread's own site.

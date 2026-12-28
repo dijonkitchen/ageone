@@ -1,6 +1,13 @@
-// Build the PWA into dist/: bundle src/app.ts, copy public/, and stamp the page and its service worker with their version.
+// Build the PWA into dist/: bundle src/app.ts, copy public/, and stamp the page, its files, and its service worker with
+// their version.
 import { createHash } from "node:crypto";
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	cpSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 const out = process.argv[2] ?? join(import.meta.dir, "dist");
@@ -26,7 +33,9 @@ for (const file of [
 ])
 	hash.update(readFileSync(join(out, file)));
 const version = hash.digest("hex").slice(0, 12);
-for (const file of ["index.html", "sw.js"]) {
+appendFileSync(join(out, "app.js"), "\n// __VERSION__\n");
+appendFileSync(join(out, "styles.css"), "\n/* __VERSION__ */\n");
+for (const file of ["index.html", "app.js", "styles.css", "sw.js"]) {
 	const path = join(out, file);
 	writeFileSync(
 		path,

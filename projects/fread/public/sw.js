@@ -11,6 +11,8 @@ const SHELL = [
 	"icon.svg",
 ];
 
+const STAMPED = ["./", "index.html", "app.js", "styles.css"]; // the build writes the version in these
+
 self.addEventListener("install", (event) => {
 	event.waitUntil(
 		caches
@@ -20,9 +22,10 @@ self.addEventListener("install", (event) => {
 				await cache.addAll(
 					SHELL.map((url) => new Request(url, { cache: "reload" })),
 				);
-				// A release caught half published still has the old page: fail, and the browser tries again later.
-				const page = await (await cache.match("index.html")).text();
-				if (!page.includes(VERSION)) throw new Error("half published");
+				// A release caught half published still has some old files: fail, and the browser tries again later.
+				for (const file of STAMPED)
+					if (!(await (await cache.match(file)).text()).includes(VERSION))
+						throw new Error(`${file} is not from this version yet`);
 			})
 			.then(() => self.skipWaiting()),
 	);

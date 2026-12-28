@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-test("the build gives the service worker, its cache, and the page one version", () => {
+test("the build gives the service worker, the page, and its files one version", () => {
 	const out = mkdtempSync(join(tmpdir(), "fread-build-"));
 	try {
 		const build = Bun.spawnSync([
@@ -14,10 +14,15 @@ test("the build gives the service worker, its cache, and the page one version", 
 		expect(build.exitCode).toBe(0);
 		const sw = readFileSync(join(out, "sw.js"), "utf8");
 		const version = /const VERSION = "([0-9a-f]{12})";/.exec(sw)?.[1];
-		expect(version).toBeDefined();
+		if (!version) throw new Error("no version in sw.js");
 		const html = readFileSync(join(out, "index.html"), "utf8");
 		expect(html).toContain(`<meta name="version" content="${version}">`);
-		expect(sw + html).not.toContain("__VERSION__");
+		for (const file of ["app.js", "styles.css"])
+			expect(readFileSync(join(out, file), "utf8")).toContain(version);
+		for (const file of ["sw.js", "index.html", "app.js", "styles.css"])
+			expect(readFileSync(join(out, file), "utf8")).not.toContain(
+				"__VERSION__",
+			);
 	} finally {
 		rmSync(out, { recursive: true, force: true });
 	}
