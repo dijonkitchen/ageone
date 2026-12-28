@@ -87,12 +87,15 @@ async function main() {
 	mode();
 
 	let index = await loadIndex(vault);
-	const renderList = async (query = "") => {
+	let latestRender = 0;
+	// Lists the notes matching the search field. Reads take time, so only the latest call may fill the list.
+	const renderList = async () => {
+		const render = ++latestRender;
+		const query = $<HTMLInputElement>("library-search").value;
 		const paths = query.trim()
 			? search(index, query)
 			: (await vault.list()).filter((p) => p.startsWith("research/")).reverse();
-		const ul = $("notes");
-		ul.replaceChildren();
+		const items: HTMLElement[] = [];
 		for (const path of paths) {
 			const markdown = await vault.read(path);
 			if (!markdown) continue;
@@ -102,8 +105,9 @@ async function main() {
 			b.textContent = parseNote(markdown).question;
 			b.addEventListener("click", () => showNote(markdown));
 			li.append(b);
-			ul.append(li);
+			items.push(li);
 		}
+		if (render === latestRender) $("notes").replaceChildren(...items);
 	};
 	await renderList();
 
@@ -125,9 +129,7 @@ async function main() {
 		}
 	});
 
-	$("library-search").addEventListener("input", (e) =>
-		renderList((e.target as HTMLInputElement).value),
-	);
+	$("library-search").addEventListener("input", renderList);
 
 	$("save").addEventListener("click", () => {
 		const next: Settings = {
