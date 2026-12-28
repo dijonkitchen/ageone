@@ -186,7 +186,15 @@ function renderFailures(): void {
 
 interface Entry extends View {
 	depth: number; // entries between this one and the list
+	place: Place | null; // kept here too, so it outlives a reload
 }
+/** Where the list was when an article was opened, to return to even if a refresh added articles above. */
+interface Place {
+	key: string;
+	scroll: number;
+	offset: number;
+}
+let place: Place | null = null;
 const entry = (): Entry | null => history.state;
 /** While the browser is on its way back: what to put in the entry it lands on, if not what is there. */
 let going: { to: View | null; timer: ReturnType<typeof setTimeout> } | null =
@@ -216,9 +224,14 @@ function push(over: Partial<View>): void {
 		afterArriving(() => push(over));
 		return;
 	}
+	// Already open: a second tap, made before the first could open it.
+	if (
+		(Object.keys(over) as (keyof View)[]).every((k) => current[k] === over[k])
+	)
+		return;
 	const depth = (entry()?.depth ?? 0) + 1;
 	show({ ...current, ...over });
-	history.pushState({ ...current, depth } satisfies Entry, "");
+	history.pushState({ ...current, depth, place } satisfies Entry, "");
 }
 
 /** Change what is on show without a new entry to go back through. */
@@ -231,16 +244,20 @@ function replace(view: Partial<View>): void {
 	if (going) going.to = current;
 	else
 		history.replaceState(
-			{ ...current, depth: entry()?.depth ?? 0 } satisfies Entry,
+			{ ...current, depth: entry()?.depth ?? 0, place } satisfies Entry,
 			"",
 		);
 }
 
 /** Close everything and list a feed's articles, or all. */
 function showList(feed: string | null): void {
+	// On the way back by one step, there may be more to go once it arrives.
+	if (going && !going.to) {
+		afterArriving(() => showList(feed));
+		return;
+	}
 	const depth = entry()?.depth ?? 0;
-	if (going) going.to = { ...LIST, feed };
-	else if (depth) goBack(depth, { ...LIST, feed });
+	if (!going && depth) goBack(depth, { ...LIST, feed });
 	replace({ ...LIST, feed });
 }
 
@@ -252,8 +269,6 @@ window.addEventListener("popstate", () => {
 	else show(entry() ?? LIST);
 });
 
-/** Where the list was when an article was opened, to return to even if a refresh added articles above. */
-let place: { key: string; scroll: number; offset: number } | null = null;
 /** How far the list and the article were scrolled when the menu covered them. */
 let covered = { list: 0, article: 0 };
 const itemButton = (key: string) =>
@@ -270,13 +285,13 @@ function show(view: View): void {
 	const item = view.item && state.items[view.item] ? view.item : null;
 	if (item && !before.item) {
 		const button = itemButton(item);
-		place = button
-			? {
-					key: item,
-					scroll: $("#articles").scrollTop,
-					offset: button.offsetTop,
-				}
-			: null;
+		if (button)
+			place = {
+				key: item,
+				scroll: $("#articles").scrollTop,
+				offset: button.offsetTop,
+			};
+		else if (place?.key !== item) place = null;
 	}
 	if (view.menu && !before.menu)
 		covered = {
@@ -286,7 +301,8 @@ function show(view: View): void {
 	current = { feed, item, menu: view.menu, settings: view.settings };
 	document.body.classList.toggle("menu-open", current.menu);
 	$("#menu").setAttribute("aria-expanded", String(current.menu));
-	render();
+	// The menu and settings only cover the page: rebuilding it would hide the images the reader asked to see.
+	if (feed !== before.feed || item !== before.item) render();
 
 	const dialog = $("#settings") as HTMLDialogElement;
 	if (current.settings && !dialog.open) {
@@ -638,7 +654,9 @@ async function main(): Promise<void> {
 	wire();
 	state = await load();
 	// A reload keeps the browser's history, so come back to what was open.
+	place = entry()?.place ?? null;
 	replace(entry() ?? LIST);
+	render();
 	if ("serviceWorker" in navigator)
 		navigator.serviceWorker.register("sw.js").catch(() => {});
 	await refresh();

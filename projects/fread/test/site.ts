@@ -201,12 +201,14 @@ async function run(): Promise<void> {
 	check(!errors.length, `the console shows no errors ${errors}`);
 
 	// An iPhone's size: the articles get the screen, and everything else is behind the menu button.
-	await send("Emulation.setDeviceMetricsOverride", {
-		width: 390,
-		height: 844,
-		deviceScaleFactor: 3,
-		mobile: true,
-	});
+	const phone = (height: number) =>
+		send("Emulation.setDeviceMetricsOverride", {
+			width: 390,
+			height,
+			deviceScaleFactor: 3,
+			mobile: true,
+		});
+	await phone(844);
 	await send("Emulation.setTouchEmulationEnabled", { enabled: true });
 	const visible = (selector: string) =>
 		evaluate(
@@ -262,6 +264,7 @@ async function run(): Promise<void> {
 			"document.querySelector('#articles').scrollTop = 40, document.querySelectorAll('#items button.item')[1].click()",
 		);
 		check(await visible("#reader"), "an article opens");
+		await evaluate("document.querySelector('.content').dataset.same = 'yes'");
 		await evaluate("document.querySelector('#menu').click()");
 		check(await visible("#feed-menu"), "the menu opens over it");
 		await evaluate("document.querySelector('#open-settings').click()");
@@ -274,6 +277,10 @@ async function run(): Promise<void> {
 		);
 		await goBack();
 		await until("then the menu", () => visible("#reader"));
+		check(
+			await evaluate("document.querySelector('.content').dataset.same"),
+			"the article under the menu is left as it was, images included",
+		);
 		await goBack();
 		await until("then the article", () => visible("#articles"));
 		check(
@@ -285,10 +292,52 @@ async function run(): Promise<void> {
 			"going back ends at the list, scrolled as it was",
 		);
 	}
+	// Taps that come before the browser has finished going back.
+	await evaluate(
+		`document.querySelector('#items button.item').click();
+		document.querySelector('#menu').click();
+		document.querySelector('#menu').click();
+		document.querySelector('#feeds li:nth-child(2) button').click()`,
+	);
+	await until("picking a feed while the menu closes over an article", () =>
+		evaluate(
+			"history.state.depth === 0 && history.state.feed && !history.state.item",
+		),
+	);
+	check(await visible("#articles"), "a feed picked in a hurry lists it");
+	await evaluate(
+		`document.querySelector('#items button.item').click();
+		document.querySelector('#feeds button').click();
+		document.querySelector('#menu').click();
+		document.querySelector('#menu').click()`,
+	);
+	await until("the menu opens after the list", () => visible("#feed-menu"));
+	await goBack();
+	await until("one step back closes it", () => visible("#articles"));
+	check(
+		(await evaluate("history.state.depth")) === 0,
+		"a double tap opens the menu once",
+	);
 	check(
 		(await evaluate("history.length")) <= entries + 3,
 		"opening and closing doesn't pile up history",
 	);
+	// iOS reloads pages it dropped to save memory; the way back still leads to the same spot.
+	await phone(300);
+	await evaluate(
+		"document.querySelector('#articles').scrollTop = 100, document.querySelectorAll('#items button.item')[2].click(), window.beforeReload = true",
+	);
+	await send("Page.reload");
+	await until("a reload comes back to the article", () =>
+		evaluate(
+			"!window.beforeReload && !!document.querySelector('#reader h1')",
+		).catch(() => false),
+	);
+	await goBack();
+	await until("and then to the list", () => visible("#articles"));
+	const spot = await evaluate("document.querySelector('#articles').scrollTop");
+	check(spot === 100, `after a reload, the list is where it was: ${spot}`);
+	await phone(844);
 	const saved = await evaluate(
 		"document.querySelector('#feeds button').click(), [...document.querySelectorAll('#items .item-title')].map((n) => n.textContent)",
 	);
