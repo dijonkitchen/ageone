@@ -45,6 +45,7 @@
       }
     }
   },
+  "npmBefore": "2026-12-20",
   "harnesses": {
     "pi": { "package": "@earendil-works/pi-coding-agent", "version": "1.5.2", "bin": "pi" },
     "claude-code": { "package": "@anthropic-ai/claude-code", "version": "2.1.283", "bin": "claude" },

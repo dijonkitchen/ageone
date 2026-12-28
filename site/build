@@ -8,6 +8,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { ROOT } from "../harness/config.mjs";
+import { ALPHA, bestVariant, fmtP } from "../evals/lib/compare.mjs";
 import { readRecords, summarize } from "../evals/lib/results.mjs";
 
 const { values: opt } = parseArgs({ options: { check: { type: "boolean", default: false }, help: { type: "boolean", short: "h", default: false } } });
@@ -75,17 +76,14 @@ function loadExperiment(id) {
   };
 }
 
-// A variant is called better only when its lowest pass rate across repetitions beats every other variant's highest.
-function verdict(rows) {
-  const ran = rows.filter((r) => r.pass_rate !== null);
-  if (ran.length < 2) return "Only one variant has results.";
-  if (ran.some((r) => r.reps < 2)) return "Fewer than 2 repetitions: no variant can be called better yet.";
-  const best = [...ran].sort((a, b) => b.pass_rate - a.pass_rate)[0];
-  const others = ran.filter((r) => r !== best);
-  if (others.every((o) => best.pass_rate_range[0] > o.pass_rate_range[1])) {
-    return `${best.label} is better: its lowest pass rate across repetitions (${pct(best.pass_rate_range[0])}) beats every other variant's highest.`;
-  }
-  return "No variant is better beyond the spread across repetitions.";
+// A variant is called better only when its pass rate is significantly higher than every other variant's, by the same
+// case-by-case test as evals/report --compare: repetitions of one case move together, so they are not separate evidence.
+function verdict(variants) {
+  const { ran, best, maxP, widest } = bestVariant(variants);
+  if (ran < 2) return "Only one variant has results.";
+  if (best) return `${best} is better: its pass rate is significantly higher than every other variant's (case-by-case sign-flip test, p ${ran > 2 ? "at most" : "="} ${fmtP(maxP)}).`;
+  if (!(widest.diff > 0)) return "No variant is significantly better: their pass rates are the same.";
+  return `No variant is significantly better (case-by-case sign-flip test, which needs p under ${ALPHA}): the widest gap, ${widest.top} over ${widest.bottom}, has p = ${fmtP(widest.p)}, with ${widest.nonZero} of ${widest.cases} cases differing.`;
 }
 
 // Horizontal bars: one group per model, one bar per variant, with a whisker for the range across repetitions.
@@ -176,7 +174,7 @@ function experimentBlock(e) {
 
 ${table(head, rows.map((r) => [md(r.label), pct(r.pass_rate), r.pass_rate_range ? r.pass_rate_range.map(pct).join(" to ") : "-", `${r.runs ?? 0} (${r.cases ?? 0} x ${r.reps ?? 0})`, r.cost_per_completed == null ? "-" : "$" + num(r.cost_per_completed, 4), num(r.tokens_in), num(r.tokens_out), num(r.turns, 1), num(r.wall_s, 1), r.infra ?? 0]))}
 
-${md(verdict(rows))}`).join("\n\n") + `\n\n### Pass rate\n\n![Pass rate by variant and model; lines show the range across repetitions](${CHART})`
+${md(verdict(exp.variants.map((v) => ({ label: v.label, records: e.ok.filter((r) => r.model === model && r.variant === v.id) }))))}`).join("\n\n") + `\n\n### Pass rate\n\n![Pass rate by variant and model; lines show the range across repetitions](${CHART})`
     : "**No model runs yet.** Run the command below to produce the first results.";
 
   const graders = exp.variants.map((v) => {
