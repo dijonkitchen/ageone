@@ -10,6 +10,7 @@ on:
       - .github/workflows/pages.yml
       - devenv.*
       - harness/models.json # fread's summary roles are built in
+      - projects/fite/**
       - projects/fread/**
   push:
     branches: [main]
@@ -37,6 +38,14 @@ jobs:
             cd projects/fread
             bun install --frozen-lockfile
             bun run build ../../_site/fread
+            bun run test:site ../../_site
+          '
+      - name: Build fite and play it at its published path
+        run: |
+          devenv shell -- bash -euc '
+            cd projects/fite
+            bun install --frozen-lockfile
+            bun run build ../../_site/fite
             bun run test:site ../../_site
           '
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
