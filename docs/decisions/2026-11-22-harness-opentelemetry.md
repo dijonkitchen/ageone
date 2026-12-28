@@ -4,6 +4,8 @@
 
 2026-11-22: Proposed by Claude, implementing [SPEC-2026-10-22-harness-opentelemetry](../../specs/SPEC-2026-10-22-harness-opentelemetry.md) in a scheduled run
 
+2026-11-23: Accepted by JC, who merged it ([#77](https://github.com/dijonkitchen/ageone/pull/77))
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves

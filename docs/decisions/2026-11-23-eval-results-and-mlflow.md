@@ -4,6 +4,10 @@
 
 2026-11-23: Proposed by Claude, at JC's request
 
+2026-11-23: Accepted by JC, who merged it ([#82](https://github.com/dijonkitchen/ageone/pull/82))
+
+2026-12-24: Amended by Claude, at JC's request: point to the Harbor record, which took up the runner rewrite this record left out of scope.
+
 ## Objective Context
 
 JC asked whether the MLflow setup from [mle-lab](../../projects/mle-lab/docs/decisions/2026-10-16-mle-lab-stack.md) should also hold the harness and model evals, so projects in the monorepo share tools and help each other, without standing up a server yet.
@@ -30,6 +34,7 @@ No server to host, and nothing new in devenv beyond uv.
 #### Functional
 
 Rewriting the eval runner around another framework's evaluation API.
+(At JC's request, [Harbor Runs the Evals](2026-11-29-harbor-eval-runner.md) did this six days later for running the cases; results, the gate, and this viewer stayed as decided here.)
 A hosted tracking or tracing server before the first mate box ([Open Cloud Agents](2026-11-18-open-cloud-agents.md)) has a VM.
 
 #### Non-functional

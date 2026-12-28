@@ -3,7 +3,7 @@
 # The environment itself is devenv.nix, pinned by devenv.lock. See specs/SPEC-2026-09-26-make-setup.md.
 
 .DEFAULT_GOAL := all
-.PHONY: all help setup tools links shell check update new traces mlflow mlflow-import
+.PHONY: all help setup tools links shell check update new spec-check traces mlflow mlflow-import
 
 # Find Nix and devenv right after installing them, before the shell is restarted.
 # NIX_FLAGS covers a Nix installed earlier without flakes; new installs get --enable-flakes.
@@ -13,7 +13,7 @@ NIX_FLAGS := --extra-experimental-features 'nix-command flakes'
 
 all: setup check ## Default: install what is missing, build the environment, and run its tests.
 
-help: ## List targets (everything but `make` is for debugging).
+help: ## List targets (everything but `make` is for debugging and maintenance).
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
 
 setup: tools links ## Install what is missing, repair entry-point symlinks, and build the environment.
@@ -49,6 +49,9 @@ check: setup ## Run the environment's tests.
 new: ## Create a project from the template: make new PROJECT=<slug> [STACK=bun|python].
 	@[ -n "$(PROJECT)" ] || { echo "usage: make new PROJECT=<slug> [STACK=bun|python]"; exit 2; }
 	$(if $(DEVENV_ROOT),,devenv shell --) projects/new $(PROJECT) $(or $(STACK),bun)
+
+spec-check: ## Check that a branch changing a project's code updates its spec or decision record, or says why not.
+	$(if $(DEVENV_ROOT),,devenv shell --) projects/spec-check $(BASE)
 
 traces: ## Start the local OTLP backend for eval and pi telemetry on port 4318 (see evals/README.md#telemetry).
 	$(if $(DEVENV_ROOT),,devenv shell --) evals/traces $(if $(PORT),--port $(PORT))

@@ -29,7 +29,7 @@ Pages in the repository that show our evals and benchmarks comparing different w
 
 - Simple: Markdown and SVG files generated from the results files and committed next to them, which GitHub renders for anyone who can read the repository, with no server, database, framework build, or hosting.
   Nothing is deployed: the repository is private, GitHub Free serves Pages only from public repositories, and on a paid plan a Pages site from a private repository is still public unless the organization uses GitHub Enterprise Cloud.
-- Honest: every number shows its repetition count and spread; a variant is called better only when the difference exceeds that spread.
+- Honest: every number shows its repetition count and spread; a variant is called better only when it is significantly better than every other variant by the per-case test in [Eval Hill-Climbing](../docs/decisions/2026-10-05-eval-hillclimbing.md).
   Each page states what was not measured.
   The reference solution and null baseline from SPEC-2026-09-26-vendor-neutral-ai-harness run through each grader before its numbers are published.
 - Reproducible: the pages are generated only from committed files, so rebuilding from any commit gives the same pages, and CI fails a pull request whose committed pages differ from what the command writes; rerunning an experiment needs only the command shown and API keys.

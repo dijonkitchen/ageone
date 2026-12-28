@@ -11,6 +11,7 @@ Why Harbor, and what it costs: [Harbor Runs the Evals](../docs/decisions/2026-11
 - Case folders stay the source, unchanged: no case is rewritten by hand to move.
   `evals/run` generates one Harbor task per case into a git-ignored build folder on every run, from the working tree as the sandbox takes it today (the `sandboxFiles` rule: no case folder, no results folder).
 - The agent starts in that snapshot committed as `base`, then `setup.sh` committed as `setup`, so `$start` and every helper in `lib/check.sh` mean what they mean today.
+  The runner reads that last commit from the image before the agent starts and gives it to the grader as `$EVAL_START`, so an agent that amends or rewrites its history can't move the start (amended 2026-12-27).
 - The grader runs after the agent finishes, with `check.sh`, the case folder, and `lib/check.sh` uploaded only then, and `$CASE_DIR`, `$EVALS_LIB`, `$REPO_ROOT`, `$EVAL_TODAY`, and `$EVAL_OUTPUT` set as today, pointing at copies made for the task.
   A pass is exit 0, written as Harbor's reward.
 - `timeoutSec` sets the agent's timeout and `maxTurns` its turn limit; running out of turns stays a model failure.
@@ -33,6 +34,7 @@ Why Harbor, and what it costs: [Harbor Runs the Evals](../docs/decisions/2026-11
 ### Results and cost
 
 - Every graded run appends the same results line as today, with every field, plus `runner` (such as `harbor@0.27.0`).
+  Each line also carries `case_hash`, a hash of the case folder without its reference solutions and of `lib/check.sh`, and a single-call run of a case that isn't held out keeps the model's answer as `output` (amended 2026-12-27).
   `evals/report`, `--compare --gate`, `make mlflow`, `site/build`, and `experiments/run` read it unchanged.
 - `cost_usd` is what the gateway billed, looked up by the generation IDs in the run's saved pi session or Claude Code session, with `cost_source` `gateway` or `gateway+list` by today's rules.
   Harbor's own cost figure is recorded only where no billed lookup exists, under the harness's `cost_source`.
