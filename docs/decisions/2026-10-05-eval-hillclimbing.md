@@ -4,11 +4,15 @@
 
 2026-10-05: Proposed by Claude, at JC's request, after comparing the `/claude-api hillclimb` skill and fastai's practices with [`evals/`](../../evals/README.md)
 
+2026-10-06: Accepted by JC, who merged it ([#29](https://github.com/dijonkitchen/ageone/pull/29))
+
 2026-10-23: Amended by Claude, implementing [SPEC-2026-10-05-eval-hillclimbing](../../specs/SPEC-2026-10-05-eval-hillclimbing.md): the held-out kind is spec and priority-table editing; transcripts go to `results/transcripts/<start time>-<harness>-<model>/`, with paths relative to the results folder; `evals/report --split` filters either view.
 
 2026-11-22: Amended by Claude, at JC's request: live rounds use the configured gateway's key (Vercel AI Gateway by default since [Model Gateway](2026-11-12-model-gateway.md)), not only OpenRouter's.
 
 2026-11-22: Amended by Claude, at JC's request: a change counts only when a per-case significance test passes, replacing the `1/sqrt(cases × reps)` bar (about ±16 points), which treated repetitions of one case as independent.
+
+2026-12-24: Amended by Claude, at JC's request: case counts, which had gone out of date, are left to the [evals README](../../evals/README.md#tuning).
 
 ## Objective Context
 
@@ -48,7 +52,7 @@ What it lacks is what a tuning loop needs, taken from the `/claude-api hillclimb
 - **Failures are read worst first.** `evals/report` can list failures grouped by case and harness, each linked to its transcript, like fastai's [`plot_top_losses` and `most_confused`](https://docs.fast.ai/interpret.html).
 - **Iterate cheap, confirm once.** Rounds run on the `cheap` role; the winning change is confirmed once on `default`, and on frontier models only by opt-in, as `experiments/` already does.
 - **A change counts only when it is significant case by case.** Repetitions of one case move together, so the case, not the run, is the unit: pair the before and after runs by case and use an exact two-sided sign-flip test over the per-case pass-rate differences, counting a change at p < 0.05, as model comparisons do.
-  With 13 cases that takes at least 6 moving the same way and none the other, and the 3 `test` cases can't reach it alone, so the case set, and `test` above all, grows before small changes are judged.
+  That takes at least 6 cases moving the same way and none the other, so a small set, and a small `test` split above all, can only show large changes; the current counts are in the [evals README](../../evals/README.md#tuning).
 
 ### High-level C4(context/container/component/code) diagram
 

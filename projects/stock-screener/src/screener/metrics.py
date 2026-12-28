@@ -181,6 +181,13 @@ def cagr(start: float, end: float, years: int) -> float:
     return (end / start) ** (1 / years) - 1
 
 
+def yearly_growth(series: pd.Series) -> pd.Series:
+    """Growth over the year before, by fiscal year; missing after a missing year or one at or below zero."""
+    series = series.dropna().sort_index()
+    before = series.shift(1).where(series.index.to_series().diff() == 1)
+    return (series / before.where(before > 0) - 1).astype(float)
+
+
 def _streak(flags: list[bool]) -> int:
     best = run = 0
     for grew in flags:
@@ -209,7 +216,8 @@ def series_stats(series: pd.Series, growth: bool) -> dict[str, float]:
     grew = [b > a for a, b in consecutive]
     stats["years_grew"] = float(sum(grew))
     stats["growth_streak"] = float(_streak(grew))
-    rates = [b / a - 1 for a, b in consecutive if a > 0]
+    rates = yearly_growth(series).dropna().tolist()
+    stats["growth_median"] = float(np.median(rates)) if rates else math.nan
     stats["growth_std"] = float(np.std(rates, ddof=1)) if len(rates) >= 2 else math.nan
     if len(series) >= 3 and (series > 0).all():
         x = np.asarray(series.index, dtype=float)
