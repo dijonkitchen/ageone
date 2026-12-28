@@ -6,6 +6,8 @@
 
 2026-11-21: Amended by Claude: models are reached through the active gateway in `harness/models.json`, not OpenRouter only.
 
+2026-12-28: Amended by Claude, from review: mirroring never overwrites a note edited in the chosen folder, and a model key is saved for one gateway.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -50,13 +52,15 @@ The page is one form, one list, and a settings panel, so plain DOM code written 
   `make check` stays browser-free; the Projects workflow runs `make e2e` for needle after installing Chromium.
 - Models are chosen by role from `harness/models.json`, imported at build time, so a model change is a config change.
   The request goes to the active gateway's OpenAI-compatible endpoint (Vercel AI Gateway or OpenRouter, per [Model Gateway](../../../../docs/decisions/2026-11-12-model-gateway.md)) with that gateway's zero-data-retention fields.
-  The extra `private` role picks the first open-weight model and pins the request to the gateway's allowlisted hosts.
+  The extra `private` role picks the first open-weight model; an open-weight model, whatever its role, is pinned to the gateway's allowlisted hosts.
   The one place that knows how each gateway takes routing is `resolveModel()` in `src/providers.ts`, mirroring `GATEWAY_API` in `harness/config.mjs`; a third gateway needs an entry in both.
 - Search results and snippets are untrusted: `src/untrusted.ts` strips control characters, escapes angle brackets, flags instruction-like text, and fences each source in `<untrusted>` tags, following the policy of `skills/prompt-injection-prevention`.
   That skill's library is Python and not yet on `main`, so the browser port is a small local copy of the policy; replace it with a shared port if one appears.
 - The vault is the database.
   The search index lives in `.needle/index.json` as a cache, is rebuilt from the notes when missing or damaged, and is serialized with sorted keys so a rebuild is byte-identical.
-- The browser holds the model gateway key and settings in `localStorage`, which stays on the device; Kagi is reached only through a proxy the user runs, since Kagi's API sends no CORS headers and its key must not ship in a page.
+- Mirroring copies one way, from the vault to the folder.
+  Needle never changes a saved note, so one that differs in the folder was edited there: it is left alone and counted, and the edit is not brought back.
+- The browser holds the model gateway key and settings in `localStorage`, which stays on the device, and each key is used only with the gateway it was entered for; Kagi is reached only through a proxy the user runs, since Kagi's API sends no CORS headers and its key must not ship in a page.
 
 ### High-level C4(context/container/component/code) diagram
 

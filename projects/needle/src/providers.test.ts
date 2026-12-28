@@ -43,6 +43,13 @@ test("the private role is an open-weight model pinned to the allowlisted hosts o
 			allow_fallbacks: false,
 		},
 	});
+	// So is any other role whose model is open-weight.
+	const id = models.openWeightModels[0] ?? "";
+	for (const gateway of ["vercel", "openrouter"])
+		for (const model of [id, `${id}:high`])
+			expect(resolveModel("cheap", gateway, { cheap: model }).fields).toEqual(
+				resolveModel("private", gateway).fields,
+			);
 	// A role's model keeps zero data retention but no host allowlist.
 	expect(resolveModel("default", "vercel").fields).toEqual({
 		providerOptions: { gateway: models.gateways.vercel.routing },

@@ -111,14 +111,17 @@ export function roleNames(): string[] {
 export function resolveModel(
 	role: string,
 	gateway: string = models.gateway,
+	roles: Record<string, string> = models.roles,
 ): ModelChoice {
 	const gw = gateways[gateway];
 	if (!gw) throw new Error(`unknown gateway: ${gateway}`);
-	const openWeight = role === "private";
-	const canonical = openWeight
-		? models.openWeightModels[0]
-		: models.roles[role as keyof typeof models.roles];
+	const canonical =
+		role === "private" ? models.openWeightModels[0] : roles[role];
 	if (!canonical) throw new Error(`unknown model role: ${role}`);
+	// Whatever the role, as in harness/config.mjs; an ID can end in an effort, such as ":high".
+	const openWeight = models.openWeightModels.includes(
+		canonical.replace(/:.*$/, ""),
+	);
 	const routing: Record<string, unknown> = { ...gw.routing };
 	let fields: Record<string, unknown>;
 	if (gateway === "openrouter") {

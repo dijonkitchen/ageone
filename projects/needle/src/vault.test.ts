@@ -2,16 +2,21 @@ import { expect, test } from "bun:test";
 import { MemoryVault, mirror } from "./vault";
 import { crc32, exportVault } from "./zip";
 
-test("mirror copies new and changed notes, not the index", async () => {
+test("mirror copies new notes, not the index, and never overwrites an edited one", async () => {
 	const from = new MemoryVault();
 	const to = new MemoryVault();
 	await from.write("research/a.md", "one");
 	await from.write(".needle/index.json", "{}");
-	expect(await mirror(from, to)).toBe(1);
-	expect(await mirror(from, to)).toBe(0);
-	await from.write("research/a.md", "two");
-	expect(await mirror(from, to)).toBe(1);
+	expect(await mirror(from, to)).toEqual({ written: 1, kept: 0 });
+	expect(await mirror(from, to)).toEqual({ written: 0, kept: 0 });
 	expect(await to.list()).toEqual(["research/a.md"]);
+
+	await to.write("research/a.md", "one, edited in Obsidian");
+	await from.write("research/b.md", "two");
+	await to.write("research/b.md", ""); // left by an interrupted copy
+	expect(await mirror(from, to)).toEqual({ written: 1, kept: 1 });
+	expect(await to.read("research/a.md")).toBe("one, edited in Obsidian");
+	expect(await to.read("research/b.md")).toBe("two");
 });
 
 test("crc32 matches the standard check value", () => {

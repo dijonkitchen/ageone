@@ -304,4 +304,32 @@ test("M2: mirroring writes the notes into a chosen folder", async () => {
 	});
 	expect(names).toHaveLength(1);
 	expect(names[0]).toMatch(/mirror-me\.md$/);
+
+	// Edit the copy, as Obsidian would, and mirror again.
+	const copy = (edit?: string) =>
+		page.evaluate(
+			async ([name, edit]) => {
+				const chosen = await (
+					await navigator.storage.getDirectory()
+				).getDirectoryHandle("chosen");
+				const research = await chosen.getDirectoryHandle("research");
+				const file = await research.getFileHandle(name ?? "");
+				if (edit) {
+					const writable = await file.createWritable();
+					await writable.write(edit);
+					await writable.close();
+				}
+				return (await file.getFile()).text();
+			},
+			[names[0], edit],
+		);
+	await copy("edited");
+	await page.click("#mirror");
+	await page.waitForFunction(() =>
+		document.getElementById("status")?.textContent?.includes("kept"),
+	);
+	expect(await page.textContent("#status")).toBe(
+		"Mirrored 0 notes; kept your edits in 1",
+	);
+	expect(await copy()).toBe("edited");
 });

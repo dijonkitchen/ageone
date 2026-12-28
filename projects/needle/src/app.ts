@@ -1,3 +1,4 @@
+import models from "../../../harness/models.json";
 import { ask } from "./ask";
 import { type Note, parseNote } from "./note";
 import {
@@ -11,6 +12,7 @@ import {
 	type SearchProvider,
 } from "./providers";
 import { loadIndex, rebuildIndex, search } from "./search";
+import { parseSettings, serializeSettings, type Settings } from "./settings";
 import { DirectoryVault, mirror, opfsVault } from "./vault";
 import { exportVault } from "./zip";
 
@@ -18,19 +20,8 @@ const $ = <T extends HTMLElement>(id: string) =>
 	document.getElementById(id) as T;
 const SETTINGS = "needle.settings";
 
-type Settings = { key: string; role: string; proxy: string; pasted: string };
-
-function loadSettings(): Settings {
-	const fallback = { key: "", role: "default", proxy: "", pasted: "" };
-	try {
-		return {
-			...fallback,
-			...JSON.parse(localStorage.getItem(SETTINGS) ?? "{}"),
-		};
-	} catch {
-		return fallback;
-	}
-}
+const loadSettings = () =>
+	parseSettings(localStorage.getItem(SETTINGS), models.gateway);
 
 function providers(s: Settings): {
 	search: SearchProvider;
@@ -138,7 +129,10 @@ async function main() {
 			proxy: $<HTMLInputElement>("proxy").value.trim(),
 			pasted: $<HTMLTextAreaElement>("pasted").value,
 		};
-		localStorage.setItem(SETTINGS, JSON.stringify(next));
+		localStorage.setItem(
+			SETTINGS,
+			serializeSettings(next, localStorage.getItem(SETTINGS), models.gateway),
+		);
 		mode();
 		status("Settings saved");
 	});
@@ -167,8 +161,13 @@ async function main() {
 		$("mirror").addEventListener("click", async () => {
 			try {
 				const handle = await picker.call(window);
-				const n = await mirror(vault, new DirectoryVault(handle));
-				status(`Mirrored ${n} note${n === 1 ? "" : "s"}`);
+				const { written, kept } = await mirror(
+					vault,
+					new DirectoryVault(handle),
+				);
+				status(
+					`Mirrored ${written} note${written === 1 ? "" : "s"}${kept ? `; kept your edits in ${kept}` : ""}`,
+				);
 			} catch (err) {
 				status(
 					`Mirror failed: ${err instanceof Error ? err.message : String(err)}`,

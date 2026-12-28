@@ -90,15 +90,26 @@ export async function opfsVault(): Promise<Vault> {
 	);
 }
 
-// Copy every file the mirror lacks or holds differently; returns how many were written.
-export async function mirror(from: Vault, to: Vault): Promise<number> {
+// Copy every note the folder lacks. Needle never changes a saved note, so one that differs there was edited there, such as
+// in Obsidian: it is kept as it is, and counted.
+export async function mirror(
+	from: Vault,
+	to: Vault,
+): Promise<{ written: number; kept: number }> {
 	let written = 0;
+	let kept = 0;
 	for (const path of await from.list()) {
 		if (path.startsWith(".needle/")) continue;
 		const content = await from.read(path);
-		if (content === undefined || (await to.read(path)) === content) continue;
+		if (content === undefined) continue;
+		// An empty file is what an interrupted copy leaves.
+		const there = await to.read(path);
+		if (there) {
+			if (there !== content) kept++;
+			continue;
+		}
 		await to.write(path, content);
 		written++;
 	}
-	return written;
+	return { written, kept };
 }
