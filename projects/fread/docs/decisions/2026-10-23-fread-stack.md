@@ -61,7 +61,7 @@ The old repo, [dijonkitchen/fread](https://github.com/dijonkitchen/fread), was p
   Each feed keeps its newest 500 items plus every unread one.
 - **Offline and install**: a web app manifest and a service worker that caches the app shell with a version hash from the build; articles are read offline from IndexedDB.
   The cached version answers first, so a new one is downloaded behind it; when its worker takes over, the page reloads if it is showing the top of a list.
-  An open article, menu, or settings is left alone, as is a page with a summary on its way or a change it could not save, and the update shows on the next visit or when the app next comes back into view.
+  An open article, menu, or settings is left alone, as is a page with a summary or an import on its way or a change it could not save, and the update shows on the next visit or when the app next comes back into view.
   The version that brings this in is the exception: the page before it can't reload itself, so it shows on the second visit.
   An app left open checks for a new version each time it comes back into view, which asks only fread's own site.
   A Content Security Policy in the page allows scripts and styles only from itself.

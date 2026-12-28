@@ -52,6 +52,9 @@ async function write(json: string): Promise<void> {
 	});
 }
 
+/** Work whose result isn't in the state yet: a summary on its way, which is paid for, or a file being imported. */
+let working = 0;
+
 let saving: Promise<void> = Promise.resolve();
 /** Whether the last write worked. Each one holds the whole state, so a later one makes up for a failure. */
 let saved = true;
@@ -464,8 +467,6 @@ function open(key: string): void {
 	update(store.markRead(state, key));
 }
 
-/** Summaries on their way: they are paid for, so nothing may reload the page before they are saved. */
-let summarizing = 0;
 async function summarizeItem(
 	key: string,
 	button: HTMLButtonElement,
@@ -478,7 +479,7 @@ async function summarizeItem(
 	}
 	button.disabled = true;
 	status("Summarizing…");
-	summarizing++;
+	working++;
 	try {
 		const text = await summarize(item, role, apiKey);
 		update(
@@ -493,7 +494,7 @@ async function summarizeItem(
 		status(`Summary failed: ${(error as Error).message}`);
 		button.disabled = false;
 	} finally {
-		summarizing--;
+		working--;
 	}
 }
 
@@ -591,6 +592,7 @@ function wire(): void {
 	$("#import").addEventListener("change", async (event) => {
 		const file = (event.target as HTMLInputElement).files?.[0];
 		if (!file) return;
+		working++;
 		try {
 			const subs = parseOpml(await file.text());
 			update(store.addFeeds(state, subs));
@@ -599,6 +601,8 @@ function wire(): void {
 			await refresh(subs.map((s) => s.url));
 		} catch (error) {
 			status(`Import failed: ${(error as Error).message}`);
+		} finally {
+			working--;
 		}
 	});
 	$("#export").addEventListener("click", () => {
@@ -691,7 +695,7 @@ function followUpdates(): void {
 			current.item ||
 			current.menu ||
 			current.settings ||
-			summarizing ||
+			working ||
 			$("#articles").scrollTop > 0 ||
 			($("#add-url") as HTMLInputElement).value;
 		if (outdated && !busy) location.reload();

@@ -550,6 +550,36 @@ async function run(): Promise<void> {
 	);
 	await until("its articles show", ready);
 
+	// nor a file still being imported,
+	const subscriptions = () =>
+		evaluate("document.querySelectorAll('#feeds .feed').length");
+	const count = await subscriptions();
+	await evaluate(
+		`{ const file = new File(['<opml><body><outline text="Imported" xmlUrl="${feed}?imported"/></body></opml>'], "feeds.opml");
+		file.text = () => new Promise((done) => { window.readFile = async () => done(await Blob.prototype.text.call(file)); });
+		const input = document.querySelector('#import');
+		Object.defineProperty(input, "files", { value: [file] });
+		input.dispatchEvent(new Event("change")); }`,
+	);
+	await updated("fread, import release");
+	check(
+		(await title()) === "fread, full disk release",
+		"an update waits for an import",
+	);
+	await evaluate("window.readFile()");
+	await until(
+		"the import finishes",
+		async () => (await subscriptions()) === count + 1,
+	);
+	await Bun.sleep(1000); // its articles
+	await comeBack();
+	await until(
+		"the update shows after the import",
+		async () => (await title()) === "fread, import release",
+	);
+	await until("its articles show", ready);
+	check((await subscriptions()) === count + 1, "the import was kept");
+
 	// and an update that takes over while the app is still opening isn't missed.
 	const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", {
 		source: slow(`new Promise((done) => {
