@@ -600,8 +600,9 @@ function wire(): void {
 	$("#open-settings").addEventListener("click", () => push({ settings: true }));
 	$("#cancel-settings").addEventListener("click", () => dialog.close());
 	// Saved, cancelled, or Escape; when going back closed it, there is nothing left to go back from.
+	// The event comes a moment later, when settings may already be open again.
 	dialog.addEventListener("close", () => {
-		if (current.settings) back();
+		if (current.settings && !dialog.open) back();
 	});
 	$("#settings-form").addEventListener("submit", () => readSettings());
 	const roles = $("#summary-role") as HTMLSelectElement;
