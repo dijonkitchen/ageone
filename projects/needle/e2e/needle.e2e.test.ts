@@ -30,7 +30,7 @@ async function fresh() {
 	context = await browser.newContext({ acceptDownloads: true });
 	page = await context.newPage();
 	await page.goto(base);
-	await page.waitForSelector("#notes", { state: "attached" });
+	await page.waitForSelector("#ask:enabled"); // the app is ready
 }
 
 async function askQuestion(q: string) {
@@ -60,6 +60,36 @@ test("M1: ask, get a cited answer, and the saved note survives a reload", async 
 	await page.click("#notes li button");
 	expect(await page.textContent("#note-title")).toBe(
 		"How do tardigrades survive?",
+	);
+});
+
+test("a question asked while the app is still opening is kept", async () => {
+	await fresh();
+	// Hold the vault, so the page shows before the app can answer.
+	await context.addInitScript(() => {
+		const getDirectory = StorageManager.prototype.getDirectory;
+		const release = new Promise<void>((resolve) => {
+			(window as unknown as { release: () => void }).release = resolve;
+		});
+		StorageManager.prototype.getDirectory = async function () {
+			await release;
+			return getDirectory.call(this);
+		};
+	});
+	await page.reload();
+	await page.fill("#question", "How do tardigrades survive?");
+	await page.press("#question", "Enter");
+	await page.waitForTimeout(300);
+	expect(page.url()).toBe(base);
+	expect(await page.inputValue("#question")).toBe(
+		"How do tardigrades survive?",
+	);
+	await page.evaluate(() =>
+		(window as unknown as { release: () => void }).release(),
+	);
+	await page.click("#ask");
+	await page.waitForFunction(() =>
+		document.getElementById("status")?.textContent?.startsWith("Saved"),
 	);
 });
 
@@ -240,7 +270,7 @@ test("two tabs saving at once both stay searchable", async () => {
 	await fresh();
 	const other = await context.newPage();
 	await other.goto(base);
-	await other.waitForSelector("#notes", { state: "attached" });
+	await other.waitForSelector("#ask:enabled");
 	// Hold this tab's rebuild once it has listed its notes, while the other tab saves one more.
 	await page.evaluate(() => {
 		const tab = window as unknown as { release: () => void; held: boolean };

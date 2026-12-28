@@ -10,6 +10,8 @@
 
 2026-12-28: Amended by Claude: the prompt injection library is on `main`, and generated notes were checked in Obsidian.
 
+2026-12-28: Amended by Claude, from a failed CI run: the Ask button stays disabled until the app has opened the vault.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -63,6 +65,7 @@ The page is one form, one list, and a settings panel, so plain DOM code written 
 - The vault is the database.
   The search index lives in `.needle/index.json` as a cache, is rebuilt from the notes when missing or damaged, and is serialized with sorted keys so a rebuild is byte-identical.
   A Web Lock lets one tab rebuild it at a time.
+- The page shows before the vault is open, so the Ask button is disabled in the HTML and enabled last: a form submitted before then would reload the page and lose the question.
 - Mirroring copies one way, from the vault to the folder.
   Needle never changes a saved note, so one that differs in the folder was edited there: it is left alone and counted, and the edit is not brought back.
 - The browser holds the model gateway key and settings in `localStorage`, which stays on the device, and each key is used only with the gateway it was entered for; Kagi is reached only through a proxy the user runs, since Kagi's API sends no CORS headers and its key must not ship in a page.
