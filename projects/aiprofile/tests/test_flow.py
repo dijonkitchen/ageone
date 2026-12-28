@@ -68,6 +68,8 @@ def claims_json(text: str, ids: list[int]) -> str:
 
 
 def fake_fetch(url: str) -> Any:
+    if "/user/" in url:
+        return {"login": "ada"}
     return EVENTS if "/events/" in url else REPOS
 
 
@@ -151,7 +153,24 @@ def test_the_github_name_is_used_when_the_username_is_taken() -> None:
         return fake_fetch(url)
 
     jobs.run_job(Job.objects.create(user=user), fetch, lambda: lambda messages: "")
-    assert fetched and all("/users/ada/" in url for url in fetched)
+    assert fetched[0].endswith("/user/42")
+    assert fetched[1:] and all("/users/ada/" in url for url in fetched[1:])
+
+
+def test_a_refresh_follows_a_renamed_account_not_its_old_name() -> None:
+    """Someone else can take the old name on GitHub."""
+    user = sign_in_with_github("ada")
+    Profile.objects.filter(user=user).update(visibility=Visibility.PUBLIC)
+    fetched: list[str] = []
+
+    def fetch(url: str) -> Any:
+        fetched.append(url)
+        return {"login": "ada-new"} if "/user/" in url else fake_fetch(url)
+
+    jobs.run_job(Job.objects.create(user=user), fetch, lambda: lambda messages: "")
+    assert fetched[1:] and all("/users/ada-new/" in url for url in fetched[1:])
+    assert Client().get(reverse("public_profile", args=["ada"])).status_code == 404
+    assert Client().get(reverse("public_profile", args=["ada-new"])).status_code == 200
 
 
 def test_public_page_goes_by_github_name_not_username() -> None:

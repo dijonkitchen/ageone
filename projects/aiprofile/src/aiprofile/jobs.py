@@ -5,7 +5,7 @@ from collections.abc import Callable
 from django.db import transaction
 
 from . import github, synth
-from .identity import github_login
+from .identity import confirm_login, github_account
 from .models import Claim, Evidence, Job, JobStatus, Patch, Profile
 
 ChatFactory = Callable[[], synth.Chat]
@@ -19,10 +19,10 @@ def run_job(
     job.status = JobStatus.RUNNING
     job.save(update_fields=["status"])
     try:
-        login = github_login(job.user)
-        if login is None:
+        account = github_account(job.user)
+        if account is None:
             raise PermissionError("sign in with GitHub to refresh")
-        github.ingest(job.user, login, fetch)
+        github.ingest(job.user, confirm_login(account, fetch), fetch)
         propose_patch(job.user.profile, chat())
         job.status = JobStatus.DONE
     except Exception as error:  # noqa: BLE001 - recorded on the job for the worker to see

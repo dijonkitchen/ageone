@@ -48,7 +48,7 @@ Started from the python project template (see [Project template](../../../../doc
 The old repo's stack (Django, allauth, htmx, Celery, Redis, Postgres with pgvector, Pydantic AI) holds in part:
 
 - **Keeps** Django and django-allauth: sessions, CSRF, admin-grade ORM, and the GitHub OAuth flow are solved problems, and allauth creates the user on first sign-in, which the signal in `signals.py` turns into an empty, hidden profile.
-- **Identity**: password accounts are off (`SOCIALACCOUNT_ONLY`), and `identity.py` reads the GitHub name from the stored GitHub sign-in. Refreshes and public pages use that name, never the username, which allauth changes when it is taken. A name that changed hands belongs to the latest person to sign in with it.
+- **Identity**: password accounts are off (`SOCIALACCOUNT_ONLY`), and `identity.py` reads the GitHub name from the stored GitHub sign-in; each refresh confirms it by the account's permanent ID, since a renamed account's old name can go to someone else. Refreshes and public pages use that name, never the username, which allauth changes when it is taken. A name that changed hands belongs to the latest person to sign in with it.
 - **Drops** Celery and Redis for a `Job` table drained by `manage.py runworker`: one process, no broker, and the queue is inspectable in the same database. Revisit at a second worker.
 - **Drops** Postgres and pgvector for SQLite, since no embeddings exist until the recruiter-matching spec; the ORM keeps the move cheap.
 - **Drops** htmx and Pydantic AI: server-rendered forms are enough for accept, reject, and refresh, and the model call is one HTTP request whose reply is checked by plain code.
