@@ -87,6 +87,13 @@ describe("MctsAgent (REQ-PLAYERS)", () => {
 		expect(await random(4)).toEqual(await random(4));
 	});
 
+	it("AC-PLAYERS-2: plays on to a drawn, full board", async () => {
+		for (const size of [2, 5]) {
+			const result = await playMatch(fast(1), fast(2), size);
+			expect(result.reason).toBe("draw");
+		}
+	});
+
 	it("beats the heuristic player in seeded games, alternating colours", async () => {
 		let wins = 0;
 		const games = 10;

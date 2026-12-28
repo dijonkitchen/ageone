@@ -387,7 +387,12 @@ export class MctsAgent implements Agent {
 			const board = root.clone();
 			let node = tree;
 			// Select.
-			while (!node.terminal && node.untried?.length === 0) {
+			// A drawn position has no moves to try and no children, so it ends the descent.
+			while (
+				!node.terminal &&
+				node.untried?.length === 0 &&
+				node.children.length > 0
+			) {
 				node = this.select(node);
 				for (const c of node.move ?? []) board.place(c, node.mover);
 			}
