@@ -4,15 +4,19 @@
 
 2026-11-12: Proposed by Claude, at JC's request
 
-2026-11-22: Amended by Claude, while implementing [SPEC-2026-09-27-eval-benchmark-pages](../../specs/SPEC-2026-09-27-eval-benchmark-pages.md): Claude Code's stream-json output carries Vercel generation IDs, so its runs record the billed cost too, with list price for the few calls the stream doesn't show, and every Claude Code call is pinned to the requested model.
+2026-11-12: Accepted by JC, who merged it ([#66](https://github.com/dijonkitchen/ageone/pull/66))
 
-2026-11-21: Amended by Claude, at JC's request: the strongest open-weight models that the privacy rules allow, and the fast endpoints, ran through the suite, with latency measured from pi's session logs; no role changes, and four more open-weight models join the list (DeepSeek V4.1 Flash Fast, its 2026-10-17 release and that release's fast endpoint, and MiniMax M3.1 Flash).
-
-2026-11-18: Amended by Claude, at JC's request, after GPT-6.2 Sol and Astra came out on 2026-11-17: `frontier` moves to GPT-6.2 Astra (JC's choice) and `judge` to GPT-6.2 Sol, and every comparison is now tested for significance, not read from the raw difference.
+2026-11-12: Amended by Claude, while implementing [SPEC-2026-11-12-model-gateway](../../specs/SPEC-2026-11-12-model-gateway.md): pi sends Vercel no gateway options at all, so a pi extension in the repo sends zero data retention and the host allowlist on each request; Claude Code sends them as an extra request body.
 
 2026-11-15: Amended by Claude, at JC's request, after the first live runs on Vercel: the roles move to the models on the cost-per-task frontier (`default` GPT-6.1 Terra, `cheap` GPT-6 Luna, `judge` GPT-6.1 Sol), Kimi K3.1 Pro replaces Kimi K3 on the open-weight list, and pi's billed cost is confirmed; see Key Results.
 
-2026-11-12: Amended by Claude, while implementing [SPEC-2026-11-12-model-gateway](../../specs/SPEC-2026-11-12-model-gateway.md): pi sends Vercel no gateway options at all, so a pi extension in the repo sends zero data retention and the host allowlist on each request; Claude Code sends them as an extra request body.
+2026-11-18: Amended by Claude, at JC's request, after GPT-6.2 Sol and Astra came out on 2026-11-17: `frontier` moves to GPT-6.2 Astra (JC's choice) and `judge` to GPT-6.2 Sol, and every comparison is now tested for significance, not read from the raw difference.
+
+2026-11-21: Amended by Claude, at JC's request: the strongest open-weight models that the privacy rules allow, and the fast endpoints, ran through the suite, with latency measured from pi's session logs; no role changes, and four more open-weight models join the list (DeepSeek V4.1 Flash Fast, its 2026-10-17 release and that release's fast endpoint, and MiniMax M3.1 Flash).
+
+2026-11-22: Amended by Claude, while implementing [SPEC-2026-09-27-eval-benchmark-pages](../../specs/SPEC-2026-09-27-eval-benchmark-pages.md): Claude Code's stream-json output carries Vercel generation IDs, so its runs record the billed cost too, with list price for the few calls the stream doesn't show, and every Claude Code call is pinned to the requested model.
+
+2026-12-24: Amended by Claude, at JC's request: this timeline is in date order; the example config shows only the shape; the finished "Next" list is replaced by what is still open; and role choices from here on are in [Model Roles](2026-12-24-model-roles.md).
 
 ## Objective Context
 
@@ -166,39 +170,27 @@ A Vercel team with purchased AI Gateway credits (or a Pro plan), and `AI_GATEWAY
 
 ### Interfaces
 
-`harness/models.json`, sketched:
+[`harness/models.json`](../../harness/models.json), whose shape is:
 
 ```json
 {
   "gateway": "vercel",
-  "roles": {
-    "default": "openai/gpt-6.1-terra",
-    "cheap": "openai/gpt-6-luna",
-    "frontier": "anthropic/claude-opus-5.5",
-    "judge": "openai/gpt-6.1-sol"
-  },
+  "roles": { "default": "<creator>/<model>", "cheap": "...", "frontier": "...", "judge": "..." },
   "effort": { "default": "medium" },
-  "openWeightModels": ["deepseek/deepseek-v4.1-flash", "zai/glm-5.3", "moonshotai/kimi-k3.1-pro", "alibaba/qwen3.8-27b"],
+  "openWeightModels": ["<creator>/<model>"],
   "gateways": {
     "vercel": {
       "piProvider": "vercel-ai-gateway",
       "keyEnv": "AI_GATEWAY_API_KEY",
-      "openaiBaseUrl": "https://ai-gateway.vercel.sh/v1",
-      "claudeCodeBaseUrl": "https://ai-gateway.vercel.sh/claude-code",
-      "claudeCodeEnv": { "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1" },
-      "modelsUrl": "https://ai-gateway.vercel.sh/v1/models",
       "routing": { "zeroDataRetention": true },
-      "openWeightHosts": ["fireworks", "togetherai", "parasail", "baseten", "modal", "deepinfra"]
+      "openWeightHosts": ["<US or EU host>"]
     },
     "openrouter": {
       "piProvider": "openrouter",
       "keyEnv": "OPENROUTER_API_KEY",
-      "openaiBaseUrl": "https://openrouter.ai/api/v1",
-      "claudeCodeBaseUrl": "https://openrouter.ai/api",
-      "modelsUrl": "https://openrouter.ai/api/v1/models",
       "routing": { "zdr": true, "data_collection": "deny" },
-      "openWeightHosts": ["deepinfra", "fireworks", "together", "parasail", "baseten", "coreweave", "modal"],
-      "modelIds": { "zai/glm-5.3": "z-ai/glm-5.3", "alibaba/qwen3.8-27b": "qwen/qwen3.8-27b" }
+      "openWeightHosts": ["<US or EU host>"],
+      "modelIds": { "<creator>/<model>": "<OpenRouter's name, where it differs>" }
     }
   }
 }
@@ -309,7 +301,7 @@ Their cost-per-task frontiers, cheapest first, among models that Vercel serves w
 - FrontierCode 2.0 (share of tasks solved, cost per run at the effort shown): GPT-6 Luna (18% at $0.09, medium), Claude Haiku 5.5 (32% at $0.37, max), GPT-6.2 Sol (42% at $0.69, medium; 48% at $1.29, max), GPT-6.2 Astra (49% at $4.29, xhigh), Claude Opus 5.5 (49% at $5.18, xhigh; 52% at $12.82, max).
   GPT-6.2 Sol at max effort comes within a point of GPT-6.2 Astra and Opus 5.5 at xhigh for a quarter to a third of their cost, and the GPT-6.2 models push Gemini 4 Carbon off the frontier.
 - Artificial Analysis (index, cost per task): Muse Ember (36 at $0.14), GPT-6.1 Terra (51 at $0.96), GPT-6.2 Sol (57 at $1.01), GPT-6.2 Astra (62 at $4.00); Gemini 4 Carbon scores 60 at $5.48 and Opus 5.5 59 at $10.04.
-  Gemini 4 Neon, out on 2026-11-18, scored 61 at $6.44 when checked on 2026-11-21, so GPT-6.2 Astra still beats it on both, and it wasn't run.
+  Gemini 4 Neon, out on 2026-11-18, scored 61 at $6.44 when checked on 2026-11-21, so GPT-6.2 Astra still beats it on both, and it wasn't run in this sweep; it ran the harder cases on 2026-12-05 ([Model Roles](2026-12-24-model-roles.md)).
 
 Claude Fable 5.2 tops both but isn't available with zero data retention.
 Xiaomi MiMo V2.6 Flash (27 at $0.13) is on Artificial Analysis's frontier just below Muse Ember, but Vercel has no zero-retention host for it, so the privacy rules leave it out.
@@ -359,6 +351,8 @@ No role changes, since latency matters less than cost when many agents work at o
 
 ### Roles chosen
 
+This is the reasoning of November 2026; [Model Roles](2026-12-24-model-roles.md) holds the current choice and the evidence since.
+
 Our cases can't show the capability gap between tiers: even GPT-6 Luna's 90% isn't significantly below GPT-6.1 Terra's 100%.
 So the role sets the tier (small models for `cheap`, mid-tier for `default` and `judge`, top tier for `frontier`), with the outside benchmarks as the evidence that the tiers differ.
 Within a tier, `default` and `cheap` take the cheapest model per passed task on our cases whose pass rate isn't significantly worse.
@@ -386,4 +380,5 @@ Within a tier, `default` and `cheap` take the cheapest model per passed task on 
 All four roles are now OpenAI models.
 Vercel serves them from both OpenAI and Azure under zero data retention, so one host's outage doesn't stop them, but an OpenAI-wide problem would; Opus 5.5 and the open-weight models are the fallback.
 
-Next: more cases, including ones the top models fail, so the suite can show smaller pass-rate gaps and rank the top tier (no spec covers this yet); significance and model time in `evals/report` itself, so these comparisons don't need one-off scripts, with wall time measured before the billed-cost lookup; and the same sweep on OpenRouter to measure the gap.
+Since then, [harder cases](../../specs/SPEC-2026-11-22-harder-eval-cases.md) and [`evals/report --compare`](../../specs/SPEC-2026-11-23-eval-gate.md) have taken care of the first two follow-ups from this sweep: cases the top models fail, and significance without one-off scripts.
+Still open: model time in `evals/report`, and the same sweep on OpenRouter, to measure the gap between the gateways.

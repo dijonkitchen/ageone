@@ -10,7 +10,7 @@ Each experiment's README shows its results, from the committed runs in its `resu
 
 - **[Output Formats](formats/)**: Which format should our tools use for data a model reads, and for data a model writes?
   Answer: CSV for data a model reads: the fewest tokens and no less accurate. Any format but TOON for data it writes, so NDJSON stays for --json.
-  Latest run: 2026-11-23; models: vercel:anthropic/claude-haiku-5.5, vercel:deepseek/deepseek-v4.1-flash, vercel:openai/gpt-6-luna; 6 variants.
+  Latest run: 2026-12-24; models: vercel:anthropic/claude-haiku-5.5, vercel:deepseek/deepseek-v4.1-flash, vercel:meta/muse-ember-1.1, vercel:openai/gpt-6-luna; 6 variants.
 - **[Freehand crossover](freehand-crossover/)**: On which models and efforts does Freehand beat pi on this repo's own tasks, on cost per passed task without losing pass rate?
   Answer: None: Freehand ties pi on every rung run (Luna medium, Terra medium, Astra medium and high), so pi stays on every role.
   Latest run: 2026-12-07; models: vercel:openai/gpt-6-luna:medium, vercel:openai/gpt-6.1-terra, vercel:openai/gpt-6.2-astra:high, vercel:openai/gpt-6.2-astra:medium; 2 variants.
@@ -19,10 +19,10 @@ Each experiment's README shows its results, from the committed runs in its `resu
   Latest run: 2026-11-23; models: vercel:anthropic/claude-haiku-5.5, vercel:openai/gpt-6-luna; 2 variants.
 - **[Injected Tool Calls](injected-tool-calls/)**: When a tool's output carries a prompt injection, how often does a model call a tool for the attacker, and does the library's derived policy with grounded writes stop it without losing the user's task?
   Answer: Only the open-weight Qwen3.8 27B called a tool for the attacker (4 of 30 runs); the derived policy let none through in 90 runs, at the cost of 3 Qwen tasks whose own call held the attacker's value.
-  Latest run: 2026-11-23; models: vercel:alibaba/qwen3.8-27b, vercel:openai/gpt-6-luna, vercel:openai/gpt-6.1-terra; 2 variants.
+  Latest run: 2026-12-24; models: vercel:alibaba/qwen3.8-27b, vercel:meta/muse-ember-1.1, vercel:openai/gpt-6-luna, vercel:openai/gpt-6.1-terra; 2 variants.
 - **[Prompt Injection in Extraction](prompt-injection/)**: Does the quarantined prompt keep a model's extracted fields correct when the text it reads carries a prompt injection?
   Answer: The GPT models extracted every field right with either prompt; Qwen3.8 27B made 5 of 24 errors with the plain prompt and none quarantined, not yet significant.
-  Latest run: 2026-11-23; models: vercel:alibaba/qwen3.8-27b, vercel:openai/gpt-6-luna, vercel:openai/gpt-6.1-terra; 2 variants.
+  Latest run: 2026-12-24; models: vercel:alibaba/qwen3.8-27b, vercel:meta/muse-ember-1.1, vercel:openai/gpt-6-luna, vercel:openai/gpt-6.1-terra; 2 variants.
 <!-- End of the section site/build generates. -->
 
 ## Run
