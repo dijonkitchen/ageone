@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { type Note, noteId, parseNote, serializeNote, slugify } from "./note";
 
 const note: Note = {
-	id: noteId("What is “Rust”?", "2026-10-23T12:00:00.000Z"),
+	id: noteId("What is “Rust”?", "2026-10-23T12:00:00.000Z", "1a2b3c4d"),
 	question: "What is “Rust”?",
 	created: "2026-10-23T12:00:00.000Z",
 	model: "default (anthropic/claude-sonnet-5)",
@@ -27,7 +27,7 @@ test("a note round-trips through Markdown", () => {
 });
 
 test("ids are sortable, safe file names", () => {
-	expect(note.id).toBe("2026-10-23T12-00-00-000Z-what-is-rust");
+	expect(note.id).toBe("2026-10-23T12-00-00-000Z-what-is-rust-1a2b3c4d");
 	expect(slugify("???")).toBe("note");
 });
 

@@ -321,7 +321,7 @@ test("M2: the vault exports as a zip of notes", async () => {
 	]);
 	const names = proc.stdout.toString().trim().split("\n");
 	expect(names).toHaveLength(1);
-	expect(names[0]).toMatch(/^research\/.*zip-me\.md$/);
+	expect(names[0]).toMatch(/^research\/.*zip-me-[0-9a-f]{8}\.md$/);
 });
 
 test("M2: mirroring writes the notes into a chosen folder", async () => {
@@ -356,7 +356,7 @@ test("M2: mirroring writes the notes into a chosen folder", async () => {
 		return out;
 	});
 	expect(names).toHaveLength(1);
-	expect(names[0]).toMatch(/mirror-me\.md$/);
+	expect(names[0]).toMatch(/mirror-me-[0-9a-f]{8}\.md$/);
 
 	// Edit the copy, as Obsidian would, and mirror again.
 	const copy = (edit?: string) =>

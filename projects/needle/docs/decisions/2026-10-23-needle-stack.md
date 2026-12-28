@@ -80,5 +80,6 @@ The gateway key sits in `localStorage` where any script on the origin could read
 ### Interfaces
 
 Notes are `research/<id>.md` files in the `research/v1` format: frontmatter (`schema`, `id`, `question`, `created`, `model`, `sources`), a `#` heading with the question, the answer with `[^n]` markers, and one footnote per source.
+An id is the time, the question, and eight random characters, so no two saves share a file.
 
 ## Key Results and retrospective feedback

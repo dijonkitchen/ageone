@@ -22,8 +22,13 @@ export function slugify(text: string): string {
 	return slug || "note";
 }
 
-export function noteId(question: string, created: string): string {
-	return `${created.replace(/[:.]/g, "-")}-${slugify(question)}`;
+// The random end keeps the same question, asked in two tabs at the same moment, from sharing a file.
+export function noteId(
+	question: string,
+	created: string,
+	unique = crypto.randomUUID().slice(0, 8),
+): string {
+	return `${created.replace(/[:.]/g, "-")}-${slugify(question)}-${unique}`;
 }
 
 export function notePath(id: string): string {

@@ -29,6 +29,19 @@ async function filled() {
 	return vault;
 }
 
+test("the same question asked twice at the same moment keeps both notes", async () => {
+	const vault = new MemoryVault();
+	const deps = {
+		vault,
+		search: new FakeSearch(),
+		model: new FakeAnswer(),
+		now: () => new Date(Date.UTC(2026, 9, 23)),
+	};
+	await Promise.all([ask("rust", deps), ask("rust", deps)]);
+	const notes = (await vault.list()).filter((p) => p.startsWith("research/"));
+	expect(notes).toHaveLength(2);
+});
+
 test("tokenize lowercases and splits on punctuation", () => {
 	expect(tokenize("Rust's Ownership—2x!")).toEqual([
 		"rust",
