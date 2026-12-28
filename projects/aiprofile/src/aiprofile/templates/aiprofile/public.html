@@ -1,7 +1,7 @@
 {% extends "aiprofile/base.html" %}
-{% block title %}{{ profile.user.username }}{% endblock %}
+{% block title %}{{ login }}{% endblock %}
 {% block body %}
-<h1>{{ profile.user.username }}</h1>
+<h1>{{ login }}</h1>
 <ul>
 {% for claim in claims %}
   <li>{{ claim.text }}

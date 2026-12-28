@@ -4,6 +4,7 @@ from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
+from .identity import github_login, user_for_github_login
 from .models import Claim, Job, Patch, PatchStatus, Profile, Visibility
 
 
@@ -22,6 +23,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         "aiprofile/dashboard.html",
         {
             "profile": profile,
+            "login": github_login(signed_in(request)),
             "pending": patches.filter(status=PatchStatus.PENDING),
             "accepted_claims": accepted_claims(profile),
             "jobs": Job.objects.filter(user=signed_in(request)).order_by("-id")[:5],
@@ -73,11 +75,16 @@ def decide(request: HttpRequest, patch_id: int, decision: str) -> HttpResponse:
 
 
 def public_profile(request: HttpRequest, slug: str) -> HttpResponse:
+    """The public page at a worker's GitHub name."""
     profile = get_object_or_404(
-        Profile, user__username=slug, visibility=Visibility.PUBLIC
+        Profile, user=user_for_github_login(slug), visibility=Visibility.PUBLIC
     )
     return render(
         request,
         "aiprofile/public.html",
-        {"profile": profile, "claims": accepted_claims(profile)},
+        {
+            "profile": profile,
+            "login": github_login(profile.user),
+            "claims": accepted_claims(profile),
+        },
     )

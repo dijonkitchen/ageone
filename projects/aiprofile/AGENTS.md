@@ -20,4 +20,5 @@ Run from this folder, inside the root `make shell` environment.
 
 - Commit the lockfile (`bun.lock` or `uv.lock`) with any dependency change.
 - No claim reaches a profile without cited evidence and the worker's acceptance; keep `synth.parse_claims` the only way a model answer becomes a claim.
+- A worker's GitHub name comes only from `identity.py`, never the username.
 - Model IDs come from `harness/models.json` roles, never code.

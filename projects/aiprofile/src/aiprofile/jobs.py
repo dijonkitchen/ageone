@@ -2,18 +2,13 @@
 
 from collections.abc import Callable
 
-from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import transaction
 
 from . import github, synth
+from .identity import github_login
 from .models import Claim, Evidence, Job, JobStatus, Patch, Profile
 
 ChatFactory = Callable[[], synth.Chat]
-
-
-def github_login(user: AbstractBaseUser) -> str:
-    """The GitHub login of a signed-in user; allauth stores it as the username."""
-    return user.get_username()
 
 
 def run_job(
@@ -24,7 +19,10 @@ def run_job(
     job.status = JobStatus.RUNNING
     job.save(update_fields=["status"])
     try:
-        github.ingest(job.user, github_login(job.user), fetch)
+        login = github_login(job.user)
+        if login is None:
+            raise PermissionError("sign in with GitHub to refresh")
+        github.ingest(job.user, login, fetch)
         propose_patch(job.user.profile, chat())
         job.status = JobStatus.DONE
     except Exception as error:  # noqa: BLE001 - recorded on the job for the worker to see

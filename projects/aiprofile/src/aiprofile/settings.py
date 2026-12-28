@@ -74,6 +74,9 @@ LOGIN_URL = "/accounts/github/login/"
 LOGIN_REDIRECT_URL = "/"
 ACCOUNT_LOGOUT_REDIRECT_URL = "/"
 SOCIALACCOUNT_LOGIN_ON_GET = False
+# GitHub is the only way in: no passwords, and so no email to verify.
+SOCIALACCOUNT_ONLY = True
+ACCOUNT_EMAIL_VERIFICATION = "none"
 SOCIALACCOUNT_PROVIDERS = {
     "github": {
         # Only public data is read, so no extra scopes beyond the default profile.

@@ -2,7 +2,7 @@
 {% block body %}
 <h1>Your profile</h1>
 <p>Visibility: <strong>{{ profile.visibility }}</strong>
-{% if profile.visibility == "public" %}(<a href="{% url 'public_profile' profile.user.username %}">public page</a>){% endif %}</p>
+{% if login and profile.visibility == "public" %}(<a href="{% url 'public_profile' login %}">public page</a>){% endif %}</p>
 <form method="post" action="{% url 'visibility' %}">{% csrf_token %}
   <select name="visibility">{% for value, label in visibilities %}<option value="{{ value }}"{% if value == profile.visibility %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
   <button>Set visibility</button></form>

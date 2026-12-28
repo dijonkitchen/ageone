@@ -6,6 +6,8 @@
 
 2026-11-21: Amended by Claude: the model call goes through the gateway in `harness/models.json`, after the repo moved to Vercel AI Gateway with OpenRouter one setting away ([model gateway decision](../../../../docs/decisions/2026-11-12-model-gateway.md)).
 
+2026-12-28: Amended by Claude, at JC's request: GitHub is the only way to sign up or in, and a worker's GitHub name comes only from that sign-in, because a chosen username let anyone publish a profile under someone else's name.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -46,6 +48,7 @@ Started from the python project template (see [Project template](../../../../doc
 The old repo's stack (Django, allauth, htmx, Celery, Redis, Postgres with pgvector, Pydantic AI) holds in part:
 
 - **Keeps** Django and django-allauth: sessions, CSRF, admin-grade ORM, and the GitHub OAuth flow are solved problems, and allauth creates the user on first sign-in, which the signal in `signals.py` turns into an empty, hidden profile.
+- **Identity**: password accounts are off (`SOCIALACCOUNT_ONLY`), and `identity.py` reads the GitHub name from the stored GitHub sign-in. Refreshes and public pages use that name, never the username, which allauth changes when it is taken. A name that changed hands belongs to the latest person to sign in with it.
 - **Drops** Celery and Redis for a `Job` table drained by `manage.py runworker`: one process, no broker, and the queue is inspectable in the same database. Revisit at a second worker.
 - **Drops** Postgres and pgvector for SQLite, since no embeddings exist until the recruiter-matching spec; the ORM keeps the move cheap.
 - **Drops** htmx and Pydantic AI: server-rendered forms are enough for accept, reject, and refresh, and the model call is one HTTP request whose reply is checked by plain code.
@@ -58,6 +61,7 @@ The old repo's stack (Django, allauth, htmx, Celery, Redis, Postgres with pgvect
 ```text
 worker ─> Django (urls, views) ─> SQLite: Profile, Evidence, Patch, Claim, Job
 GitHub ─> allauth sign-in ─> User ─(signal)─> hidden Profile
+                          └─> SocialAccount ─> identity.py (the GitHub name) ─> jobs, public page
 runworker ─> jobs.run_job ─> github.ingest ─> GitHub public REST API
                           └─> synth.synthesize ─> gateway ─> parse_claims (drops uncited) ─> pending Patch
 ```
