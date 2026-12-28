@@ -61,7 +61,7 @@ The spec allows a build step if justified: typechecked formulas and data validat
   - The next action goes in order: profile, then a resting heart rate if none in 7 days, then the interval session, then strength, then the Zone 2 minutes per remaining day, then rest.
   - A measured max heart rate is enough without a birth year. A resting heart rate at or above the max gives no zones or VO₂max, only a request to check both.
   - Trends compare the first and second halves of the last 8 weeks, counting finished weeks only for totals, and using each week's last reading for heart rate and VO₂max. A lower resting heart rate counts as better.
-- **Backup**: export downloads the whole record as JSON and stamps the export time. Import validates the file and, if anything is stored, asks before replacing it. A reminder shows when there is data and no export in 30 days.
+- **Backup**: export downloads the whole record as JSON and stamps the export time. Import validates the file and, if anything is stored, asks before replacing it; an import that can't be saved changes nothing. Export still works when what is stored can't be read, with what the page has. A reminder shows when there is data and no export in 30 days.
 - **Offline and updates** (`public/sw.js`, `build.ts`):
   - The build hashes every file into a version, and names the script, the styles, and the service worker's cache after it.
     `index.html` asks for the script and styles by those names, so a page can't mix versions, whichever version's worker answers it.

@@ -33,12 +33,12 @@ let problem = "";
 const UNREADABLE =
 	"The data saved here can't be read, so nothing new can be added. Open SimpleFit again, or import a backup to replace it.";
 
-/** The saved record, as text. */
-function saved(): string | null {
+/** The saved record, as text: null if there is none, undefined if the browser won't say. */
+function saved(): string | null | undefined {
 	try {
 		return localStorage.getItem(KEY);
 	} catch {
-		return null;
+		return undefined;
 	}
 }
 
@@ -69,24 +69,23 @@ const RECENT = 10;
 /** What is saved now, by any tab, with this one's pending edits made. Throws if it can't be read. */
 function current(): Data {
 	const raw = saved();
+	if (raw === undefined) return data;
 	return pending.reduce(
 		(data, edit) => edit(data),
 		raw ? parse(raw) : emptyData(),
 	);
 }
 
-/** Show the data and keep it on this device. */
-function save(next: Data): void {
-	data = next;
+/** Keep the data on this device; false if it can't be. */
+function save(next: Data): boolean {
 	try {
-		localStorage.setItem(KEY, serialize(data));
-		pending = [];
-		problem = "";
+		localStorage.setItem(KEY, serialize(next));
 	} catch {
-		problem =
-			"Couldn't save on this device: export a backup now, or this is gone when you close the app.";
+		return false;
 	}
-	render();
+	pending = [];
+	problem = "";
+	return true;
 }
 
 /** Make a change; false if it can't be made because what is saved can't be read. */
@@ -99,9 +98,12 @@ function change(edit: Edit): boolean {
 		render();
 		return false;
 	}
-	const next = edit(now);
+	data = edit(now);
 	pending.push(edit);
-	save(next);
+	if (!save(data))
+		problem =
+			"Couldn't save on this device: export a backup now, or this is gone when you close the app.";
+	render();
 	return true;
 }
 
@@ -352,7 +354,12 @@ $<HTMLFormElement>("settings").addEventListener("change", (event) => {
 
 $("export").addEventListener("click", () => {
 	const at = new Date().toISOString();
-	if (!change((d) => exported(d, at))) return;
+	// Even if that can't be noted, what the page has is worth a copy.
+	if (
+		!change((d) => exported(d, at)) &&
+		serialize(data) === serialize(emptyData())
+	)
+		return;
 	const blob = new Blob([JSON.stringify(data, null, 2)], {
 		type: "application/json",
 	});
@@ -373,7 +380,8 @@ $<HTMLInputElement>("import").addEventListener("change", async (event) => {
 	try {
 		const imported = parse(await file.text());
 		const n = imported.entries.length;
-		const empty = [null, serialize(emptyData())].includes(saved());
+		const now = saved();
+		const empty = now === null || now === serialize(emptyData());
 		if (
 			(pending.length || !empty) &&
 			!confirm(
@@ -381,10 +389,10 @@ $<HTMLInputElement>("import").addEventListener("change", async (event) => {
 			)
 		)
 			return;
-		pending = [() => imported];
-		save(imported);
-		if (!pending.length)
-			$("backup-status").textContent = `Imported ${n} entries.`;
+		if (!save(imported)) throw new Error("it can't be saved on this device");
+		data = imported;
+		render();
+		$("backup-status").textContent = `Imported ${n} entries.`;
 	} catch (e) {
 		$("backup-status").textContent =
 			`Couldn't import: ${(e as Error).message}.`;

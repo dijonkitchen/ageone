@@ -480,6 +480,17 @@ async function run(): Promise<void> {
 			!(await stored()).includes('"value":31'),
 		"says so for as long as it can't save",
 	);
+	await evaluate("window.confirm = () => true");
+	await importFile(join(downloads, backup));
+	const refused = await until("the import is answered", async () => {
+		const status = await text("#backup-status");
+		return status.includes("mport") ? status : "";
+	});
+	check(
+		refused.startsWith("Couldn't import") &&
+			(await text("#entries")).includes("Zone 2: 31 min"),
+		`an import that can't be saved changes nothing: ${refused}`,
+	);
 	await evaluate("Storage.prototype.setItem = window.setItem");
 	await add("zone2", "33");
 	const caughtUp = await stored();
@@ -522,6 +533,24 @@ async function run(): Promise<void> {
 	const damage = () =>
 		evaluate(`localStorage.setItem("simplefit", "{damaged")`);
 	await damage();
+	await evaluate(`document.querySelector("#export").click()`);
+	const rescued = await until("a second backup downloads", () => {
+		const files = readdirSync(downloads).filter((f) => f.endsWith(".json"));
+		return files.find((f) => f !== backup);
+	});
+	check(
+		readFileSync(join(downloads, rescued), "utf8").includes('"value": 34'),
+		"exports what the page has when what is stored can't be read",
+	);
+	await evaluate(
+		`${full} Storage.prototype.getItem = Storage.prototype.setItem;`,
+	);
+	await add("zone2", "36");
+	check(
+		(await text("#entries")).includes("Zone 2: 34 min") &&
+			(await text("#entries")).includes("Zone 2: 36 min"),
+		"keeps what the page has when storage is switched off",
+	);
 	const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", {
 		source: full,
 	});
