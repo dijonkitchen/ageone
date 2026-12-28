@@ -82,7 +82,7 @@ function update(next: store.State): void {
 
 // DOM helpers
 
-const $ = <T extends HTMLElement>(selector: string) =>
+const $ = <T extends HTMLElement | null = HTMLElement>(selector: string) =>
 	document.querySelector(selector) as T;
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -683,7 +683,8 @@ function readSettings(): void {
 function followUpdates(): void {
 	if (!("serviceWorker" in navigator)) return;
 	const worker = navigator.serviceWorker;
-	const own = $<HTMLMetaElement>('meta[name="version"]').content;
+	// None on a page from before there was one, which this script can meet when its worker takes over mid-load.
+	const own = $<HTMLMetaElement | null>('meta[name="version"]')?.content;
 	let newer: string | null = null;
 	const askVersion = () => worker.controller?.postMessage("version");
 	const reload = async () => {

@@ -36,6 +36,7 @@ function release(
 	if (waits)
 		html = html
 			.replace("script-src 'self'", `script-src 'self' ${other}`)
+			.replace('name="version"', 'name="not-yet"') // as before pages told their version
 			.replace("</title>", `</title><script src="${other}/held.js"></script>`);
 	const before = /VERSION = "([0-9a-f]{12})"/.exec(built("sw.js"))?.[1];
 	if (!before) throw new Error("no version in sw.js");
@@ -636,6 +637,7 @@ async function run(): Promise<void> {
 		async () => (await title()) === "fread, seventh release",
 	);
 	await until("its articles show", ready);
+	await Bun.sleep(1000); // without a version, it reloads once more
 	const { promise, resolve: letGo } = Promise.withResolvers<void>();
 	hold = promise;
 	const seventh = await evaluate("caches.keys().then(String)");
