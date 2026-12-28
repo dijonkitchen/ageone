@@ -135,8 +135,9 @@ async function run(): Promise<void> {
 	socket.onmessage = (event) => {
 		const message = JSON.parse(String(event.data)) as Reply;
 		if (message.id) {
-			waiting.get(message.id)?.(message);
+			const answer = waiting.get(message.id);
 			waiting.delete(message.id);
+			if (typeof answer === "function") answer(message);
 		} else if (message.method === "Network.requestWillBeSent")
 			requests.push(message.params.request.url);
 		else if (message.method === "Runtime.exceptionThrown")
