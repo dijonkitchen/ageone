@@ -1,6 +1,6 @@
 // Test the built app in Chrome at the path GitHub Pages serves it from: it installs, keeps its data, works with the
-// server gone, moves to a new version on the launch after the one that downloads it, and restores a backup on a
-// device that has none of the data. CI runs it before publishing.
+// server gone, moves to a new version on the launch after the one that downloads it, restores a backup on a
+// device that has none of the data, and loses nothing when two tabs write or storage fails. CI runs it before publishing.
 // Usage: bun run test:site [<site folder holding simplefit/>]; CHROME names the browser (default google-chrome).
 import {
 	cpSync,
@@ -146,6 +146,7 @@ async function run(): Promise<void> {
 	};
 	const requests: string[] = [];
 	const errors: string[] = [];
+	const choosers: number[] = [];
 	const waiting = new Map<number, (message: Reply) => void>();
 	socket.onmessage = (event) => {
 		const message = JSON.parse(String(event.data)) as Reply;
@@ -157,6 +158,8 @@ async function run(): Promise<void> {
 			requests.push(message.params.request.url);
 		else if (message.method === "Runtime.exceptionThrown")
 			errors.push(JSON.stringify(message.params.exceptionDetails));
+		else if (message.method === "Page.fileChooserOpened")
+			choosers.push(message.params.backendNodeId);
 	};
 	let id = 0;
 	const send = async (method: string, params: object = {}) => {
@@ -305,7 +308,9 @@ async function run(): Promise<void> {
 
 	// Move to another device: export here, then import where there is nothing.
 	const hidden = (selector: string) =>
-		evaluate(`document.querySelector(${JSON.stringify(selector)}).hidden`);
+		evaluate(
+			`!document.querySelector(${JSON.stringify(selector)}).checkVisibility()`,
+		);
 	const downloads = join(work, "downloads");
 	await send("Browser.setDownloadBehavior", {
 		behavior: "allow",
@@ -326,19 +331,169 @@ async function run(): Promise<void> {
 	});
 	await launch();
 	check(!(await stored()), "another device starts empty");
-	const { root } = await send("DOM.getDocument");
-	const { nodeId } = await send("DOM.querySelector", {
-		nodeId: root.nodeId,
-		selector: "#import",
-	});
-	await send("DOM.setFileInputFiles", {
-		nodeId,
-		files: [join(downloads, backup)],
-	});
+	/** Import a file with the keyboard alone, up to the browser's own file dialog. */
+	await send("Page.setInterceptFileChooserDialog", { enabled: true });
+	const importFile = async (file: string) => {
+		choosers.length = 0;
+		await evaluate(`document.querySelector("#import-button").focus()`);
+		for (const type of ["keyDown", "keyUp"])
+			await send("Input.dispatchKeyEvent", {
+				type,
+				key: "Enter",
+				code: "Enter",
+				windowsVirtualKeyCode: 13,
+				text: type === "keyDown" ? "\r" : "",
+			});
+		const backendNodeId = await until("the file dialog", () => choosers[0]);
+		await send("DOM.setFileInputFiles", { backendNodeId, files: [file] });
+	};
+	await importFile(join(downloads, backup));
 	await until("the backup is imported", stored);
 	check(
 		(await stored()) === kept && (await hidden("#backup-reminder")),
 		"importing the backup there restores all of it",
+	);
+
+	await evaluate(
+		`window.confirm = (question) => { window.asked = question; return false; }`,
+	);
+	await add("zone4", "4");
+	const newer = await stored();
+	await importFile(join(downloads, backup));
+	const asked = await until("it asks first", () => evaluate("window.asked"));
+	check(
+		asked.startsWith("Replace everything") && (await stored()) === newer,
+		"asks before a backup replaces anything, and no means no",
+	);
+
+	await enter("[name=maxHr]", "20");
+	check((await stored()) === newer, "refuses a max heart rate of 20");
+	await enter("[name=maxHr]", "");
+
+	await send("Emulation.setDeviceMetricsOverride", {
+		width: 320,
+		height: 640,
+		deviceScaleFactor: 1,
+		mobile: true,
+	});
+	const sticksOut = await evaluate(`[...document.querySelectorAll("section *")]
+		.filter((e) => {
+			const card = e.closest("section");
+			const padding = Number.parseFloat(getComputedStyle(card).paddingRight);
+			return e.getBoundingClientRect().right > card.getBoundingClientRect().right - padding + 1;
+		})
+		.map((e) => e.outerHTML.slice(0, 80)).join()`);
+	check(!sticksOut, `fits a phone 320 pixels wide ${sticksOut}`);
+	await send("Emulation.clearDeviceMetricsOverride");
+
+	// A second copy of the app logs, and this one logs before it can hear of that.
+	await evaluate(`new Promise((done) => {
+		const other = document.createElement("iframe");
+		other.id = "other";
+		other.src = location.href;
+		other.onload = done;
+		document.body.append(other);
+	})`);
+	const inOther = `document.querySelector("#other").contentDocument`;
+	await until("the other tab shows its data", () =>
+		evaluate(
+			`${inOther}.querySelector("#entries").textContent.includes("Zone 4 intervals: 4 min")`,
+		),
+	);
+	await evaluate(`for (const [tab, value] of [[${inOther}, 21], [document, 22]]) {
+		tab.querySelector("#log-kind").value = "zone2";
+		tab.querySelector("#log-value").value = value;
+		tab.querySelector("#log-form").requestSubmit();
+	}`);
+	const both = await stored();
+	check(
+		both.includes('"value":21') && both.includes('"value":22'),
+		"two tabs logging at once lose nothing",
+	);
+	await until("the other tab shows this one's entry", () =>
+		evaluate(
+			`${inOther}.querySelector("#entries").textContent.includes("Zone 2: 22 min")`,
+		),
+	);
+	await evaluate(`document.querySelector("#other").remove()`);
+
+	// Storage is full for a while.
+	const full = `Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };`;
+	await evaluate(`window.setItem = Storage.prototype.setItem; ${full}`);
+	await add("zone2", "31");
+	await add("zone2", "32");
+	check(
+		!(await hidden("#problem")) &&
+			(await text("#problem")).includes("export a backup now") &&
+			(await text("#entries")).includes("Zone 2: 31 min") &&
+			(await stored()) === both,
+		"says so for as long as it can't save",
+	);
+	await evaluate("Storage.prototype.setItem = window.setItem");
+	await add("zone2", "33");
+	const caughtUp = await stored();
+	check(
+		(await hidden("#problem")) &&
+			[31, 32, 33].every((n) => caughtUp.includes(`"value":${n}`)),
+		"and saves all of it once it can",
+	);
+
+	check(await hidden("#show-all"), "nine entries show without a button");
+	await add("zone2", "34");
+	await add("zone2", "35");
+	const shown = () =>
+		evaluate(`document.querySelectorAll("#entries li").length`);
+	const recent = await shown();
+	await evaluate(`document.querySelector("#show-all").click()`);
+	check(
+		recent === 10 && (await shown()) === 11,
+		"shows the last ten entries, or all of them",
+	);
+
+	// The app stays open past midnight.
+	const logDay = () => evaluate(`document.querySelector("#log-day").value`);
+	const before = await logDay();
+	await evaluate(`{
+		const Today = Date;
+		window.Date = class extends Today {
+			constructor(...args) {
+				super(...(args.length ? args : [Today.now() + 86_400_000]));
+			}
+		};
+		document.dispatchEvent(new Event("visibilitychange"));
+	}`);
+	const after = await logDay();
+	check(
+		Date.parse(after) - Date.parse(before) === 86_400_000,
+		`moves on to the new day: ${before} to ${after}`,
+	);
+
+	// What is saved can't be read, first with no room to set it aside.
+	const damage = () =>
+		evaluate(`localStorage.setItem("simplefit", "{damaged")`);
+	await damage();
+	const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", {
+		source: full,
+	});
+	await launch();
+	await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+	await evaluate(`{
+		const frame = document.body.appendChild(document.createElement("iframe"));
+		Storage.prototype.setItem = frame.contentWindow.Storage.prototype.setItem;
+	}`);
+	await add("zone2", "41");
+	check(
+		!(await hidden("#problem")) && (await stored()) === "{damaged",
+		"never writes over data it can't read or set aside",
+	);
+	await launch();
+	await add("zone2", "42");
+	check(
+		(await stored()).includes('"value":42') &&
+			(await evaluate(
+				`Object.entries(localStorage).some(([key, value]) => key.startsWith("simplefit-unreadable-") && value === "{damaged")`,
+			)),
+		"sets unreadable data aside, then starts afresh",
 	);
 
 	const strangers = requests.filter(

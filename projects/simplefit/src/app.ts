@@ -12,6 +12,7 @@ import {
 	KIND_INFO,
 	KINDS,
 	type Kind,
+	LIMITS,
 	parse,
 	removeEntry,
 	serialize,
@@ -23,35 +24,77 @@ const KEY = "simplefit";
 const $ = <T extends HTMLElement>(id: string) =>
 	document.getElementById(id) as T;
 
-function read(): Data {
-	let raw: string | null = null;
+// Why what is on screen isn't saved on this device; shown until a save works.
+let problem = "";
+let unsaved = false;
+// Nothing but an import the person agreed to writes over data that can't be read.
+const UNREADABLE =
+	"The data saved here can't be read, so nothing new can be added. Open SimpleFit again, or import a backup to replace it.";
+
+/** The saved record, as text. */
+function saved(): string | null {
 	try {
-		raw = localStorage.getItem(KEY);
-	} catch {}
-	if (!raw) return emptyData();
-	try {
-		return parse(raw);
+		return localStorage.getItem(KEY);
 	} catch {
-		// Never overwrite data we couldn't read: keep it aside for a later import.
-		try {
-			localStorage.setItem(`${KEY}-unreadable-${Date.now()}`, raw);
-		} catch {}
-		return emptyData();
+		return null;
 	}
 }
 
-let data = read();
-const today = () => dayOf(new Date());
+function launch(): Data {
+	const raw = saved();
+	if (!raw) return emptyData();
+	try {
+		return parse(raw);
+	} catch {}
+	// Never lose data we couldn't read: move it aside, and only then start afresh.
+	try {
+		localStorage.setItem(`${KEY}-unreadable-${Date.now()}`, raw);
+		localStorage.removeItem(KEY);
+		problem =
+			"The data saved here couldn't be read. It was set aside, and you're starting afresh: import a backup if you have one.";
+	} catch {
+		problem = UNREADABLE; // no room to set it aside
+	}
+	return emptyData();
+}
 
-function save(next: Data): void {
+let data = launch();
+const today = () => dayOf(new Date());
+let shownDay = today();
+let showAll = false;
+const RECENT = 10;
+
+/** Show the data and keep it on this device; false if it couldn't be kept. */
+function save(next: Data): boolean {
 	data = next;
 	try {
 		localStorage.setItem(KEY, serialize(data));
+		unsaved = false;
+		problem = "";
 	} catch {
-		$("backup-status").textContent =
-			"Couldn't save on this device: export a backup now.";
+		unsaved = true;
+		problem =
+			"Couldn't save on this device: export a backup now, or this is gone when you close the app.";
 	}
 	render();
+	return !unsaved;
+}
+
+/** Make a change to what is saved now, which another tab may have added to since this one read it; false if not made. */
+function change(edit: (data: Data) => Data): boolean {
+	let now = data;
+	if (!unsaved) {
+		const raw = saved();
+		try {
+			now = raw ? parse(raw) : emptyData();
+		} catch {
+			problem = UNREADABLE;
+			render();
+			return false;
+		}
+	}
+	save(edit(now));
+	return true;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -117,6 +160,9 @@ function render(): void {
 	const v = vo2max(data, day);
 	const done = week(data, day);
 
+	$("problem").hidden = !problem;
+	if ($("problem").textContent !== problem) $("problem").textContent = problem;
+
 	const due = backupDue(data, new Date());
 	const reminder = $("backup-reminder");
 	reminder.hidden = !due;
@@ -161,12 +207,14 @@ function render(): void {
 		}
 	const dayInput = $<HTMLInputElement>("log-day");
 	dayInput.max = day;
-	if (!dayInput.value) dayInput.value = day;
+	// Past midnight, a date nobody changed moves on to today.
+	if (!dayInput.value || dayInput.value === shownDay) dayInput.value = day;
+	shownDay = day;
 
 	const list = $("entries");
 	list.replaceChildren(
 		...data.entries
-			.slice(-10)
+			.slice(showAll ? 0 : -RECENT)
 			.reverse()
 			.map((e) => {
 				const li = el("li");
@@ -182,11 +230,19 @@ function render(): void {
 					"aria-label",
 					`Delete ${KIND_INFO[e.kind].label} on ${e.day}`,
 				);
-				del.addEventListener("click", () => save(removeEntry(data, e.id)));
+				del.addEventListener("click", () =>
+					change((d) => removeEntry(d, e.id)),
+				);
 				li.append(del);
 				return li;
 			}),
 	);
+
+	const more = $("show-all");
+	more.hidden = data.entries.length <= RECENT;
+	more.textContent = showAll
+		? `Show the last ${RECENT}`
+		: `Show all ${data.entries.length}`;
 
 	$("trends").replaceChildren(
 		...trends(data, day).map((t) => {
@@ -201,11 +257,13 @@ function render(): void {
 	);
 
 	const zones = $("zones");
-	if (h.max === null || h.rest === null)
+	if (h.max === null || h.rest === null || h.mismatch)
 		zones.replaceChildren(
 			el(
 				"p",
-				"Add your birth year (or measured max heart rate) and log a resting heart rate to see your zones.",
+				h.mismatch
+					? `Your resting heart rate (${h.rest} bpm) should be well below your max (${h.max} bpm). Check both to see your zones.`
+					: "Add your birth year (or measured max heart rate) and log a resting heart rate to see your zones.",
 			),
 		);
 	else {
@@ -259,9 +317,11 @@ $<HTMLFormElement>("log-form").addEventListener("submit", (event) => {
 	const value = Number($<HTMLInputElement>("log-value").value);
 	const day = $<HTMLInputElement>("log-day").value;
 	try {
-		save(addEntry(data, { id: crypto.randomUUID(), day, kind, value }));
+		const logged = change((d) =>
+			addEntry(d, { id: crypto.randomUUID(), day, kind, value }),
+		);
 		$("log-error").textContent = "";
-		$<HTMLInputElement>("log-value").value = "";
+		if (logged) $<HTMLInputElement>("log-value").value = "";
 	} catch (e) {
 		$("log-error").textContent = (e as Error).message;
 	}
@@ -269,22 +329,22 @@ $<HTMLFormElement>("log-form").addEventListener("submit", (event) => {
 
 $<HTMLFormElement>("settings").addEventListener("change", (event) => {
 	const input = event.target as HTMLInputElement;
+	if (!input.reportValidity()) return;
 	const n = input.value === "" ? null : Number(input.value);
 	if (input.name === "sex")
-		save(
-			setProfile(data, {
+		change((d) =>
+			setProfile(d, {
 				sex: (input.value || null) as Data["profile"]["sex"],
 			}),
 		);
 	else if (input.name === "birthYear" || input.name === "maxHr")
-		save(setProfile(data, { [input.name]: n }));
-	else if (n !== null && n >= 0) save(setTargets(data, { [input.name]: n }));
+		change((d) => setProfile(d, { [input.name]: n }));
+	else if (n !== null) change((d) => setTargets(d, { [input.name]: n }));
 });
 
 $("export").addEventListener("click", () => {
-	const at = new Date().toISOString();
-	const next = exported(data, at);
-	const blob = new Blob([JSON.stringify(next, null, 2)], {
+	if (!change((d) => exported(d, new Date().toISOString()))) return;
+	const blob = new Blob([JSON.stringify(data, null, 2)], {
 		type: "application/json",
 	});
 	const a = el("a");
@@ -292,8 +352,9 @@ $("export").addEventListener("click", () => {
 	a.download = `simplefit-${today()}.json`;
 	a.click();
 	setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-	save(next);
 });
+
+$("import-button").addEventListener("click", () => $("import").click());
 
 $<HTMLInputElement>("import").addEventListener("change", async (event) => {
 	const input = event.target as HTMLInputElement;
@@ -303,20 +364,50 @@ $<HTMLInputElement>("import").addEventListener("change", async (event) => {
 	try {
 		const imported = parse(await file.text());
 		const n = imported.entries.length;
+		const empty = [null, serialize(emptyData())].includes(saved());
 		if (
-			data.entries.length &&
+			(unsaved || !empty) &&
 			!confirm(
-				`Replace the ${data.entries.length} entries here with the ${n} in the backup?`,
+				`Replace everything saved here, including your profile and targets, with this backup of ${n} entries?`,
 			)
 		)
 			return;
-		save(imported);
-		$("backup-status").textContent = `Imported ${n} entries.`;
+		if (save(imported))
+			$("backup-status").textContent = `Imported ${n} entries.`;
 	} catch (e) {
 		$("backup-status").textContent =
 			`Couldn't import: ${(e as Error).message}.`;
 	}
 });
+
+$("show-all").addEventListener("click", () => {
+	showAll = !showAll;
+	render();
+});
+
+// What another tab saves shows here too.
+window.addEventListener("storage", (event) => {
+	if (unsaved || (event.key !== KEY && event.key !== null)) return;
+	try {
+		data = event.newValue ? parse(event.newValue) : emptyData();
+		render();
+	} catch {} // the next change here says so
+});
+
+// An app left open overnight moves on to the new day.
+const newDay = () => {
+	if (today() !== shownDay) render();
+};
+document.addEventListener("visibilitychange", newDay);
+setInterval(newDay, 60_000);
+
+for (const [name, [min, max]] of Object.entries(LIMITS)) {
+	const input = $<HTMLFormElement>("settings").elements.namedItem(
+		name,
+	) as HTMLInputElement;
+	input.min = String(min);
+	input.max = String(max);
+}
 
 render();
 // Offline use, and new versions from the launch after the one that downloads them (see public/sw.js).

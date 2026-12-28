@@ -43,9 +43,44 @@ test("entries are validated, kept in day order, and removable", () => {
 			value: Number.NaN,
 		}),
 	).toThrow();
+	for (const day of ["", "0026-10-20", "2026-02-30"])
+		expect(() =>
+			addEntry(d, { id: "c", day, kind: "zone2", value: 40 }),
+		).toThrow("date");
 	expect(latest(d, "rhr")?.value).toBe(58);
 	expect(latest(d, "rhr", "2026-10-18")).toBeNull();
 	expect(removeEntry(d, "a").entries).toHaveLength(1);
+});
+
+test("the last of several logs on one day is the latest, whatever their ids", () => {
+	let d = emptyData();
+	for (const [id, value] of [
+		["c", 70],
+		["a", 65],
+		["b", 60],
+	] as const)
+		d = addEntry(d, { id, day: "2026-10-19", kind: "rhr", value });
+	expect(latest(d, "rhr")?.value).toBe(60);
+	expect(latest(parse(serialize(d)), "rhr")?.value).toBe(60);
+});
+
+test("a backup with numbers the app wouldn't take is refused", () => {
+	const backup = (part: string) => `{"version":1,"entries":[],${part}}`;
+	for (const part of [
+		'"profile":{"maxHr":-10}',
+		'"profile":{"maxHr":180.5}',
+		'"profile":{"birthYear":-100}',
+	])
+		expect(() => parse(backup(part))).toThrow("profile");
+	for (const part of [
+		'"targets":{"zone2":1e309}',
+		'"targets":{"strength":-1}',
+		'"targets":{"zone4":301}',
+	])
+		expect(() => parse(backup(part))).toThrow("targets");
+	expect(() => parse(backup('"lastExport":"not-a-date"'))).toThrow(
+		"last export",
+	);
 });
 
 test("a backup restores everything, and anything else is refused with a reason", () => {

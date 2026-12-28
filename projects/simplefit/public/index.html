@@ -18,6 +18,7 @@
 <body>
 <header>
 <h1>SimpleFit</h1>
+<p id="problem" class="reminder" role="alert" hidden></p>
 <p id="backup-reminder" class="reminder" hidden></p>
 </header>
 <main>
@@ -41,6 +42,7 @@
 </form>
 <p id="log-error" class="error" role="alert"></p>
 <ul id="entries" class="entries"></ul>
+<button id="show-all" type="button" hidden></button>
 </section>
 
 <section aria-labelledby="trends-h">
@@ -56,12 +58,12 @@
 <section aria-labelledby="settings-h">
 <h2 id="settings-h">You and your targets</h2>
 <form id="settings" class="grid">
-<label>Birth year <input name="birthYear" type="number" inputmode="numeric" min="1900" max="2100"></label>
+<label>Birth year <input name="birthYear" type="number" inputmode="numeric"></label>
 <label>Sex (for fitness bands) <select name="sex"><option value="">Not set</option><option value="female">Female</option><option value="male">Male</option></select></label>
-<label>Measured max heart rate <input name="maxHr" type="number" inputmode="numeric" min="100" max="230" placeholder="estimated if empty"></label>
-<label>Zone 2 minutes a week <input name="zone2" type="number" inputmode="numeric" min="0" max="1500"></label>
-<label>Zone 4 minutes a week <input name="zone4" type="number" inputmode="numeric" min="0" max="300"></label>
-<label>Strength sessions a week <input name="strength" type="number" inputmode="numeric" min="0" max="14"></label>
+<label>Measured max heart rate <input name="maxHr" type="number" inputmode="numeric" placeholder="estimated if empty"></label>
+<label>Zone 2 minutes a week <input name="zone2" type="number" inputmode="numeric" required></label>
+<label>Zone 4 minutes a week <input name="zone4" type="number" inputmode="numeric" required></label>
+<label>Strength sessions a week <input name="strength" type="number" inputmode="numeric" required></label>
 </form>
 </section>
 
@@ -70,7 +72,8 @@
 <p>Your data stays on this device. Export it to keep a copy, or to move it to another device.</p>
 <div class="row">
 <button id="export" type="button">Export</button>
-<label class="button">Import <input id="import" type="file" accept="application/json,.json" hidden></label>
+<button id="import-button" type="button">Import</button>
+<input id="import" type="file" accept="application/json,.json" hidden>
 </div>
 <p id="backup-status"></p>
 </section>

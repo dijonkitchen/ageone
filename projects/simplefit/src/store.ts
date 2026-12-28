@@ -75,6 +75,18 @@ export interface Data {
 	lastExport: string | null; // ISO time of the last export
 }
 
+/** The whole numbers the settings and backups accept, from lowest to highest. */
+export const LIMITS = {
+	birthYear: [1900, 2100],
+	maxHr: [100, 230],
+	zone2: [0, 1500],
+	zone4: [0, 300],
+	strength: [0, 14],
+} as const;
+
+const within = (v: unknown, [min, max]: readonly [number, number]) =>
+	Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+
 export const emptyData = (): Data => ({
 	version: 1,
 	profile: { birthYear: null, sex: null, maxHr: null },
@@ -88,16 +100,18 @@ export function validValue(kind: Kind, value: number): boolean {
 	return Number.isFinite(value) && value >= min && value <= max;
 }
 
+// Only by day: sorting is stable, so logs on one day stay in the order they were made.
+const byDay = (a: Entry, b: Entry) => a.day.localeCompare(b.day);
+
 export function addEntry(data: Data, entry: Entry): Data {
+	if (!isDay(entry.day)) throw new Error("Pick a date");
 	if (!validValue(entry.kind, entry.value))
 		throw new Error(
 			`${KIND_INFO[entry.kind].label} must be ${KIND_INFO[entry.kind].min}-${KIND_INFO[entry.kind].max}`,
 		);
 	return {
 		...data,
-		entries: [...data.entries, entry].sort(
-			(a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id),
-		),
+		entries: [...data.entries, entry].sort(byDay),
 	};
 }
 
@@ -132,9 +146,6 @@ export function latest(data: Data, kind: Kind, onOrBefore?: Day): Entry | null {
 
 export const serialize = (data: Data): string => JSON.stringify(data);
 
-const isNumberOrNull = (v: unknown) =>
-	v === null || (typeof v === "number" && Number.isFinite(v));
-
 /** Read stored or imported data; throws with a reason if it isn't SimpleFit data. */
 export function parse(json: string): Data {
 	let raw: unknown;
@@ -149,13 +160,17 @@ export function parse(json: string): Data {
 	const defaults = emptyData();
 	const p = { ...defaults.profile, ...(d.profile ?? {}) };
 	if (
-		!isNumberOrNull(p.birthYear) ||
-		!isNumberOrNull(p.maxHr) ||
+		!(p.birthYear === null || within(p.birthYear, LIMITS.birthYear)) ||
+		!(p.maxHr === null || within(p.maxHr, LIMITS.maxHr)) ||
 		![null, "female", "male"].includes(p.sex)
 	)
 		throw new Error("the profile is malformed");
 	const t = { ...defaults.targets, ...(d.targets ?? {}) };
-	if (!Object.values(t).every((v) => typeof v === "number" && v >= 0))
+	if (
+		!(["zone2", "zone4", "strength"] as const).every((name) =>
+			within(t[name], LIMITS[name]),
+		)
+	)
 		throw new Error("the targets are malformed");
 	if (!Array.isArray(d.entries)) throw new Error("the entries are missing");
 	const entries = d.entries.filter(
@@ -172,14 +187,17 @@ export function parse(json: string): Data {
 	if (
 		d.lastExport !== null &&
 		d.lastExport !== undefined &&
-		typeof d.lastExport !== "string"
+		!(
+			typeof d.lastExport === "string" &&
+			Number.isFinite(Date.parse(d.lastExport))
+		)
 	)
 		throw new Error("the last export time is malformed");
 	return {
 		version: 1,
 		profile: p,
 		targets: t,
-		entries,
+		entries: entries.sort(byDay),
 		lastExport: d.lastExport ?? null,
 	};
 }

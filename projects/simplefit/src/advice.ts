@@ -25,9 +25,12 @@ export function heart(data: Data, today: Day) {
 	const max =
 		data.profile.maxHr ?? (a === null ? null : Math.round(maxHeartRate(a)));
 	const rest = latest(data, "rhr", today)?.value ?? null;
+	// One of the two must be wrong, so nothing can be worked out from them.
+	const mismatch = max !== null && rest !== null && rest >= max;
 	const zone = (z: Zone) =>
-		max !== null && rest !== null ? zoneRange(z, rest, max) : null;
+		max !== null && rest !== null && !mismatch ? zoneRange(z, rest, max) : null;
 	return {
+		mismatch,
 		max,
 		measuredMax: data.profile.maxHr !== null,
 		rest,
@@ -45,7 +48,9 @@ export function vo2max(
 	const h = heart(data, today);
 	const value =
 		measured?.value ??
-		(h.max !== null && h.rest !== null ? uthVo2max(h.max, h.rest) : null);
+		(h.max !== null && h.rest !== null && !h.mismatch
+			? uthVo2max(h.max, h.rest)
+			: null);
 	if (value === null) return null;
 	const a = age(data, today);
 	const band =
@@ -87,16 +92,21 @@ export interface Action {
 /** The single most useful thing to do next. */
 export function nextAction(data: Data, today: Day): Action {
 	const h = heart(data, today);
-	if (data.profile.birthYear === null)
+	if (h.max === null)
 		return {
 			kind: "profile",
-			text: "Add your birth year so SimpleFit can work out your heart rate zones.",
+			text: "Add your birth year (or measured max heart rate) so SimpleFit can work out your heart rate zones.",
 		};
 	const lastRhr = latest(data, "rhr", today);
 	if (!lastRhr || daysBetween(lastRhr.day, today) >= 7)
 		return {
 			kind: "rhr",
 			text: "Log your resting heart rate: measure it lying down, first thing in the morning.",
+		};
+	if (h.mismatch)
+		return {
+			kind: "profile",
+			text: `Check your resting heart rate (${h.rest} bpm) and your max (${h.max} bpm): resting should be well below max.`,
 		};
 	const done = week(data, today);
 	const t = data.targets;
@@ -135,7 +145,7 @@ export type Direction =
 
 export interface Trend {
 	kind: Kind;
-	points: number[]; // weekly totals (or weekly latest values), oldest first
+	points: number[]; // weekly totals, or each week's last reading, oldest first
 	direction: Direction;
 }
 
@@ -151,9 +161,7 @@ export function trends(data: Data, today: Day, weeks = 8): Trend[] {
 				(e) => e.kind === kind && inWeek(e, start),
 			);
 			if (info.weekly === "sum") return these.reduce((s, e) => s + e.value, 0);
-			return these.length
-				? these.reduce((s, e) => s + e.value, 0) / these.length
-				: Number.NaN;
+			return these.at(-1)?.value ?? Number.NaN;
 		});
 		// This week is still in progress, so sums compare finished weeks only.
 		const done = info.weekly === "sum" ? points.slice(0, -1) : points;

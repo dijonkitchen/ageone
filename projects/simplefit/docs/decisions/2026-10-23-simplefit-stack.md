@@ -4,7 +4,7 @@
 
 2026-10-23: Proposed by Claude, implementing [SPEC-2026-09-30-simplefit-rebuild](../../specs/SPEC-2026-09-30-simplefit-rebuild.md)
 
-2026-12-27: Amended by Claude: published by the Pages workflow that fread added, after a browser test of installing, offline use, updates, and backups; that test changed how updates load
+2026-12-27: Amended by Claude: published by the Pages workflow that fread added, after a browser test of installing, offline use, updates, and backups; that test changed how updates load, and a review changed how data is saved so that none is lost
 
 ## Objective Context
 
@@ -52,12 +52,16 @@ The spec allows a build step if justified: typechecked formulas and data validat
   - Fitness bands come from the FRIEND 2022 treadmill percentiles by sex and age decade (Kaminsky 2022).
   - The default targets are 150 Zone 2 minutes and 2 strength sessions a week, from the WHO 2020 guidelines, and 16 Zone 4 minutes (one 4 × 4 session, Helgerud 2007).
 - **Data** (`src/store.ts`): one JSON record in `localStorage`, with every change a pure function.
-  Data that fails validation on load is set aside under another key, never overwritten.
-  The app asks the browser to make storage persistent.
+  - Data that fails validation on load is set aside under another key before anything new is saved. If there is no room to do that, nothing is saved until the person imports a backup over it.
+  - Each change starts from what is stored now, not from what the page read earlier, so two open tabs don't undo each other's logs. A tab also shows what another one saves.
+  - If saving fails, the app keeps the changes on screen, says so until a save works, and then saves all of them.
+  - Validation covers ranges as well as types (one `LIMITS` table, shared with the settings form), and entries stay in the order they were logged within a day.
+  - The app asks the browser to make storage persistent.
 - **Advice** (`src/advice.ts`): weeks start on Monday.
   - The next action goes in order: profile, then a resting heart rate if none in 7 days, then the interval session, then strength, then the Zone 2 minutes per remaining day, then rest.
-  - Trends compare the first and second halves of the last 8 weeks, counting finished weeks only for totals. A lower resting heart rate counts as better.
-- **Backup**: export downloads the whole record as JSON and stamps the export time. Import validates the file and replaces the data after confirming. A reminder shows when there is data and no export in 30 days.
+  - A measured max heart rate is enough without a birth year. A resting heart rate at or above the max gives no zones or VO₂max, only a request to check both.
+  - Trends compare the first and second halves of the last 8 weeks, counting finished weeks only for totals, and using each week's last reading for heart rate and VO₂max. A lower resting heart rate counts as better.
+- **Backup**: export downloads the whole record as JSON and stamps the export time. Import validates the file and, if anything is stored, asks before replacing it. A reminder shows when there is data and no export in 30 days.
 - **Offline and updates** (`public/sw.js`, `build.ts`):
   - The build hashes every file into a version, and names the script, the styles, and the service worker's cache after it.
     `index.html` asks for the script and styles by those names, so a page can't mix versions, whichever version's worker answers it.
@@ -67,6 +71,7 @@ The spec allows a build step if justified: typechecked formulas and data validat
 - **Install**: a manifest with an SVG icon, plus 180 and 512 pixel PNG icons that the build draws (iOS uses the PNG apple-touch-icon).
 - **Publishing**: `bun build.ts` writes `dist/`. The root [Pages workflow](../../../../.github/workflows/pages.yml) builds it into the repository's one Pages site and publishes `main` to <https://dijonkitchen.github.io/ageone/simplefit/>.
 - **Browser test** (`test/site.ts`): before publishing, Chrome loads the built app at its published path and checks that it can be installed, opens and logs with the server gone, moves whole to a new version on the launch after the one that downloads it, and restores a backup where there is no data.
+  It also checks the cases under Data above, the change of day at midnight, and the layout on a phone 320 pixels wide.
 
 ### High-level C4(context/container/component/code) diagram
 

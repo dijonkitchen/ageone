@@ -28,6 +28,30 @@ test("zones come from Tanaka's max and the latest resting heart rate, or a measu
 	expect(heart(d, TODAY)).toMatchObject({ max: 190, measuredMax: true });
 });
 
+test("a resting heart rate at or above the max gives no zones, and asks to check both", () => {
+	const d = log(
+		setProfile(emptyData(), { maxHr: 100 }),
+		"2026-10-22",
+		"rhr",
+		120,
+	);
+	expect(heart(d, TODAY)).toMatchObject({ zone2: null, zone4: null });
+	expect(vo2max(d, TODAY)).toBeNull();
+	const next = nextAction(d, TODAY);
+	expect(next.kind).toBe("profile");
+	expect(next.text).toContain("120 bpm");
+});
+
+test("a measured max is enough for workouts, without a birth year", () => {
+	const d = log(
+		setProfile(emptyData(), { maxHr: 180 }),
+		"2026-10-22",
+		"rhr",
+		60,
+	);
+	expect(nextAction(d, TODAY).text).toContain("156-168 bpm");
+});
+
 test("VO2max is measured if logged, else estimated, with its band", () => {
 	let d = log(person(), "2026-10-20", "rhr", 60);
 	expect(vo2max(d, TODAY)).toEqual({
@@ -87,6 +111,9 @@ test("trends compare the second half of finished weeks with the first; lower res
 	expect(t.strength?.direction).toBe("steady");
 	expect(t.vo2max?.direction).toBe("not enough data");
 	expect(Number.isNaN(t.vo2max?.points[0])).toBe(true);
+	// A week's point is its last reading, not an average.
+	const twice = trends(log(d, "2026-10-20", "rhr", 80), TODAY);
+	expect(twice.find((x) => x.kind === "rhr")?.points.at(-1)).toBe(80);
 	// Logging only this week says nothing yet.
 	const fresh = trends(log(person(), "2026-10-20", "zone2", 45), TODAY);
 	expect(fresh.find((x) => x.kind === "zone2")?.direction).toBe(
