@@ -84,7 +84,7 @@ index.html + app.ts --> advice.ts --> formulas.ts
 
 Versioned file names over holding a new worker back until the page activates it at launch: the first build did the latter, and the browser test caught it failing.
 Chrome can hold the old worker for up to 30 seconds, so an app reopened right after a download stayed on the old version and then reloaded itself while in use.
-The cost of the names is one cache more on the device, about 50 KB.
+The cost of the names is one more cached copy on the device, about 35 KB.
 
 Every page on `dijonkitchen.github.io` is one origin to the browser, so any other page published there could read this app's data; [fread's record](../../../fread/docs/decisions/2026-10-23-fread-stack.md) has the same risk and the same answer, that JC controls every page on it.
 
