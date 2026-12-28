@@ -68,16 +68,18 @@ def set_visibility(request: HttpRequest) -> HttpResponse:
 @login_required
 @require_POST
 def decide(request: HttpRequest, patch_id: int, decision: str) -> HttpResponse:
-    """Accept or reject a pending patch of the signed-in worker's own profile."""
+    """Accept or reject a pending patch of the signed-in worker's own profile.
+
+    One conditional update, so that the first decision stands when two arrive together.
+    """
     if decision not in ("accept", "reject"):
         raise Http404
-    patch = get_object_or_404(
-        Patch, id=patch_id, profile__user=signed_in(request), status=PatchStatus.PENDING
+    pending = Patch.objects.filter(
+        id=patch_id, profile__user=signed_in(request), status=PatchStatus.PENDING
     )
-    patch.status = (
-        PatchStatus.ACCEPTED if decision == "accept" else PatchStatus.REJECTED
-    )
-    patch.save(update_fields=["status"])
+    status = PatchStatus.ACCEPTED if decision == "accept" else PatchStatus.REJECTED
+    if not pending.update(status=status):
+        raise Http404
     return redirect("dashboard")
 
 

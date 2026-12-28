@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
+from urllib.parse import quote
 
 import requests
 from django.db import transaction
@@ -47,7 +48,7 @@ def evidence_items(login: str, fetch: Fetch = fetch_json) -> list[dict[str, str]
                 "source": "github-language",
                 "key": language,
                 "text": f"Uses {language} in {count} public repositories",
-                "url": f"https://github.com/{login}?tab=repositories&language={language}",
+                "url": f"https://github.com/{login}?tab=repositories&language={quote(language, safe='')}",
             }
         )
     events = fetch(f"{API}/users/{login}/events/public?per_page=100")
@@ -72,12 +73,17 @@ def evidence_items(login: str, fetch: Fetch = fetch_json) -> list[dict[str, str]
 
 
 def ingest(user: Any, login: str, fetch: Fetch = fetch_json) -> int:
-    """Store what GitHub says now, without touching any evidence a claim cites.
+    """Fetch and store what GitHub says now; the number of facts stored."""
+    store(user, evidence_items(login, fetch))
+    return Evidence.objects.filter(user=user).count()
+
+
+def store(user: Any, items: list[dict[str, str]]) -> None:
+    """Store these facts as the current ones, without touching any evidence a claim cites.
 
     A changed fact is new evidence beside the old. Evidence no claim cites is dropped once
     GitHub stops saying it, so claims are only proposed from what is true now.
     """
-    items = evidence_items(login, fetch)
     with transaction.atomic():
         current = [
             Evidence.objects.get_or_create(
@@ -90,4 +96,3 @@ def ingest(user: Any, login: str, fetch: Fetch = fetch_json) -> int:
             for item in items
         ]
         Evidence.objects.filter(user=user, claims=None).exclude(pk__in=current).delete()
-    return Evidence.objects.filter(user=user).count()

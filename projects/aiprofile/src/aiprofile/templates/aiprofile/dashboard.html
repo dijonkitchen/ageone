@@ -5,7 +5,7 @@
 <p>Visibility: <strong>{{ profile.visibility }}</strong>
 {% if login and profile.visibility == "public" %}(<a href="{% url 'public_profile' login %}">public page</a>){% endif %}</p>
 <form method="post" action="{% url 'visibility' %}">{% csrf_token %}
-  <select name="visibility">{% for value, label in visibilities %}<option value="{{ value }}"{% if value == profile.visibility %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <label>Visibility <select name="visibility">{% for value, label in visibilities %}<option value="{{ value }}"{% if value == profile.visibility %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
   <button>Set visibility</button></form>
 <form method="post" action="{% url 'refresh' %}">{% csrf_token %}<button>Refresh from GitHub</button></form>
 {% for job in jobs %}<p><small>Refresh {{ job.created_at }}: {{ job.status }}{% if job.error %} ({{ job.error }}){% endif %}</small></p>{% endfor %}

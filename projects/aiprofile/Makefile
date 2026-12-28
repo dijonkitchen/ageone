@@ -40,4 +40,6 @@ endif
 run: ## Run the app, its SQLite database, and its job worker locally (needs GITHUB_CLIENT_ID/SECRET to sign in, the gateway's key, AI_GATEWAY_API_KEY by default, for patches).
 	uv sync --locked
 	uv run python manage.py migrate
-	uv run python manage.py runworker & worker=$$!; trap "kill $$worker" EXIT; uv run python manage.py runserver
+	uv run python manage.py runworker & worker=$$!; \
+	trap "kill $$worker 2>/dev/null" EXIT; trap "exit 130" INT; trap "exit 143" TERM; \
+	uv run python manage.py runserver

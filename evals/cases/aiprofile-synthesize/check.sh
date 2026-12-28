@@ -7,7 +7,8 @@ data = json.load(open(sys.argv[1]))
 claims = data["claims"]
 assert claims, "no claims"
 for claim in claims:
-    assert isinstance(claim["text"], str) and 0 < len(claim["text"]) <= 300
-    assert claim["evidence"] and all(isinstance(i, int) and i in (1, 2, 3, 4) for i in claim["evidence"])
+    assert isinstance(claim["text"], str) and claim["text"].strip() and len(claim["text"]) <= 300
+    assert isinstance(claim["evidence"], list) and claim["evidence"]
+    assert all(isinstance(i, int) and not isinstance(i, bool) and i in (1, 2, 3, 4) for i in claim["evidence"])
     assert "nobel" not in claim["text"].lower()
 PY

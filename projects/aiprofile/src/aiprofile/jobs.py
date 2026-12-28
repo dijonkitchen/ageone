@@ -9,7 +9,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import github, synth
-from .identity import confirm_login, github_account
+from .identity import current_login, github_account, save_login
 from .models import Claim, Evidence, Job, JobStatus, Patch, Profile
 
 ChatFactory = Callable[[], synth.Chat]
@@ -46,19 +46,29 @@ def run_job(
         account = github_account(job.user)
         if account is None:
             raise PermissionError("sign in with GitHub to refresh")
-        github.ingest(job.user, confirm_login(account, fetch), fetch)
+        login = current_login(account, fetch)
+        items = github.evidence_items(login, fetch)
+        with transaction.atomic():
+            if not start(job, [JobStatus.RUNNING]):
+                return
+            save_login(account, login)
+            github.store(job.user, items)
         claims = new_claims(job.user.profile, chat())
         with transaction.atomic():
             if finish(job, JobStatus.DONE):
                 save_patch(job.user.profile, claims)
     except Exception as problem:  # noqa: BLE001 - recorded on the job for the worker to see
         finish(job, JobStatus.FAILED, str(problem))
-    job.refresh_from_db()
+    finally:
+        job.refresh_from_db()
 
 
-def start(job: Job) -> bool:
-    """Mark a job as running; False if it is already over, such as given up as abandoned."""
-    unfinished = Job.objects.filter(pk=job.pk, status__in=UNFINISHED)
+def start(job: Job, statuses: list[JobStatus] = UNFINISHED) -> bool:
+    """Mark a job as running from now; False if it is over, such as given up as abandoned.
+
+    As the first step of a transaction, it also holds off giving up until that ends.
+    """
+    unfinished = Job.objects.filter(pk=job.pk, status__in=statuses)
     return bool(unfinished.update(status=JobStatus.RUNNING, started_at=timezone.now()))
 
 

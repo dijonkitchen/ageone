@@ -19,6 +19,10 @@ import requests
 MAX_CLAIM_CHARS = 300
 MAX_EVIDENCE_CHARS = 400
 ROLE = "default"
+# The prompt's own delimiters, which evidence may not contain.
+PLAIN = str.maketrans("<>[]", "()()")
+# A model ID can carry its effort, as splitEffort in harness/config.mjs reads it.
+EFFORT = re.compile(r":(off|none|minimal|low|medium|high|xhigh|max)$")
 # How each gateway in harness/models.json reads its privacy and host settings (as in harness/config.mjs).
 GATEWAY_FIELDS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "openrouter": lambda routing: {"provider": routing},
@@ -49,8 +53,13 @@ INSTRUCTIONS = (
 )
 
 
+def one_line(text: str) -> str:
+    """Untrusted text that can neither end the evidence nor start an item of its own."""
+    return " ".join(text.split())[:MAX_EVIDENCE_CHARS].translate(PLAIN)
+
+
 def build_prompt(evidence: Sequence[EvidenceItem]) -> str:
-    lines = [f"[{item.id}] {item.text[:MAX_EVIDENCE_CHARS]}" for item in evidence]
+    lines = [f"[{item.id}] {one_line(item.text)}" for item in evidence]
     return f"{INSTRUCTIONS}\n\n<evidence>\n" + "\n".join(lines) + "\n</evidence>"
 
 
@@ -119,7 +128,8 @@ class Route:
 
 def model_for_role(role: str, config: dict[str, Any]) -> Route:
     """The route for a role on the gateway harness/models.json names, or the one the role's
-    `<gateway>:` prefix names; no model ID appears in this project's code."""
+    `<gateway>:` prefix names; no model ID appears in this project's code. An effort suffix is
+    dropped, since this request has no effort setting."""
     spec = config["roles"].get(role)
     if not spec:
         raise KeyError(f"no model role {role!r} in harness/models.json")
@@ -127,6 +137,7 @@ def model_for_role(role: str, config: dict[str, Any]) -> Route:
     name, model = (
         (routed.group(1), routed.group(2)) if routed else (config.get("gateway"), spec)
     )
+    model = EFFORT.sub("", model)
     gateway = config.get("gateways", {}).get(name)
     if gateway is None or name not in GATEWAY_FIELDS:
         raise ValueError(

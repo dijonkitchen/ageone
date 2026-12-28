@@ -10,6 +10,8 @@
 
 2026-12-28: Amended by Claude, at JC's request, before a first deployment: debug mode must be asked for, evidence is never edited, pushes are dated instead of counted, an interrupted refresh fails instead of hanging, and refreshes are limited per person.
 
+2026-12-28: Amended by Claude, at JC's request: a GitHub name belongs to one account at a time and is confirmed daily, since a page could otherwise show a previous owner's profile under a name someone else has now; and evidence can no longer pose as another item in the prompt.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -50,13 +52,13 @@ Started from the python project template (see [Project template](../../../../doc
 The old repo's stack (Django, allauth, htmx, Celery, Redis, Postgres with pgvector, Pydantic AI) holds in part:
 
 - **Keeps** Django and django-allauth: sessions, CSRF, admin-grade ORM, and the GitHub OAuth flow are solved problems, and allauth creates the user on first sign-in, which the signal in `signals.py` turns into an empty, hidden profile.
-- **Identity**: password accounts are off (`SOCIALACCOUNT_ONLY`), and `identity.py` reads the GitHub name from the stored GitHub sign-in; each refresh confirms it by the account's permanent ID, since a renamed account's old name can go to someone else. Refreshes and public pages use that name, never the username, which allauth changes when it is taken. A name that changed hands belongs to the latest person to sign in or refresh with it.
+- **Identity**: password accounts are off (`SOCIALACCOUNT_ONLY`), and `identity.py` reads the GitHub name from the stored GitHub sign-in; each refresh confirms it by the account's permanent ID, since a renamed account's old name can go to someone else. Refreshes and public pages use that name, never the username, which allauth changes when it is taken. A name confirmed for one account leaves every other. The worker also confirms the names of public profiles daily, one request every 5 minutes at most, and a name nobody could confirm for 7 days shows no page, so a renamed account keeps its old address for about a day at worst while GitHub answers.
 - **Drops** Celery and Redis for a `Job` table drained by `manage.py runworker`: one process, no broker, and the queue is inspectable in the same database. Revisit at a second worker.
 - **Drops** Postgres and pgvector for SQLite, since no embeddings exist until the recruiter-matching spec; the ORM keeps the move cheap.
 - **Drops** htmx and Pydantic AI: server-rendered forms are enough for accept, reject, and refresh, and the model call is one HTTP request whose reply is checked by plain code.
 - **Model**: `synth.py` reads the `default` role from the root [`harness/models.json`](../../../../harness/models.json) and calls it through the gateway that file names (Vercel AI Gateway by default, OpenRouter with one setting) with that gateway's privacy settings; no model ID is in code.
 - **Honesty rule**: `synth.parse_claims` drops any claim that is malformed, over 300 characters, or cites no evidence or an id that is not in this user's evidence. Only a pending patch the worker accepts shows on the profile. A worker can decide only on their own patches.
-- **Untrusted evidence**: repo descriptions are written by anyone. The model call has no tools, evidence is length-capped and fenced as data, and the reply is accepted only as the narrow claims shape. The shared [prompt injection skill](../../../../specs/SPEC-2026-09-30-prompt-injection-skill.md) is not on `main` yet, so this applies its approach by hand and should switch to the library when it lands. A hostile description can still skew a claim's wording; the worker reads every claim and its evidence before accepting.
+- **Untrusted evidence**: repo descriptions are written by anyone. The model call has no tools, evidence is length-capped and fenced as data, and the reply is accepted only as the narrow claims shape. Each item stays on one line without the brackets that mark items and the fence, so a description cannot pose as other evidence. This applies the [prompt injection skill](../../../../skills/prompt-injection-prevention/SKILL.md) by hand: its library's quarantined call returns a fixed set of single fields, and this answer is a list of claims that each cite evidence. Switch when the library can return lists. A hostile description can still skew a claim's wording; the worker reads every claim and its evidence before accepting.
 
 ### High-level C4(context/container/component/code) diagram
 
@@ -86,7 +88,7 @@ Django, django-allauth, requests; Ruff, mypy, django-stubs, pytest, and pytest-d
 ### Interfaces
 
 - `make run` migrates, starts the worker, and serves on `localhost:8000`.
-- `uv run python manage.py runworker [--once]` drains the queue.
+- `uv run python manage.py runworker [--once]` drains the queue and confirms GitHub names.
 - Environment: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` (a GitHub OAuth app whose callback is `/accounts/github/login/callback/`), the gateway's key (`AI_GATEWAY_API_KEY` by default), `AIPROFILE_SECRET_KEY` (without it the app only starts with `AIPROFILE_DEBUG=1`, which the Makefile sets for development; outside debug mode, sign-in needs HTTPS), optional `AIPROFILE_DB`, `AIPROFILE_MODELS`.
 - Eval: [`evals/cases/aiprofile-synthesize`](../../../../evals/cases/aiprofile-synthesize/case.json) sends the app's own prompt on fixed evidence through the harness runner; a test keeps the two identical.
 
