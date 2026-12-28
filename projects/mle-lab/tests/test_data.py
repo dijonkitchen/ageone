@@ -7,7 +7,9 @@ import pandas as pd
 import pytest
 
 from mle_lab import data, features
-from mle_lab.config import Paths
+from mle_lab.config import FEATURE_SETS, STATIONS, Paths
+
+FIXTURE = Path(__file__).parent / "data"
 
 
 def test_fetch_downloads_past_halves_once_and_the_current_one_every_time(
@@ -105,3 +107,128 @@ def test_labeled_holds_only_days_known_by_the_morning(lab: Paths) -> None:
         tomorrow = features.day(con, date(2024, 9, 2))
     assert known["date"].max() == pd.Timestamp("2024-08-31")
     assert len(tomorrow) == 24
+
+
+def test_fetch_weather_goes_one_request_at_a_time_and_downloads_past_years_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+
+    def fake_urlopen(request: object, timeout: int) -> io.BytesIO:
+        url = request.full_url  # type: ignore[attr-defined]
+        events.append(url)
+        return io.BytesIO(b"runtime,ftime\n" if "mos.py" in url else b"station,valid\n")
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("time.sleep", lambda seconds: events.append(f"sleep {seconds}"))
+    paths = Paths(tmp_path)
+    data.fetch_weather(paths, first_year=2024, today=date(2025, 8, 1))
+    names = sorted(p.name for p in paths.raw.iterdir())
+    assert len(names) == len(STATIONS) * 2 * 2  # Two kinds, two years.
+    assert "MOS_GFS_KDFW_2024.csv" in names and "ASOS_KMAF_2025.csv" in names
+    requests = [e for e in events if not e.startswith("sleep")]
+    assert all(e.startswith("https://mesonet.agron.iastate.edu/cgi-bin/request/") for e in requests)
+    assert "station=DFW&" in "".join(requests)  # ASOS takes the identifier without the K.
+    # A pause before every request but the first.
+    assert events[0] in requests and all(events[i].startswith("sleep") for i in range(1, len(events), 2))
+    events.clear()
+    data.fetch_weather(paths, first_year=2024, today=date(2025, 8, 2))
+    requests = [e for e in events if not e.startswith("sleep")]
+    assert len(requests) == len(STATIONS) * 2 and all("sts=2025-01-01" in e for e in requests)
+
+
+def test_fetch_weather_refuses_a_response_that_is_not_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("urllib.request.urlopen", lambda request, timeout: io.BytesIO(b"Too many requests"))
+    paths = Paths(tmp_path)
+    with pytest.raises(SystemExit, match="unexpected response"):
+        data.fetch_weather(paths, first_year=2025, today=date(2025, 8, 1))
+    assert list(paths.raw.iterdir()) == []
+
+
+def test_weather_loads_two_runs_a_day_and_one_observation_per_hour(lab: Paths) -> None:
+    with duckdb.connect(str(lab.warehouse), read_only=True) as con:
+        runs = con.execute("SELECT DISTINCT hour(run) AS h, station FROM weather_forecasts").df()
+        assert set(runs["h"]) == {0, 18} and set(runs["station"]) == set(STATIONS)
+        # The routine report at 17:53 UTC belongs to the hour ending 18:00.
+        observed = con.execute(
+            "SELECT temp FROM weather_observed WHERE station = 'KDFW' AND utc_end = '2024-07-04 18:00'"
+        ).fetchone()
+    assert observed == (pytest.approx(raw_observation("DFW", "2024-07-04 17:53")),)
+
+
+def raw_observation(station: str, valid: str) -> float:
+    found = duckdb.execute(
+        "SELECT tmpf::DOUBLE FROM read_csv($f, all_varchar = true) WHERE station = $s AND valid = $v",
+        {"f": str(FIXTURE / "ASOS_TX_2023-12_2025-05.csv.gz"), "s": station, "v": valid},
+    ).fetchone()
+    assert found is not None
+    return float(found[0])
+
+
+def forecast_at(con: duckdb.DuckDBPyConnection, station: str, run: str, valid: str) -> float:
+    found = con.execute(
+        "SELECT temp FROM weather_forecasts WHERE station = $s AND run = $r::TIMESTAMP AND valid = $v::TIMESTAMP",
+        {"s": station, "r": run, "v": valid},
+    ).fetchone()
+    assert found is not None
+    return float(found[0])
+
+
+def test_weather_features_interpolate_the_00_utc_run_of_d_minus_1(lab: Paths) -> None:
+    with duckdb.connect(str(lab.warehouse), read_only=True) as con:
+        # The hour ending 18:00 UTC on 2024-08-15 has its middle at 17:30, between the run's 15:00 and 18:00 values.
+        r = row(con, "2024-08-15 18:00")
+        t15 = forecast_at(con, "KDFW", "2024-08-14 00:00", "2024-08-15 15:00")
+        t18 = forecast_at(con, "KDFW", "2024-08-14 00:00", "2024-08-15 18:00")
+        assert r.temp_dfw == pytest.approx(t15 + (t18 - t15) * 2.5 / 3)
+        day = con.execute("SELECT max(temp_dfw), min(temp_dfw) FROM features WHERE date = '2024-08-15'").fetchone()
+        assert day is not None
+        assert (r.high_dfw, r.low_dfw) == pytest.approx(day)
+        assert r.obs_temp_dfw == pytest.approx(raw_observation("DFW", "2024-08-15 17:53"))
+
+
+def test_weather_falls_back_to_the_18_utc_run_of_d_minus_2_and_never_later(lab: Paths) -> None:
+    with duckdb.connect(str(lab.warehouse)) as con:
+        con.execute("DELETE FROM weather_forecasts WHERE station = 'KDFW' AND run = '2024-08-14 00:00'")
+        features.build(con)
+        t15 = forecast_at(con, "KDFW", "2024-08-13 18:00", "2024-08-15 15:00")
+        t18 = forecast_at(con, "KDFW", "2024-08-13 18:00", "2024-08-15 18:00")
+        assert row(con, "2024-08-15 18:00").temp_dfw == pytest.approx(t15 + (t18 - t15) * 2.5 / 3)
+        con.execute("DELETE FROM weather_forecasts WHERE station = 'KDFW' AND run = '2024-08-13 18:00'")
+        features.build(con)
+        r = row(con, "2024-08-15 18:00")
+        assert pd.isna(r.temp_dfw) and not pd.isna(r.temp_iah)  # The 18 UTC run of D-1 is too late to use.
+
+
+def test_weather_features_never_see_past_the_cutoff(lab: Paths) -> None:
+    """Changing every run after 00 UTC on D-1 and all observations changes none of D's forecast features."""
+    forecast_cols = ["utc_end", *FEATURE_SETS["forecast"].columns]
+    with duckdb.connect(str(lab.warehouse)) as con:
+        query = "SELECT * FROM features WHERE date = '2024-08-15' ORDER BY utc_end"
+        before = con.execute(query).df()
+        con.execute("UPDATE weather_forecasts SET temp = temp + 20, dew = dew - 20 WHERE run > '2024-08-14 00:00'")
+        con.execute("UPDATE weather_observed SET temp = temp + 20")
+        features.build(con)
+        after = con.execute(query).df()
+    pd.testing.assert_frame_equal(before[forecast_cols], after[forecast_cols])
+    assert (after["obs_temp_dfw"] == before["obs_temp_dfw"] + 20).all()
+
+
+def test_observed_weather_is_only_in_the_observed_feature_set() -> None:
+    for name in ("forecast", "none"):
+        assert not [c for c in FEATURE_SETS[name].columns if c.startswith("obs_")]
+    assert FEATURE_SETS["observed"].weather == tuple(f"obs_{c}" for c in FEATURE_SETS["forecast"].weather)
+    assert FEATURE_SETS["none"].weather == ()
+
+
+def test_weather_quality_checks_catch_missing_and_implausible_weather(lab: Paths) -> None:
+    with duckdb.connect(str(lab.warehouse)) as con:
+        con.execute(
+            "DELETE FROM weather_forecasts WHERE station = 'KMAF' AND run BETWEEN '2024-08-01' AND '2024-08-15'"
+        )
+        con.execute("UPDATE weather_observed SET temp = 200 WHERE station = 'KIAH' AND utc_end = '2024-07-04 18:00'")
+        features.build(con)
+        assert features.check(con) == [
+            "over 1% of days missing a station's weather forecast",
+            "implausible weather (outside -30 to 130 °F)",
+        ]
