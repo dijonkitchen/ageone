@@ -14,6 +14,8 @@ if not SECRET_KEY:
             "set AIPROFILE_SECRET_KEY, or AIPROFILE_DEBUG=1 to develop locally"
         )
     SECRET_KEY = "dev-only-not-a-secret"
+# Outside development, sign-in cookies travel only over HTTPS.
+SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = not DEBUG
 ALLOWED_HOSTS = os.environ.get(
     "AIPROFILE_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver"
 ).split(",")

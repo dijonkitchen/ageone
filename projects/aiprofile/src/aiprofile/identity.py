@@ -27,16 +27,18 @@ def github_login(user: Any) -> str | None:
 
 
 def confirm_login(account: Any, fetch: github.Fetch) -> str:
-    """The account's name on GitHub now, by its permanent ID, since names change and get reused."""
+    """The account's name on GitHub now, by its permanent ID, since names change and get reused.
+
+    Saving also moves last_login, which says who held a reused name last.
+    """
     login = str(fetch(f"{github.API}/user/{account.uid}")["login"])
-    if account.extra_data.get("login") != login:
-        account.extra_data = {**account.extra_data, "login": login}
-        account.save()
+    account.extra_data = {**account.extra_data, "login": login}
+    account.save()
     return login
 
 
 def user_for_github_login(login: str) -> Any | None:
-    """The user signed in under this GitHub name; if it changed hands, the latest to use it."""
+    """The user signed in under this GitHub name; if it changed hands, the latest confirmed under it."""
     account = (
         SocialAccount.objects.filter(provider="github", extra_data__login__iexact=login)
         .order_by("-last_login", "-id")

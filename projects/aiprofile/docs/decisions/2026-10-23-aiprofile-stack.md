@@ -50,7 +50,7 @@ Started from the python project template (see [Project template](../../../../doc
 The old repo's stack (Django, allauth, htmx, Celery, Redis, Postgres with pgvector, Pydantic AI) holds in part:
 
 - **Keeps** Django and django-allauth: sessions, CSRF, admin-grade ORM, and the GitHub OAuth flow are solved problems, and allauth creates the user on first sign-in, which the signal in `signals.py` turns into an empty, hidden profile.
-- **Identity**: password accounts are off (`SOCIALACCOUNT_ONLY`), and `identity.py` reads the GitHub name from the stored GitHub sign-in; each refresh confirms it by the account's permanent ID, since a renamed account's old name can go to someone else. Refreshes and public pages use that name, never the username, which allauth changes when it is taken. A name that changed hands belongs to the latest person to sign in with it.
+- **Identity**: password accounts are off (`SOCIALACCOUNT_ONLY`), and `identity.py` reads the GitHub name from the stored GitHub sign-in; each refresh confirms it by the account's permanent ID, since a renamed account's old name can go to someone else. Refreshes and public pages use that name, never the username, which allauth changes when it is taken. A name that changed hands belongs to the latest person to sign in or refresh with it.
 - **Drops** Celery and Redis for a `Job` table drained by `manage.py runworker`: one process, no broker, and the queue is inspectable in the same database. Revisit at a second worker.
 - **Drops** Postgres and pgvector for SQLite, since no embeddings exist until the recruiter-matching spec; the ORM keeps the move cheap.
 - **Drops** htmx and Pydantic AI: server-rendered forms are enough for accept, reject, and refresh, and the model call is one HTTP request whose reply is checked by plain code.
@@ -71,9 +71,9 @@ runworker ─> jobs.run_job ─> github.ingest ─> GitHub public REST API
 ### Choices and Tradeoffs/Risks
 
 - Evidence cited by any earlier patch, accepted or rejected, is not offered again, so a rejection is final until the evidence changes.
-- A refresh never edits evidence. A changed fact becomes new evidence, which can be proposed again, and accepted claims keep the evidence the worker saw. Evidence no claim cites is deleted once GitHub stops showing it.
+- A refresh never edits evidence. A changed fact becomes new evidence, which can be proposed again, and accepted claims keep the evidence the worker saw, which the public page shows beside its link. Evidence no claim cites is deleted once GitHub stops showing it.
 - A push is recorded by its latest month ("Pushed to X in December 2026"). GitHub no longer sends the commits of a push, and only the last 100 events are read, so a count would be wrong, and would look like a changed fact at every refresh.
-- A job still running after 10 minutes lost its worker: the next poll marks it failed, and its user can refresh again. It is not retried by itself, so a job that kills the worker cannot do so forever.
+- A job still running after 10 minutes lost its worker: the next poll marks it failed, and its user can refresh again. If the worker was only slow, its patch is dropped. It is not retried by itself, so a job that kills the worker cannot do so forever.
 - A person can have one open refresh, and ask for one every 15 minutes, failed ones included. GitHub allows this app [60 requests an hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) without a token and a refresh makes 3, so five people refreshing nonstop would still reach the limit. Sign the requests before opening the app to more.
 - Only the first 100 repos and 100 public events are read: enough for a profile, not a full history.
 - Forks are skipped, since they are not the worker's work.
@@ -87,7 +87,7 @@ Django, django-allauth, requests; Ruff, mypy, django-stubs, pytest, and pytest-d
 
 - `make run` migrates, starts the worker, and serves on `localhost:8000`.
 - `uv run python manage.py runworker [--once]` drains the queue.
-- Environment: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` (a GitHub OAuth app whose callback is `/accounts/github/login/callback/`), the gateway's key (`AI_GATEWAY_API_KEY` by default), `AIPROFILE_SECRET_KEY` (without it the app only starts with `AIPROFILE_DEBUG=1`, which the Makefile sets for development), optional `AIPROFILE_DB`, `AIPROFILE_MODELS`.
+- Environment: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` (a GitHub OAuth app whose callback is `/accounts/github/login/callback/`), the gateway's key (`AI_GATEWAY_API_KEY` by default), `AIPROFILE_SECRET_KEY` (without it the app only starts with `AIPROFILE_DEBUG=1`, which the Makefile sets for development; outside debug mode, sign-in needs HTTPS), optional `AIPROFILE_DB`, `AIPROFILE_MODELS`.
 - Eval: [`evals/cases/aiprofile-synthesize`](../../../../evals/cases/aiprofile-synthesize/case.json) sends the app's own prompt on fixed evidence through the harness runner; a test keeps the two identical.
 
 ## Key Results and retrospective feedback

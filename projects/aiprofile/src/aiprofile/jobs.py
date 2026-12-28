@@ -41,33 +41,42 @@ def run_job(
 ) -> None:
     job.status, job.started_at = JobStatus.RUNNING, timezone.now()
     job.save(update_fields=["status", "started_at"])
-    status, error = JobStatus.DONE, ""
     try:
         account = github_account(job.user)
         if account is None:
             raise PermissionError("sign in with GitHub to refresh")
         github.ingest(job.user, confirm_login(account, fetch), fetch)
-        propose_patch(job.user.profile, chat())
+        claims = new_claims(job.user.profile, chat())
+        with transaction.atomic():
+            if finish(job, JobStatus.DONE):
+                save_patch(job.user.profile, claims)
     except Exception as problem:  # noqa: BLE001 - recorded on the job for the worker to see
-        status, error = JobStatus.FAILED, str(problem)
-    # Only while it is still ours: a job given up as abandoned stays failed.
-    Job.objects.filter(pk=job.pk, status=JobStatus.RUNNING).update(
-        status=status, error=error
-    )
+        finish(job, JobStatus.FAILED, str(problem))
     job.refresh_from_db()
 
 
-def propose_patch(profile: Profile, chat: synth.Chat) -> Patch | None:
-    """Store a pending patch of claims that cite this user's evidence, or None if none survive.
+def finish(job: Job, status: JobStatus, error: str = "") -> bool:
+    """End a running job; False if it was already given up as abandoned, which stands."""
+    running = Job.objects.filter(pk=job.pk, status=JobStatus.RUNNING)
+    return bool(running.update(status=status, error=error))
 
-    Evidence already cited by an earlier patch is not offered again.
-    """
+
+def propose_patch(profile: Profile, chat: synth.Chat) -> Patch | None:
+    """Store a pending patch of claims that cite this user's evidence, or None if none survive."""
+    return save_patch(profile, new_claims(profile, chat))
+
+
+def new_claims(profile: Profile, chat: synth.Chat) -> list[synth.ProposedClaim]:
+    """Claims from this user's evidence, less what an earlier patch already cited."""
     cited = Claim.objects.filter(patch__profile=profile).values_list(
         "evidence", flat=True
     )
     fresh = Evidence.objects.filter(user=profile.user).exclude(id__in=cited)
     items = [synth.EvidenceItem(e.id, e.text) for e in fresh]
-    claims = synth.synthesize(items, chat)
+    return synth.synthesize(items, chat)
+
+
+def save_patch(profile: Profile, claims: list[synth.ProposedClaim]) -> Patch | None:
     if not claims:
         return None
     with transaction.atomic():
