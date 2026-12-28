@@ -72,18 +72,23 @@ def fake_fetch(url: str) -> Any:
 
 
 def make_user(name: str = "ada") -> User:
-    return get_user_model().objects.create_user(username=name)
+    """A worker who has signed in with GitHub before."""
+    user = get_user_model().objects.create_user(username=name)
+    SocialAccount.objects.create(
+        user=user, provider="github", uid=name, extra_data={"login": name}
+    )
+    return user
 
 
-def sign_in_with_github(login: str) -> User:
+def sign_in_with_github(login: str, uid: str = "42") -> User:
     """Complete an allauth GitHub login as the callback would, without calling GitHub."""
-    app = SocialApp.objects.create(
-        provider="github", name="github", client_id="x", secret="y"
+    app, _ = SocialApp.objects.get_or_create(
+        provider="github", defaults={"name": "github", "client_id": "x", "secret": "y"}
     )
     app.sites.add(Site.objects.get_current())
     sociallogin = SocialLogin(
         user=User(username=login),
-        account=SocialAccount(provider="github", uid="42", extra_data={"login": login}),
+        account=SocialAccount(provider="github", uid=uid, extra_data={"login": login}),
     )
     sociallogin.state = {"process": "login"}
 
@@ -95,7 +100,7 @@ def sign_in_with_github(login: str) -> User:
         AuthenticationMiddleware(MessageMiddleware(AccountMiddleware(callback)))
     )
     handler(RequestFactory().get("/accounts/github/login/callback/"))
-    return User.objects.get(username=login)
+    return User.objects.get(socialaccount__provider="github", socialaccount__uid=uid)
 
 
 def test_github_sign_in_creates_user_and_empty_hidden_profile() -> None:
@@ -103,6 +108,69 @@ def test_github_sign_in_creates_user_and_empty_hidden_profile() -> None:
     profile = Profile.objects.get(user=user)
     assert profile.visibility == Visibility.HIDDEN
     assert not Patch.objects.filter(profile=profile).exists()
+
+
+def test_password_sign_up_and_sign_in_are_off() -> None:
+    password = "correct-horse-battery"
+    client = Client()
+    client.post(
+        "/accounts/signup/",
+        {"username": "ada", "password1": password, "password2": password},
+    )
+    assert not User.objects.exists()
+
+    get_user_model().objects.create_user(username="ada", password=password)
+    client.post("/accounts/login/", {"login": "ada", "password": password})
+    assert "_auth_user_id" not in client.session
+
+
+def test_a_username_alone_reads_nothing_from_github() -> None:
+    """Only a finished GitHub sign-in says who someone is on GitHub."""
+    user = get_user_model().objects.create_user(username="ada")
+    fetched: list[str] = []
+
+    def fetch(url: str) -> Any:
+        fetched.append(url)
+        return fake_fetch(url)
+
+    job = Job.objects.create(user=user)
+    jobs.run_job(job, fetch, lambda: lambda messages: claims_json("x", [1]))
+    job.refresh_from_db()
+    assert job.status == JobStatus.FAILED and "GitHub" in job.error
+    assert not fetched and not Evidence.objects.exists()
+
+
+def test_the_github_name_is_used_when_the_username_is_taken() -> None:
+    get_user_model().objects.create_user(username="ada")
+    user = sign_in_with_github("ada")
+    assert user.username != "ada"
+    fetched: list[str] = []
+
+    def fetch(url: str) -> Any:
+        fetched.append(url)
+        return fake_fetch(url)
+
+    jobs.run_job(Job.objects.create(user=user), fetch, lambda: lambda messages: "")
+    assert fetched and all("/users/ada/" in url for url in fetched)
+
+
+def test_public_page_goes_by_github_name_not_username() -> None:
+    eve = sign_in_with_github("eve")
+    User.objects.filter(pk=eve.pk).update(username="ada")
+    Profile.objects.filter(user=eve).update(visibility=Visibility.PUBLIC)
+    assert Client().get(reverse("public_profile", args=["ada"])).status_code == 404
+    page = Client().get(reverse("public_profile", args=["Eve"])).content.decode()
+    assert "<h1>eve</h1>" in page and "ada" not in page
+
+
+def test_a_github_name_that_changed_hands_belongs_to_its_latest_owner() -> None:
+    before = sign_in_with_github("ada", uid="1")
+    after = sign_in_with_github("ada", uid="2")
+    Profile.objects.filter(user=before).update(visibility=Visibility.PUBLIC)
+    url = reverse("public_profile", args=["ada"])
+    assert Client().get(url).status_code == 404
+    Profile.objects.filter(user=after).update(visibility=Visibility.PUBLIC)
+    assert Client().get(url).context["profile"].user == after
 
 
 def test_ingest_dedupes_by_source_and_key() -> None:
