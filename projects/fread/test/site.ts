@@ -1,7 +1,9 @@
 // Test the built site in Chrome at the path GitHub Pages serves it from: it installs, reads a feed, and with
 // the servers stopped still lists and opens the saved articles. At phone size the menu stays folded away, and a
-// feed that failed says why without hovering. CI runs it before publishing.
+// feed that failed says why without hovering. An update shows on the first visit after it. CI runs it before
+// publishing.
 // Usage: bun run test:site [<site folder holding fread/>]; CHROME names the browser (default google-chrome).
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -15,6 +17,25 @@ function check(ok: unknown, what: string): void {
 	console.log(`ok: ${what}`);
 }
 
+// A later release, served over the built one: the page's title tells them apart, and the worker is what the build
+// makes for any change, itself with another version in it.
+const released = new Map<string, { body: string; type: string }>();
+function release(title: string): void {
+	const built = (file: string) =>
+		readFileSync(join(site, "fread", file), "utf8");
+	const html = built("index.html").replace(/<title>.*<\/title>/, () => {
+		return `<title>${title}</title>`;
+	});
+	const version = createHash("sha256").update(html).digest("hex").slice(0, 12);
+	const worker = built("sw.js").replaceAll(/\b[0-9a-f]{12}\b/g, version);
+	for (const path of ["", "index.html"])
+		released.set(`${PREFIX}fread/${path}`, { body: html, type: "text/html" });
+	released.set(`${PREFIX}fread/sw.js`, {
+		body: worker,
+		type: "text/javascript",
+	});
+}
+
 // The site under its real path, and a feed on another origin that allows browser readers.
 const app = Bun.serve({
 	port: 0,
@@ -22,6 +43,11 @@ const app = Bun.serve({
 		const path = decodeURIComponent(new URL(request.url).pathname);
 		if (!path.startsWith(PREFIX) || path.includes(".."))
 			return new Response("not found", { status: 404 });
+		const next = released.get(path);
+		if (next)
+			return new Response(next.body, {
+				headers: { "content-type": next.type, "cache-control": "max-age=600" },
+			});
 		let file = join(site, path.slice(PREFIX.length));
 		if (existsSync(file) && statSync(file).isDirectory())
 			file = join(file, "index.html");
@@ -369,6 +395,50 @@ async function run(): Promise<void> {
 	const spot = await evaluate("document.querySelector('#articles').scrollTop");
 	check(spot === 100, `after a reload, the list is where it was: ${spot}`);
 	await phone(844);
+
+	// An update: opening the app once is enough to get it.
+	const title = () => evaluate("document.title").catch(() => ""); // "" while the page is being replaced
+	const ready = async () => (await listed().catch(() => [])).length;
+	await evaluate("document.querySelector('#articles').scrollTop = 0");
+	release("fread, second release");
+	await send("Page.reload");
+	await until(
+		"one visit after an update shows it",
+		async () => (await title()) === "fread, second release",
+	);
+	await until("its articles show", ready);
+	check(
+		(await evaluate("caches.keys().then((keys) => keys.length)")) === 1,
+		"the old version's files are gone",
+	);
+	// Left open, as an installed app is: it looks for an update when it comes back into view, and doesn't take away
+	// an article being read to show it.
+	const comeBack = () =>
+		evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+	await openFirst();
+	const before = await evaluate("caches.keys().then(String)");
+	release("fread, third release");
+	await comeBack();
+	await until(
+		"an app left open gets the next update",
+		async () =>
+			(await evaluate("caches.keys().then(String)").catch(() => before)) !==
+			before,
+	);
+	await Bun.sleep(1000);
+	check(
+		(await title()) === "fread, second release" && (await visible("#reader")),
+		"an update leaves an open article alone",
+	);
+	await goBack();
+	await until("the list is back", () => visible("#articles"));
+	await comeBack();
+	await until(
+		"the update shows once the list does",
+		async () => (await title()) === "fread, third release",
+	);
+	await until("its articles show", ready);
+
 	const saved = await evaluate(
 		"document.querySelector('#feeds button').click(), [...document.querySelectorAll('#items .item-title')].map((n) => n.textContent)",
 	);

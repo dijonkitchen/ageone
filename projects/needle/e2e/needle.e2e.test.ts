@@ -63,6 +63,41 @@ test("M1: ask, get a cited answer, and the saved note survives a reload", async 
 	);
 });
 
+// Chrome and Safari decide by themselves whether to keep a site's storage, and Firefox asks, so each answer is played here.
+for (const keeps of [true, false])
+	test(`saving a note asks the browser to keep it, and ${keeps ? "it does" : "warns when it won't"}`, async () => {
+		await fresh();
+		await context.addInitScript((keeps) => {
+			let kept = false;
+			StorageManager.prototype.persisted = async () => kept;
+			StorageManager.prototype.persist = async () => {
+				kept = keeps;
+				return kept;
+			};
+		}, keeps);
+		await page.reload();
+		await page.waitForSelector("#notes", { state: "attached" });
+		const risk = page.locator("#at-risk");
+		expect(await risk.isVisible()).toBe(false); // nothing to lose yet
+		await askQuestion("Will this note stay?");
+		await risk.waitFor({ state: keeps ? "hidden" : "visible" });
+		expect(await page.evaluate(() => navigator.storage.persisted())).toBe(
+			keeps,
+		);
+	});
+
+test("notes the browser may clear are pointed out when the app opens", async () => {
+	await fresh();
+	await context.addInitScript(() => {
+		StorageManager.prototype.persisted = async () => false;
+		StorageManager.prototype.persist = async () => false;
+	});
+	await askQuestion("Still here?");
+	await page.reload();
+	await page.waitForSelector("#at-risk:visible");
+	expect(await page.textContent("#at-risk")).toContain("Export");
+});
+
 test("M1: the app shell installs offline", async () => {
 	await fresh();
 	await page.evaluate(() => navigator.serviceWorker.ready);
