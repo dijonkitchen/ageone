@@ -265,8 +265,7 @@ window.addEventListener("popstate", () => {
 	const to = going?.to;
 	clearTimeout(going?.timer);
 	going = null;
-	if (to) replace(to);
-	else show(entry() ?? LIST);
+	replace(to ?? entry() ?? LIST);
 });
 
 /** How far the list and the article were scrolled when the menu covered them. */
@@ -444,6 +443,10 @@ function renderReader(): void {
 }
 
 function open(key: string): void {
+	if (going) {
+		afterArriving(() => open(key));
+		return;
+	}
 	// On wide screens the list stays beside the article: the next one takes the last one's entry.
 	if (current.item) replace({ item: key });
 	else push({ item: key });

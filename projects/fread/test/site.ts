@@ -322,6 +322,37 @@ async function run(): Promise<void> {
 		(await evaluate("history.length")) <= entries + 3,
 		"opening and closing doesn't pile up history",
 	);
+	// Only Save saves: not Cancel, and not going back.
+	const draft = async (text: string, leave: string) => {
+		await evaluate(
+			`document.querySelector('#open-settings').click();
+			document.querySelector('#proxy').value = ${JSON.stringify(text)};
+			${leave}`,
+		);
+		await until("settings close", async () => !(await visible("#settings")));
+		await until("the list is back", () =>
+			evaluate("history.state.depth === 0"),
+		);
+		await evaluate("document.querySelector('#open-settings').click()");
+		const kept = await evaluate("document.querySelector('#proxy').value");
+		await goBack();
+		await until("settings close", async () => !(await visible("#settings")));
+		return kept;
+	};
+	const save = "document.querySelector('#settings button[value=save]').click()";
+	check(
+		(await draft("a", "history.back()")) === "" &&
+			(await draft(
+				"b",
+				"document.querySelector('#cancel-settings').click()",
+			)) === "",
+		"going back and Cancel drop what was typed in settings",
+	);
+	check(
+		(await draft("https://p.example/", save)) === "https://p.example/" &&
+			(await draft("", save)) === "",
+		"Save keeps it",
+	);
 	// iOS reloads pages it dropped to save memory; the way back still leads to the same spot.
 	await phone(300);
 	await evaluate(
