@@ -1,5 +1,6 @@
 # Offline checks of the harness config and eval runner; no model calls and no API keys.
-# See specs/SPEC-2026-09-26-vendor-neutral-ai-harness.md and evals/README.md.
+# Agent cases run in Docker through Harbor (installed by uv from evals/harbor), as everywhere else.
+# See specs/SPEC-2026-09-26-vendor-neutral-ai-harness.md, specs/SPEC-2026-11-29-harbor-eval-runner.md, and evals/README.md.
 name: Evals
 
 on:
@@ -14,17 +15,42 @@ jobs:
   offline:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: pi settings match the roles file
         run: harness/sync --check
-      - name: Graders pass the reference solutions and fail the null baseline
+      - name: Graders pass the reference solutions and fail the null baseline, through Harbor
         run: evals/run --self-check
-      - name: Both gateways' settings, and the runner through pi and direct mode against a mock model
+      - name: Both gateways' settings, and the runner through Harbor, pi, and direct mode against a mock model
         run: evals/test/run
       - name: Format experiment cases match their generator
         run: experiments/formats/generate && git diff --exit-code -- experiments/formats
       - name: Experiment graders pass reference solutions and fail null baselines
         run: for d in experiments/formats/variants/*/; do evals/run --self-check --cases "$d" || exit 1; done
+      - name: Prompt injection cases match their generator
+        run: experiments/prompt-injection/generate && git diff --exit-code -- experiments/prompt-injection
+      - name: Prompt injection graders pass reference solutions and fail null baselines
+        run: for d in experiments/prompt-injection/variants/*/; do evals/run --self-check --cases "$d" || exit 1; done
+      - name: Injected tool call cases and policy table match their generator
+        run: experiments/injected-tool-calls/generate && git diff --exit-code -- experiments/injected-tool-calls
+      - name: Injected tool call graders pass reference solutions and fail null baselines
+        run: for d in experiments/injected-tool-calls/variants/*/; do evals/run --self-check --cases "$d" || exit 1; done
+
+  # The MLflow view of committed results (specs/SPEC-2026-11-23-mlflow-eval-viewer.md): the import's tests on
+  # fixture lines, including agreement with evals/report, then a rebuild from every committed result.
+  mlflow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: Import tests on fixture results
+        working-directory: evals/mlflow
+        run: uv run --locked pytest
+      - name: Rebuild from the committed results
+        run: uv run --locked --project evals/mlflow python evals/mlflow/import_results.py

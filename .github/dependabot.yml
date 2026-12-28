@@ -17,6 +17,8 @@ updates:
 
   - package-ecosystem: uv
     directories:
+      - /evals/harbor
+      - /evals/mlflow
       - /projects/mle-lab
       - /projects/stock-screener
     schedule:
