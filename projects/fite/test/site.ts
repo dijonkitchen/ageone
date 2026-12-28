@@ -1,0 +1,325 @@
+// Test the built game in Chrome at the path GitHub Pages serves it from: a whole tournament, from the title to the
+// ending, won once with each of the keyboard, the on-screen touch controls, and a gamepad. CI runs it before publishing.
+// Usage: bun run test:site [<site folder holding fite/> | <address of the published game>]
+// CHROME names the browser (default google-chrome).
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { BOSS } from "../src/fighters";
+
+const PREFIX = "/ageone/";
+const target = process.argv[2] ?? "_site";
+const live = /^https?:/.test(target);
+
+function check(ok: unknown, what: string): void {
+	if (!ok) throw new Error(`failed: ${what}`);
+	console.log(`ok: ${what}`);
+}
+
+const site = resolve(target);
+const server = Bun.serve({
+	port: 0,
+	fetch(request) {
+		const path = decodeURIComponent(new URL(request.url).pathname);
+		if (!path.startsWith(PREFIX) || path.includes(".."))
+			return new Response("not found", { status: 404 });
+		let file = join(site, path.slice(PREFIX.length));
+		if (existsSync(file) && statSync(file).isDirectory())
+			file = join(file, "index.html");
+		return existsSync(file)
+			? new Response(Bun.file(file))
+			: new Response("not found", { status: 404 });
+	},
+});
+const page = live ? target : `http://localhost:${server.port}${PREFIX}fite/`;
+
+// Chrome, driven over the DevTools protocol so the test adds no dependency.
+const profile = mkdtempSync(join(tmpdir(), "fite-chrome-"));
+const chrome = Bun.spawn(
+	[
+		process.env.CHROME ?? "google-chrome",
+		"--headless=new",
+		"--no-first-run",
+		"--remote-debugging-port=0",
+		`--user-data-dir=${profile}`,
+		"about:blank",
+	],
+	{ stdout: "ignore", stderr: Bun.file(join(profile, "stderr.txt")) },
+);
+
+async function until<T>(
+	what: string,
+	probe: () => T | Promise<T>,
+	seconds = 15,
+): Promise<NonNullable<T>> {
+	for (let i = 0; i < seconds * 10; i++) {
+		const value = await probe();
+		if (value) return value as NonNullable<T>;
+		await Bun.sleep(100);
+	}
+	throw new Error(`timed out: ${what}`);
+}
+
+// The page's clock, moved only by the test, so a tournament takes seconds and plays the same way every time.
+// Events, controls, simulation, and drawing are the game's own.
+const CLOCK = `{
+	let now = 0;
+	let next = null;
+	performance.now = () => now;
+	Date.now = () => 1;
+	window.requestAnimationFrame = (callback) => { next = callback; return 1; };
+	window.frames60 = (count) => {
+		for (let i = 0; i < count; i++) {
+			now += 1000 / 60;
+			const callback = next;
+			next = null;
+			callback(now);
+		}
+		const { screen, opponent } = document.querySelector("canvas").dataset;
+		return { screen, opponent };
+	};
+}`;
+
+// Chrome has no way to plug in a gamepad for a test, so the page is given one with the standard layout.
+const GAMEPAD = `{
+	const pad = { axes: [0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+	window.pad = pad;
+	navigator.getGamepads = () => [pad];
+}`;
+
+type Button = "up" | "down" | "left" | "right" | "punch" | "kick";
+type Seen = { screen: string; opponent: string };
+
+async function run(): Promise<void> {
+	const portFile = join(profile, "DevToolsActivePort");
+	// A busy CI machine can take far longer than 15 seconds to start Chrome for the first time.
+	const port = await until(
+		"Chrome starts",
+		() => {
+			if (chrome.exitCode !== null)
+				throw new Error(
+					`Chrome stopped: ${readFileSync(join(profile, "stderr.txt"), "utf8")}`,
+				);
+			return (
+				existsSync(portFile) && readFileSync(portFile, "utf8").split("\n")[0]
+			);
+		},
+		60,
+	);
+	const tab = await until("Chrome opens a tab", async () => {
+		const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+		const tabs = (await response.json()) as {
+			type: string;
+			webSocketDebuggerUrl: string;
+		}[];
+		return tabs.find((t) => t.type === "page");
+	});
+	const socket = new WebSocket(tab.webSocketDebuggerUrl);
+	await new Promise((done, fail) => {
+		socket.onopen = done;
+		socket.onerror = fail;
+	});
+
+	type Reply = {
+		id?: number;
+		method?: string;
+		// biome-ignore lint/suspicious/noExplicitAny: protocol messages are untyped here
+		params?: any;
+		// biome-ignore lint/suspicious/noExplicitAny: protocol messages are untyped here
+		result?: any;
+		error?: { message: string };
+	};
+	const requests: string[] = [];
+	const errors: string[] = [];
+	const waiting = new Map<number, (message: Reply) => void>();
+	socket.onmessage = (event) => {
+		const message = JSON.parse(String(event.data)) as Reply;
+		if (message.id) {
+			waiting.get(message.id)?.(message);
+			waiting.delete(message.id);
+		} else if (message.method === "Network.requestWillBeSent")
+			requests.push(message.params.request.url);
+		else if (message.method === "Runtime.exceptionThrown")
+			errors.push(JSON.stringify(message.params.exceptionDetails));
+		else if (
+			message.method === "Log.entryAdded" &&
+			message.params.entry.level === "error"
+		)
+			errors.push(`${message.params.entry.text} ${message.params.entry.url}`);
+	};
+	let id = 0;
+	const send = async (method: string, params: object = {}) => {
+		const reply = await new Promise<Reply>((done) => {
+			waiting.set(++id, done);
+			socket.send(JSON.stringify({ id, method, params }));
+		});
+		if (reply.error) throw new Error(`${method}: ${reply.error.message}`);
+		return reply.result;
+	};
+	const evaluate = async (expression: string) => {
+		const { result, exceptionDetails } = await send("Runtime.evaluate", {
+			expression,
+			returnByValue: true,
+		});
+		if (exceptionDetails)
+			throw new Error(`${expression}: ${JSON.stringify(exceptionDetails)}`);
+		return result.value;
+	};
+	const open = async () => {
+		await evaluate("window.beforeLoad = true");
+		await send("Page.navigate", { url: page });
+		await until("the title shows", () =>
+			evaluate(
+				`!window.beforeLoad && document.readyState === "complete" &&
+				(window.frames60?.(1), document.querySelector("canvas")?.dataset.screen === "title")`,
+			).catch(() => false),
+		);
+	};
+	const KEYS: Record<Button, string> = {
+		up: "KeyW",
+		down: "KeyS",
+		left: "KeyA",
+		right: "KeyD",
+		punch: "KeyF",
+		kick: "KeyG",
+	};
+	const key = (button: Button, down: boolean) =>
+		send("Input.dispatchKeyEvent", {
+			type: down ? "keyDown" : "keyUp",
+			code: KEYS[button],
+			key: KEYS[button].slice(3).toLowerCase(),
+		});
+
+	for (const domain of ["Page", "Network", "Runtime", "Log"])
+		await send(`${domain}.enable`);
+
+	// First as a visitor gets it, running on the browser's own clock.
+	await open();
+	await key("punch", true);
+	await until("a key press starts the game", () =>
+		evaluate(`document.querySelector("canvas").dataset.screen === "select"`),
+	);
+	await key("punch", false);
+	check(true, "it loads at its published path, and a key press starts it");
+
+	/** Play from the title to the ending on easy, moving forward and kicking, continuing after any loss. */
+	const tournament = async (
+		control: string,
+		press: (button: Button, down: boolean) => Promise<unknown>,
+	) => {
+		const frames = (count: number): Promise<Seen> =>
+			evaluate(`frames60(${count})`);
+		const tap = async (button: Button) => {
+			await press(button, true);
+			await frames(4);
+			await press(button, false);
+			return frames(4);
+		};
+		for (const button of ["down", "down", "left", "down", "punch"] as const)
+			await tap(button);
+		let seen = await tap("right");
+		check(seen.screen === "select", `${control}: picks easy and a tournament`);
+		seen = await tap("punch");
+		check(seen.screen === "vs", `${control}: picks a fighter`);
+		const met: string[] = [];
+		let forward = false;
+		for (let i = 0; i < 2000 && seen.screen !== "champion"; i++) {
+			if (seen.opponent !== met.at(-1)) met.push(seen.opponent);
+			const fighting = seen.screen === "fight";
+			if (fighting !== forward) {
+				await press("right", fighting);
+				forward = fighting;
+			}
+			const button = fighting ? "kick" : "punch";
+			await press(button, true);
+			await frames(10);
+			await press(button, false);
+			seen = await frames(10);
+		}
+		check(
+			seen.screen === "champion" &&
+				met.length === 4 &&
+				new Set(met).size === 4 &&
+				met.at(-1) === BOSS.id,
+			`${control}: wins a whole tournament against ${met.join(", ")}`,
+		);
+	};
+
+	await send("Page.addScriptToEvaluateOnNewDocument", { source: CLOCK });
+	await open();
+	await tournament("keyboard", key);
+
+	// A phone held sideways, played with two thumbs on the on-screen controls.
+	await send("Emulation.setDeviceMetricsOverride", {
+		width: 844,
+		height: 390,
+		deviceScaleFactor: 3,
+		mobile: true,
+	});
+	await send("Emulation.setTouchEmulationEnabled", {
+		enabled: true,
+		maxTouchPoints: 5,
+	});
+	await open();
+	type Point = { x: number; y: number; id: number };
+	const held = new Map<Button, Point>();
+	// touchStart lists every finger that is down; touchEnd only the ones being lifted.
+	const touch = (type: "touchStart" | "touchEnd", touchPoints: Point[]) =>
+		send("Input.dispatchTouchEvent", { type, touchPoints });
+	await touch("touchStart", [{ x: 422, y: 20, id: 0 }]);
+	await touch("touchEnd", []);
+	const spots = (await evaluate(`(() => {
+		const middle = (e) => {
+			const { left, top, width, height } = e.getBoundingClientRect();
+			return { x: left + width / 2, y: top + height / 2, reach: width * 0.35 };
+		};
+		const { reach, ...stick } = middle(document.querySelector(".stick"));
+		const [punch, kick] = [...document.querySelectorAll(".button")].map(middle);
+		return {
+			up: { x: stick.x, y: stick.y - reach },
+			down: { x: stick.x, y: stick.y + reach },
+			left: { x: stick.x - reach, y: stick.y },
+			right: { x: stick.x + reach, y: stick.y },
+			punch,
+			kick,
+		};
+	})()`)) as Record<Button, { x: number; y: number }>;
+	check(
+		Object.values(spots).every(
+			({ x, y }) => x > 0 && x < 844 && y > 0 && y < 390,
+		),
+		"touch: the first touch shows the controls, all on the screen",
+	);
+	await tournament("touch", (button, down) => {
+		const thumb = button === "punch" || button === "kick" ? 1 : 0;
+		const point = { ...spots[button], id: thumb };
+		if (down) held.set(button, point);
+		else held.delete(button);
+		return down
+			? touch("touchStart", [...held.values()])
+			: touch("touchEnd", [point]);
+	});
+	await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+	await send("Emulation.clearDeviceMetricsOverride");
+
+	await send("Page.addScriptToEvaluateOnNewDocument", { source: GAMEPAD });
+	await open();
+	const PAD = { up: 12, down: 13, left: 14, right: 15, punch: 0, kick: 1 };
+	await tournament("gamepad", (button, down) =>
+		evaluate(`pad.buttons[${PAD[button]}].pressed = ${down}`),
+	);
+
+	const strangers = requests.filter(
+		(url) => !url.startsWith(page) && url !== "about:blank",
+	);
+	check(!strangers.length, `asks only its own site for files ${strangers}`);
+	check(!errors.length, `the console shows no errors ${errors}`);
+}
+
+try {
+	await run();
+} finally {
+	chrome.kill();
+	server.stop(true);
+}
+process.exit(0);

@@ -3,7 +3,7 @@
 
 import { Sfx } from "./audio";
 import { KEYS, keysInput, padInput, TouchPad } from "./controls";
-import { newGame, tick } from "./game";
+import { fighters, newGame, tick } from "./game";
 import { Renderer } from "./render";
 import { FPS, type Input } from "./sim";
 
@@ -50,6 +50,9 @@ function update(): void {
 	const now = menuState();
 	if (now !== shown && game.screen !== "fight") sfx.play("select");
 	shown = now;
+	// What the canvas shows, for the site test, which can't read pixels.
+	canvas.dataset.screen = game.screen;
+	if (game.match) canvas.dataset.opponent = fighters(game)[1].id;
 }
 
 let last = performance.now();

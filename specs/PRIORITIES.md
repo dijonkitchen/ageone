@@ -1,6 +1,6 @@
 # Priorities
 
-updated_at: 2026-12-28
+updated_at: 2026-12-27
 
 Table of specs, listing their ID, dependency (if any), priority, description, difficulty, and status.
 Priority 1 is the highest.
@@ -35,7 +35,7 @@ Project specs live in `projects/<slug>/specs/` and use the template and per-proj
 | [SPEC-2026-09-30-roi-rebuild](../projects/stock-screener/specs/SPEC-2026-09-30-roi-rebuild.md) | SPEC-2026-10-03-portfolio-kelly | 4 | Valuation, backtests, options, and research: the old roi project combined into the stock screener, on its filings, prices, and Kelly sizing, with a discounted cash flow ranking, paper-money backtests, option price checks, and a cited LLM research assistant | Medium | In progress (Claude, project thread; built, and Done once CI has passed on `main`, since GitHub Actions is stopped on billing) |
 | [SPEC-2026-10-03-portfolio-kelly](../projects/stock-screener/specs/SPEC-2026-10-03-portfolio-kelly.md) | SPEC-2026-10-03-stock-screener | 4 | Portfolio and Kelly allocation: live prices and price ratios (now and over 10+ years), an interactive portfolio built from screen results, and fractional Kelly position sizing with constraints and a sensitivity view | High | In progress (Claude, project thread; built, and Done once CI has passed on `main`, since GitHub Actions is stopped on billing) |
 | [SPEC-2026-09-30-fread-rebuild](../projects/fread/specs/SPEC-2026-09-30-fread-rebuild.md) | SPEC-2026-09-30-projects-scaffold | 5 | fread rebuild: private client-side RSS and Atom reader PWA with OPML and optional LLM summaries | Low | Blocked (published on GitHub Pages; needs JC's check that the live page reads offline on a phone) |
-| [SPEC-2026-09-30-fite-rebuild](../projects/fite/specs/SPEC-2026-09-30-fite-rebuild.md) | SPEC-2026-09-30-projects-scaffold | 5 | Fite rebuild: procedural pixel-art tournament fighter with CPU levels and keyboard, touch, and gamepad controls | Low | In progress (claude) |
+| [SPEC-2026-09-30-fite-rebuild](../projects/fite/specs/SPEC-2026-09-30-fite-rebuild.md) | SPEC-2026-09-30-projects-scaffold | 5 | Fite rebuild: procedural pixel-art tournament fighter with CPU levels and keyboard, touch, and gamepad controls | Low | In progress (claude; built, and Done once it is merged and the published page passes the browser test) |
 | [SPEC-2026-09-30-simplefit-rebuild](../projects/simplefit/specs/SPEC-2026-09-30-simplefit-rebuild.md) | SPEC-2026-09-30-projects-scaffold | 5 | SimpleFit rebuild: offline-first longevity fitness PWA on GitHub Pages, with tested formulas and backups | Low | Open |
 | [SPEC-2026-09-30-posse-bliki-rebuild](../projects/posse-bliki/specs/SPEC-2026-09-30-posse-bliki-rebuild.md) | SPEC-2026-09-30-projects-scaffold | 5 | POSSE bliki rebuild: Obsidian-written blog and wiki built to an IndieWeb static site on GitHub Pages | Low | Dropped (the live [posse-bliki](https://github.com/dijonkitchen/posse-bliki) repo stays the home; a copy here would drift from it) |
 | [SPEC-2026-09-30-tile-laying-game](../projects/tile-laying-game/specs/SPEC-2026-09-30-tile-laying-game.md) | SPEC-2026-09-26-make-setup | 5 | Tile-laying game: two-player, one-device Carcassonne-style browser game on tournament rules, with a generated tile set each game and a JSON game file that saves and loads any state | Medium | Done |

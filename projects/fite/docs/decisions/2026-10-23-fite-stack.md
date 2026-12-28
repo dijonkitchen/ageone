@@ -4,6 +4,8 @@
 
 2026-10-23: Proposed by Claude, implementing [SPEC-2026-09-30-fite-rebuild](../../specs/SPEC-2026-09-30-fite-rebuild.md)
 
+2026-12-27: Amended by Claude: published by the Pages workflow that fread added, after a browser test that wins a tournament with each control
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -57,7 +59,9 @@ That no longer holds: the spec needs a headless harness and tests in CI, which w
 - **Controls** (`src/controls.ts`): keyboard (WASD/FGH for player 1, arrows/KL; for player 2), standard-mapping gamepads (d-pad or stick, A punch, B kick, Y special, Start), and an on-screen stick and buttons shown after the first touch.
 - **Loop and drawing** (`src/app.ts`, `src/render.ts`): 60 simulation steps per second whatever the display rate, drawn to a 320x180 canvas scaled up with crisp pixels; sprites and stages are drawn once into offscreen canvases and copied each frame.
 - **Harness** (`src/headless.ts`, `harness.ts`): runs CPU-versus-CPU matches and checks invariants (finite numbers, inside the walls, health and meter in range) every frame; the tests run every pairing and 50 hard-versus-easy matches.
-- **Publishing**: `bun build.ts` bundles `src/app.ts` and copies `public/` into `dist/`; the root [Site workflow](../../../../.github/workflows/site.yml) builds it into the Pages site at `fite/`.
+- **Publishing**: `bun build.ts` bundles `src/app.ts` and copies `public/` into `dist/`; the root [Pages workflow](../../../../.github/workflows/pages.yml) builds it into the repository's one Pages site and publishes `main` to <https://dijonkitchen.github.io/ageone/fite/>.
+- **Browser test** (`test/site.ts`): before publishing, Chrome loads the built game at its published path and wins a whole tournament on easy three times: by key presses, by two thumbs on the touch controls, and by a gamepad.
+  The page names its screen and opponent in `data-` attributes on the canvas, which the test reads instead of pixels.
 
 ### High-level C4(context/container/component/code) diagram
 
@@ -80,6 +84,10 @@ A committed sheet compared in CI over no snapshot: an accidental art change fail
 The comparison decodes the PNG and compares pixels, so a different zlib can't fail it.
 
 The CPU sees a delayed copy of the opponent rather than predicting from inputs: reaction time is then a real, testable knob, and the CPU can't read inputs a person couldn't see.
+
+The browser test moves the page's clock itself, so three tournaments take under a minute and always play out the same; the controls, simulation, and drawing are the real ones, and a first check runs on the browser's own clock.
+Chrome can't be given a pretend gamepad from outside, so the page gets a stand-in with the standard button layout: a real controller's own quirks aren't covered.
+It drives Chrome over the DevTools protocol, as fread's does, instead of adding Playwright; the driver is copied rather than shared because [each project keeps its own toolchain](../../../../docs/decisions/2026-09-30-projects-in-ageone.md).
 
 Measured with Chromium at 4x CPU throttling, frames hold 16.7 ms (60 per second); a real mid-range phone still needs checking on the Pages URL.
 

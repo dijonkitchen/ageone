@@ -13,9 +13,12 @@ The root [`AGENTS.md`](../../AGENTS.md) applies here too; this file adds only wh
 Run from this folder, inside the root `make shell` environment.
 - `make check`: lint, format check, typecheck, and tests; CI runs it whenever this folder changes.
 - `make fix`: apply lint and format fixes.
-- `bun run build`: build the game into `dist/` (the Site workflow publishes it at `fite/` on Pages); serve `dist/` with any static server to play.
+- `bun run build`: build the game into `dist/`; serve `dist/` with any static server to play.
+- `bun run test:site <folder>`: win a whole tournament in Chrome by keyboard, touch, and gamepad on the site built into `<folder>/fite/`; give it the published address instead to test the live game.
 - `bun run harness 50 hard easy`: headless CPU-versus-CPU matches and win rates.
 - `bun run sheet`: redraw `sprites/sheet.png` after changing the sprite code.
+
+The [Pages workflow](../../.github/workflows/pages.yml) runs the build and that test, then publishes `main` to <https://dijonkitchen.github.io/ageone/fite/>, which anyone can open.
 
 ## Rules
 

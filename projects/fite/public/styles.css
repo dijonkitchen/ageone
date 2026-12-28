@@ -75,8 +75,10 @@ canvas {
 
 .start {
 	top: 8px;
-	left: 50%;
-	transform: translateX(-50%);
+	right: max(
+		8px,
+		env(safe-area-inset-right)
+	); /* beside the picture, off the round clock */
 	padding: 4px 12px;
 	border-radius: 12px;
 	font-size: 12px;
