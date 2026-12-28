@@ -324,6 +324,34 @@ async function run(): Promise<void> {
 		),
 		"touch: the first touch shows the controls, all on the screen",
 	);
+	// START stays under the health bars, which end 23 of the picture's 180 rows down, whatever the screen's shape.
+	const clearance: number[] = [];
+	for (const width of [844, 693, 520]) {
+		await send("Emulation.setDeviceMetricsOverride", {
+			width,
+			height: 390,
+			deviceScaleFactor: 3,
+			mobile: true,
+		});
+		clearance.push(
+			await evaluate(`(() => {
+				const box = (e) => document.querySelector(e).getBoundingClientRect();
+				const [start, screen] = [box(".start"), box("canvas")];
+				const bars = screen.top + (screen.height * 23) / 180;
+				return start.left >= screen.right || start.bottom <= screen.top ? 0 : start.top - bars;
+			})()`),
+		);
+	}
+	check(
+		clearance.every((pixels) => pixels >= 0),
+		"touch: START covers no health bar on wide, 16:9, or 4:3 screens",
+	);
+	await send("Emulation.setDeviceMetricsOverride", {
+		width: 844,
+		height: 390,
+		deviceScaleFactor: 3,
+		mobile: true,
+	});
 	const click = async (name: string) => {
 		await evaluate(
 			`document.querySelector('button[aria-label="${name}"]').click()`,

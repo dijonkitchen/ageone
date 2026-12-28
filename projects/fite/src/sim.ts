@@ -29,7 +29,7 @@ export const GROUND = 160; // screen y of the floor
 export const FPS = 60;
 export const ROUND_SECONDS = 60;
 export const ROUNDS_TO_WIN = 2;
-export const MAX_ROUNDS = 5; // drawn rounds count for no one; after this many the match is a draw
+export const MAX_ROUNDS = 5; // drawn rounds count for no one; after this many without two wins the match is a draw
 export const INTRO_FRAMES = 90;
 export const ROUND_OVER_FRAMES = 150;
 export const WALL = 12;
@@ -253,7 +253,7 @@ function update(f: Fighter, m: Match, side: Side): void {
 			break;
 		case "attack": {
 			const move = f.def.moves[f.move as MoveId];
-			if (f.move === "special" && f.t === move.startup) {
+			if (f.move === "special" && f.t === move.startup && m.phase === "fight") {
 				const p = f.def.projectile;
 				m.projectiles.push({
 					owner: side,
@@ -282,11 +282,10 @@ function update(f: Fighter, m: Match, side: Side): void {
 		case "hitstun":
 		case "blockstun": {
 			f.stun--;
-			const landed = grounded(f) ? true : fall(f);
-			if (landed) {
-				f.x += f.vx;
-				f.vx *= 0.8;
-			}
+			const sliding = grounded(f);
+			const landed = sliding || fall(f);
+			if (sliding) f.x += f.vx; // falling already moved it
+			if (landed) f.vx *= 0.8;
 			if (f.stun <= 0 && landed) {
 				f.action = "stand";
 				f.t = 0;
@@ -485,7 +484,7 @@ function endRound(m: Match): void {
 function finishRound(m: Match): void {
 	const [w0, w1] = m.wins;
 	if (w0 >= ROUNDS_TO_WIN || w1 >= ROUNDS_TO_WIN || m.round >= MAX_ROUNDS) {
-		m.result = w0 > w1 ? 0 : w1 > w0 ? 1 : "draw";
+		m.result = w0 >= ROUNDS_TO_WIN ? 0 : w1 >= ROUNDS_TO_WIN ? 1 : "draw";
 		m.phase = "matchOver";
 		m.t = 0;
 	} else resetRound(m);

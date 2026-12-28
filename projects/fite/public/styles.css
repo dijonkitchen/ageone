@@ -96,3 +96,10 @@ canvas {
 	border-radius: 12px;
 	font-size: 12px;
 }
+
+/* Where the picture reaches the top of the screen, START goes under its health bars. */
+@media (min-aspect-ratio: 4 / 3) {
+	.start {
+		top: calc(50vh - 0.355 * min(100vh, 100vw * 9 / 16));
+	}
+}

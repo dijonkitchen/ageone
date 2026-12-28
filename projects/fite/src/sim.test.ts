@@ -7,6 +7,7 @@ import {
 	type Input,
 	KICK,
 	LEFT,
+	MAX_ROUNDS,
 	type Match,
 	newMatch,
 	PUNCH,
@@ -153,6 +154,45 @@ test("at time up the healthier fighter wins the round", () => {
 	run(m, ROUND_SECONDS * FPS);
 	expect(m.phase).toBe("roundOver");
 	expect(m.roundWinner).toBe(1);
+});
+
+test("a special cut off by the end of the round never fires", () => {
+	const m = ready(150);
+	m.fighters[0].meter = SPECIAL_COST;
+	m.clock = 2;
+	step(m, [SPECIAL, 0]);
+	expect(m.fighters[0].move).toBe("special");
+	step(m, [0, 0]);
+	expect(m.phase).toBe("roundOver");
+	for (let i = 0; i < 60; i++) {
+		step(m, [0, 0]);
+		expect(m.projectiles).toEqual([]);
+		expect(m.events).toEqual([]);
+	}
+});
+
+test("landing while stunned moves a fighter no faster than flying did", () => {
+	const m = ready(100);
+	const [, f] = m.fighters;
+	Object.assign(f, { action: "hitstun", stun: 20, y: 5, vx: 3, vy: -3 });
+	const x = [f.x];
+	for (let i = 0; i < 3; i++) {
+		step(m, [0, 0]);
+		x.push(f.x);
+	}
+	expect(f.y).toBe(0);
+	expect((x[1] ?? 0) - (x[0] ?? 0)).toBeCloseTo(3); // flying
+	expect((x[2] ?? 0) - (x[1] ?? 0)).toBeCloseTo(3); // landing
+	expect((x[3] ?? 0) - (x[2] ?? 0)).toBeCloseTo(2.4); // sliding
+});
+
+test("five rounds without two wins for anyone are a draw", () => {
+	const m = ready(100);
+	m.wins = [1, 0];
+	m.round = MAX_ROUNDS;
+	m.clock = 1;
+	run(m, 1 + ROUND_OVER_FRAMES);
+	expect([m.phase, m.result]).toEqual(["matchOver", "draw"]);
 });
 
 test("walls hold, fighters can't overlap, and they turn to face each other", () => {
