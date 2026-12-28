@@ -149,3 +149,29 @@ test("privacy defaults: no proxy, no images, no summaries", () => {
 		summaries: { enabled: false, apiKey: null },
 	});
 });
+
+test("groups failed feeds by reason, for all feeds or one", () => {
+	let s = store.feedFailed(withTwoFeeds(), URL_A, "blocked");
+	s = store.feedFailed(s, URL_B, "blocked");
+	expect([...store.failures(s)]).toEqual([["blocked", ["A feed", "B feed"]]]);
+	expect([...store.failures(s, URL_B)]).toEqual([["blocked", ["B feed"]]]);
+	s = store.mergeFeed(s, URL_A, feed(["1"]), "2024-02-02T00:00:00.000Z");
+	expect([...store.failures(s)]).toEqual([["blocked", ["B feed"]]]);
+});
+
+test("moving a subscription to the feed its page names", () => {
+	const page = "https://c.example/";
+	const s = store.addFeeds(withTwoFeeds(), [sub(page)]);
+	expect(
+		store.moveFeed(s, page, "https://c.example/rss").feeds[2],
+	).toMatchObject({
+		url: "https://c.example/rss",
+		title: "https://c.example/rss",
+	});
+	expect(store.moveFeed(s, page, page)).toBe(s);
+	// Already subscribed: the page's entry goes, the feed's stays.
+	expect(store.moveFeed(s, page, URL_A).feeds.map((x) => x.url)).toEqual([
+		URL_A,
+		URL_B,
+	]);
+});
