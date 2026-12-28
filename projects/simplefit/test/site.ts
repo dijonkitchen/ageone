@@ -205,6 +205,9 @@ async function run(): Promise<void> {
 		evaluate(`document.querySelector(${JSON.stringify(selector)}).textContent`);
 	const stored = (): Promise<string> =>
 		evaluate(`localStorage.getItem("simplefit")`);
+	/** Oldest first. */
+	const cacheNames = (): Promise<string> =>
+		evaluate("caches.keys().then((keys) => keys.join())");
 	/** Which release each kind of file on the page came from. */
 	const running = (): Promise<string> =>
 		evaluate(`[
@@ -334,8 +337,7 @@ async function run(): Promise<void> {
 	);
 	check((await stored()) === later, "the data is unchanged by the update");
 	check(
-		(await evaluate("caches.keys().then((keys) => keys.join())")) ===
-			`fread-any,simplefit-${version},simplefit-next`,
+		(await cacheNames()) === `fread-any,simplefit-${version},simplefit-next`,
 		"files of versions before the last are gone, and other apps' files stay",
 	);
 
@@ -555,10 +557,7 @@ async function run(): Promise<void> {
 		await launch();
 		await until(
 			`the caches are in the order of release: ${order}`,
-			() =>
-				evaluate(
-					`caches.keys().then((keys) => keys.join() === ${JSON.stringify(order)})`,
-				),
+			async () => (await cacheNames()) === order,
 			60,
 		);
 	}
