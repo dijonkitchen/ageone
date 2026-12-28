@@ -193,7 +193,8 @@ async function run(): Promise<void> {
 	await send("Page.navigate", { url: page });
 	const scope = await until("the service worker takes over", () =>
 		evaluate(
-			`location.href === ${JSON.stringify(page)} && navigator.serviceWorker.controller
+			`location.href === ${JSON.stringify(page)} && navigator.serviceWorker.controller &&
+				document.querySelector("#items").childElementCount
 				? navigator.serviceWorker.ready.then((r) => r.scope) : null`,
 		),
 	);

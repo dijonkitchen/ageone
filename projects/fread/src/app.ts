@@ -714,9 +714,9 @@ function followUpdates(): void {
 }
 
 async function main(): Promise<void> {
-	wire();
 	followUpdates(); // before the first wait, so no takeover is missed
 	state = await load();
+	wire(); // after it, or loading would undo a change made meanwhile
 	// A reload keeps the browser's history, so come back to what was open.
 	place = entry()?.place ?? null;
 	replace(entry() ?? LIST);
