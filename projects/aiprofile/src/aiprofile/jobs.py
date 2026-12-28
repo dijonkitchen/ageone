@@ -46,12 +46,16 @@ def run_job(
         account = github_account(job.user)
         if account is None:
             raise PermissionError("sign in with GitHub to refresh")
+        asked_at = timezone.now()
         login = current_login(account, fetch)
         items = github.evidence_items(login, fetch)
         with transaction.atomic():
             if not start(job, [JobStatus.RUNNING]):
                 return
-            save_login(account, login)
+            if not save_login(account, login, asked_at):
+                raise RuntimeError(
+                    "your GitHub sign-in changed meanwhile; refresh again"
+                )
             github.store(job.user, items)
         claims = new_claims(job.user.profile, chat())
         with transaction.atomic():

@@ -35,6 +35,6 @@ class Command(BaseCommand):
 
     def confirm_name(self) -> None:
         try:
-            identity.confirm_oldest_name(github.fetch_json)
+            identity.confirm_a_name(github.fetch_json)
         except Exception as error:  # noqa: BLE001 - GitHub may be down; a later try will do
             self.stderr.write(f"could not confirm a GitHub name: {error}")
