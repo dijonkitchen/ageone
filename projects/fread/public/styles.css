@@ -38,6 +38,9 @@ body {
 	height: 100%;
 	margin: 0;
 }
+#menu {
+	display: none;
+}
 body {
 	background: var(--bg);
 	color: var(--fg);
@@ -53,7 +56,10 @@ header {
 	display: flex;
 	gap: 8px;
 	align-items: center;
-	padding: 8px 16px;
+	/* The insets keep clear of an iPhone's notch and home bar once the app is on the Home Screen. */
+	padding: max(8px, env(safe-area-inset-top))
+		max(16px, env(safe-area-inset-right)) 8px
+		max(16px, env(safe-area-inset-left));
 	border-bottom: 1px solid var(--line);
 	flex-wrap: wrap;
 }
@@ -82,9 +88,11 @@ select {
 	cursor: auto;
 	min-width: 0;
 }
-button:hover,
-.button:hover {
-	background: var(--hover);
+@media (hover: hover) {
+	button:hover,
+	.button:hover {
+		background: var(--hover);
+	}
 }
 button:disabled {
 	opacity: 0.5;
@@ -145,6 +153,7 @@ ul {
 	border-radius: 6px;
 }
 .feed-title {
+	flex: 1;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -152,6 +161,26 @@ ul {
 .count {
 	color: var(--muted);
 	font-variant-numeric: tabular-nums;
+}
+.failed {
+	color: var(--muted);
+	font-size: 0.8125rem;
+	white-space: nowrap;
+}
+#failures {
+	border-bottom: 1px solid var(--line);
+	background: var(--hover);
+	padding: 8px 12px;
+	overflow-wrap: anywhere;
+}
+#failures summary {
+	cursor: pointer;
+}
+#reasons li {
+	margin-top: 8px;
+}
+#reasons p {
+	margin: 0;
 }
 .current {
 	background: var(--current);
@@ -273,27 +302,105 @@ fieldset {
 	gap: 8px;
 }
 @media (max-width: 800px) {
+	html,
+	body {
+		height: 100dvh;
+	}
+	button,
+	.button,
+	input:not([type="checkbox"]),
+	select,
+	summary,
+	.toggle {
+		min-height: 44px;
+	}
+	.button,
+	.toggle,
+	summary {
+		align-content: center;
+	}
 	main {
 		grid-template-columns: 1fr;
 	}
-	nav {
-		border-right: 0;
-		border-bottom: 1px solid var(--line);
-		max-height: 35vh;
-	}
+	nav,
 	section {
 		border-right: 0;
 	}
+	section {
+		padding-left: env(safe-area-inset-left);
+		padding-right: env(safe-area-inset-right);
+		padding-bottom: calc(16px + env(safe-area-inset-bottom));
+	}
+	nav,
 	#reader {
 		display: none;
-		padding: 16px;
+		padding: 8px max(16px, env(safe-area-inset-right))
+			calc(16px + env(safe-area-inset-bottom))
+			max(16px, env(safe-area-inset-left));
 	}
-	body.reading nav,
-	body.reading section {
+	/* One bar: what is on show, and Refresh. The menu button opens everything else over the articles. */
+	header {
+		padding-left: max(8px, env(safe-area-inset-left));
+		padding-right: max(8px, env(safe-area-inset-right));
+	}
+	#menu {
+		display: flex;
+		/* Leaves room for Refresh only, so the menu's own controls start on the next line. */
+		flex: 1 1 calc(100% - 130px);
+		min-width: 0;
+		gap: 8px;
+		align-items: center;
+		text-align: left;
+		border-color: transparent;
+		font-weight: 600;
+	}
+	#menu-title {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	#refresh {
+		order: 1;
+	}
+	.in-menu {
+		order: 2;
+		white-space: nowrap;
+	}
+	.toggle.in-menu {
+		flex: 1;
+	}
+	.brand,
+	header .spacer,
+	body:not(.menu-open) .in-menu,
+	body.reading section,
+	body.menu-open section {
 		display: none;
 	}
-	body.reading #reader {
+	body.menu-open nav,
+	body.reading:not(.menu-open) #reader {
 		display: block;
+	}
+	.feed {
+		align-items: center;
+	}
+	.feed-title {
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	/* Over the list's end instead of a line of its own, so nothing moves when it comes and goes. */
+	#status {
+		position: fixed;
+		left: 16px;
+		right: 16px;
+		bottom: calc(16px + env(safe-area-inset-bottom));
+		padding: 8px 12px;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		background: var(--bg);
+		pointer-events: none;
+	}
+	#status:empty {
+		visibility: hidden;
 	}
 	.back {
 		display: inline-block;
