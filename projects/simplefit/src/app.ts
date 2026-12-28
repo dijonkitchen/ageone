@@ -1,5 +1,5 @@
-// The page: renders the data, saves every change to localStorage, exports and imports backups, and activates a
-// downloaded update at launch. All text goes in with textContent.
+// The page: renders the data, saves every change to localStorage, and exports and imports backups.
+// All text goes in with textContent.
 
 import { backupDue, heart, nextAction, trends, vo2max, week } from "./advice";
 import { dayOf } from "./dates";
@@ -318,20 +318,7 @@ $<HTMLInputElement>("import").addEventListener("change", async (event) => {
 	}
 });
 
-// An update downloaded on an earlier launch waits; activate it now, before the app is used, then reload once.
-async function update(): Promise<void> {
-	if (!("serviceWorker" in navigator)) return;
-	const reg = await navigator.serviceWorker.register("sw.js");
-	if (reg.waiting && navigator.serviceWorker.controller) {
-		navigator.serviceWorker.addEventListener(
-			"controllerchange",
-			() => location.reload(),
-			{ once: true },
-		);
-		reg.waiting.postMessage("activate");
-	}
-}
-
 render();
-update().catch(() => {});
+// Offline use, and new versions from the launch after the one that downloads them (see public/sw.js).
+navigator.serviceWorker?.register("sw.js").catch(() => {});
 navigator.storage?.persist?.().catch(() => {});

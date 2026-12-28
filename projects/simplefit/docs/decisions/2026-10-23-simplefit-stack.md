@@ -4,7 +4,7 @@
 
 2026-10-23: Proposed by Claude, implementing [SPEC-2026-09-30-simplefit-rebuild](../../specs/SPEC-2026-09-30-simplefit-rebuild.md)
 
-2026-12-27: Amended by Claude: published by the Pages workflow that fread added, after a browser test of installing, offline use, updates, and backups
+2026-12-27: Amended by Claude: published by the Pages workflow that fread added, after a browser test of installing, offline use, updates, and backups; that test changed how updates load
 
 ## Objective Context
 
@@ -59,9 +59,11 @@ The spec allows a build step if justified: typechecked formulas and data validat
   - Trends compare the first and second halves of the last 8 weeks, counting finished weeks only for totals. A lower resting heart rate counts as better.
 - **Backup**: export downloads the whole record as JSON and stamps the export time. Import validates the file and replaces the data after confirming. A reminder shows when there is data and no export in 30 days.
 - **Offline and updates** (`public/sw.js`, `build.ts`):
-  - The build hashes every file into the service worker's cache name.
-  - The worker caches all files of its version together and serves only from its own cache, so one launch never mixes versions.
-  - A new version installs in the background and waits. At the next launch, the page activates it before use and reloads once.
+  - The build hashes every file into a version, and names the script, the styles, and the service worker's cache after it.
+    `index.html` asks for the script and styles by those names, so a page can't mix versions, whichever version's worker answers it.
+  - The worker caches all files of its version together, and answers from them online and offline.
+  - A new version downloads whole in the background and takes over as soon as the browser lets it. The open page keeps running the version it started with, and the next launch runs the new one, with no reload.
+  - The version before stays cached for a page of it that is still loading; older ones are deleted.
 - **Install**: a manifest with an SVG icon, plus 180 and 512 pixel PNG icons that the build draws (iOS uses the PNG apple-touch-icon).
 - **Publishing**: `bun build.ts` writes `dist/`. The root [Pages workflow](../../../../.github/workflows/pages.yml) builds it into the repository's one Pages site and publishes `main` to <https://dijonkitchen.github.io/ageone/simplefit/>.
 - **Browser test** (`test/site.ts`): before publishing, Chrome loads the built app at its published path and checks that it can be installed, opens and logs with the server gone, moves whole to a new version on the launch after the one that downloads it, and restores a backup where there is no data.
@@ -73,14 +75,16 @@ index.html + app.ts --> advice.ts --> formulas.ts
         |                   |
         +--> store.ts <-----+        localStorage (one JSON record)
         |
-        +--> export/import JSON file        sw.js: one cache per build, activated at the next launch
+        +--> export/import JSON file        sw.js: one cache per build, used from the next launch
 ```
 
 ### Choices and Tradeoffs/Risks
 
 `localStorage` over IndexedDB: the data is a few hundred small records, and synchronous reads keep the code simple. Safari may clear storage for sites not added to the home screen after weeks without use. The installed app, the persistence request, and the 30-day backup reminder cover that risk.
 
-Activating updates at launch over `skipWaiting` on install: a running app never swaps files under itself, and the cost is one quick reload at launch when an update is waiting.
+Versioned file names over holding a new worker back until the page activates it at launch: the first build did the latter, and the browser test caught it failing.
+Chrome can hold the old worker for up to 30 seconds, so an app reopened right after a download stayed on the old version and then reloaded itself while in use.
+The cost of the names is one cache more on the device, about 50 KB.
 
 Every page on `dijonkitchen.github.io` is one origin to the browser, so any other page published there could read this app's data; [fread's record](../../../fread/docs/decisions/2026-10-23-fread-stack.md) has the same risk and the same answer, that JC controls every page on it.
 

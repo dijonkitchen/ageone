@@ -8,6 +8,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
@@ -23,22 +24,39 @@ function check(ok: unknown, what: string): void {
 }
 
 // The next release: every file the page loads says so, which shows if two releases are ever mixed.
+// As when GitHub Pages publishes, the files of the release before are gone from the site.
 const site = resolve(process.argv[2] ?? "_site");
 const nextSite = join(work, "next");
-cpSync(join(site, "simplefit"), join(nextSite, "simplefit"), {
-	recursive: true,
-});
-function edit(file: string, change: (text: string) => string): void {
-	const path = join(nextSite, "simplefit", file);
-	const before = readFileSync(path, "utf8");
-	const after = change(before);
-	if (after === before) throw new Error(`nothing to change in ${file}`);
-	writeFileSync(path, after);
-}
-edit("index.html", (html) => html.replace("<html ", '<html data-html="next" '));
-edit("app.js", (js) => `${js}\ndocument.documentElement.dataset.js = "next";`);
-edit("styles.css", (css) => `${css}\nhtml { --css: next; }`);
-edit("sw.js", (js) => js.replace(/simplefit-[0-9a-f]{12}/, "simplefit-next"));
+const built = (folder: string, file: string) => join(folder, "simplefit", file);
+const version =
+	/VERSION = "([0-9a-f]{12})"/.exec(
+		readFileSync(built(site, "sw.js"), "utf8"),
+	)?.[1] ?? "";
+check(version, `the build has a version: ${version}`);
+cpSync(built(site, ""), built(nextSite, ""), { recursive: true });
+const release = (
+	from: string,
+	to: string,
+	mark: (text: string) => string = (text) => text,
+) => {
+	const text = readFileSync(built(nextSite, from), "utf8");
+	rmSync(built(nextSite, from));
+	writeFileSync(built(nextSite, to), mark(text).replaceAll(version, "next"));
+};
+release("index.html", "index.html", (html) =>
+	html.replace("<html ", '<html data-html="next" '),
+);
+release(
+	`app.${version}.js`,
+	"app.next.js",
+	(js) => `${js}\ndocument.documentElement.dataset.js = "next";`,
+);
+release(
+	`styles.${version}.css`,
+	"styles.next.css",
+	(css) => `${css}\nhtml { --css: next; }`,
+);
+release("sw.js", "sw.js");
 
 const serve = (folder: string, port = 0) =>
 	Bun.serve({
@@ -175,15 +193,23 @@ async function run(): Promise<void> {
 	const stored = (): Promise<string> =>
 		evaluate(`localStorage.getItem("simplefit")`);
 	/** Which release each kind of file on the page came from. */
-	const release = (): Promise<string> =>
+	const running = (): Promise<string> =>
 		evaluate(`[
 			document.documentElement.dataset.html,
 			document.documentElement.dataset.js,
 			getComputedStyle(document.documentElement).getPropertyValue("--css").trim(),
 		].map((from) => from || "first").join()`);
 
-	for (const domain of ["Page", "Network", "Runtime", "DOM"])
+	for (const domain of ["Page", "Runtime", "DOM"])
 		await send(`${domain}.enable`);
+	// What an older version of this app, and another app on the same site, left in the browser.
+	await send("Page.navigate", { url: new URL("/", page).href });
+	await until("the site's origin opens", () =>
+		evaluate(
+			`location.pathname === "/" && caches.open("simplefit-older").then(() => caches.open("fread-any")).then(() => true)`,
+		).catch(() => false),
+	);
+	await send("Network.enable");
 	await launch();
 	const scope = await until("the service worker takes over", () =>
 		evaluate(
@@ -240,7 +266,7 @@ async function run(): Promise<void> {
 	check(
 		(await stored()) === data &&
 			(await text("#entries")).includes("Zone 2: 45 min") &&
-			(await release()) === "first,first,first",
+			(await running()) === "first,first,first",
 		"opens in airplane mode with its data",
 	);
 	await add("strength", "1");
@@ -251,33 +277,30 @@ async function run(): Promise<void> {
 	await offline(false);
 	server = serve(nextSite, port);
 	await launch();
-	await until("the new version downloads", () =>
-		evaluate(
-			`navigator.serviceWorker.getRegistration().then((r) => !!r.waiting)`,
-		),
+	// Chrome lets the old version's worker finish first, which can take it the 30 seconds it waits when idle.
+	await until(
+		"the new version downloads and takes over",
+		() =>
+			evaluate(
+				`navigator.serviceWorker.getRegistration().then(async (r) =>
+					!r.installing && !r.waiting && r.active.state === "activated" && (await caches.has("simplefit-next")))`,
+			),
+		60,
 	);
 	check(
-		(await release()) === "first,first,first",
+		(await running()) === "first,first,first",
 		"the launch that downloads a new version stays on the old one",
 	);
 	await launch();
-	await until("the next launch is the new version", async () =>
-		(await release().catch(() => "")).includes("next"),
-	);
-	await until("the page has settled", () =>
-		evaluate(
-			`document.readyState === "complete" && !!document.querySelector("#next").textContent`,
-		).catch(() => false),
-	);
 	check(
-		(await release()) === "next,next,next",
+		(await running()) === "next,next,next",
 		"the next launch runs the new one, with no file from the old",
 	);
 	check((await stored()) === later, "the data is unchanged by the update");
-	const caches = await evaluate("caches.keys()");
 	check(
-		JSON.stringify(caches) === '["simplefit-next"]',
-		"the old version's files are gone",
+		(await evaluate("caches.keys().then((keys) => keys.join())")) ===
+			`fread-any,simplefit-${version},simplefit-next`,
+		"files of versions before the last are gone, and other apps' files stay",
 	);
 
 	// Move to another device: export here, then import where there is nothing.

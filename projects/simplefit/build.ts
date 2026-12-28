@@ -1,10 +1,11 @@
-// Build the PWA into dist/ (or the folder given): bundle src/app.ts, copy public/, draw the PNG icons, and stamp
-// the service worker with a hash of every file, so each build is one cache that replaces the last.
+// Build the PWA into dist/ (or the folder given): bundle src/app.ts, copy public/, draw the PNG icons, and name the
+// script and styles, in index.html and the service worker too, after a hash of every file: the build's version.
 import { createHash } from "node:crypto";
 import {
 	cpSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -31,13 +32,21 @@ for (const size of [180, 512])
 	);
 const hash = createHash("sha256");
 for (const file of readdirSync(out).sort())
-	if (file !== "sw.js") hash.update(file).update(readFileSync(join(out, file)));
-const sw = join(out, "sw.js");
-writeFileSync(
-	sw,
-	readFileSync(sw, "utf8").replace(
-		"__VERSION__",
-		hash.digest("hex").slice(0, 12),
-	),
-);
+	hash.update(file).update(readFileSync(join(out, file)));
+const version = hash.digest("hex").slice(0, 12);
+for (const [name, type] of [
+	["app", "js"],
+	["styles", "css"],
+])
+	renameSync(
+		join(out, `${name}.${type}`),
+		join(out, `${name}.${version}.${type}`),
+	);
+for (const file of ["index.html", "sw.js"]) {
+	const path = join(out, file);
+	writeFileSync(
+		path,
+		readFileSync(path, "utf8").replaceAll("__VERSION__", version),
+	);
+}
 console.log(`built ${out}`);
