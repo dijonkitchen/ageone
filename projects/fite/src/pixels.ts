@@ -95,24 +95,17 @@ export function line(
 	}
 }
 
-/** Paint every empty pixel that touches a filled one, inside the box (x, y, w, h). */
-export function outline(
-	p: Pixels,
-	c: Rgb,
-	x = 0,
-	y = 0,
-	w = p.width,
-	h = p.height,
-): void {
+/** Paint every empty pixel that touches a filled one. */
+export function outline(p: Pixels, c: Rgb): void {
 	const edge: [number, number][] = [];
-	for (let j = y; j < y + h; j++)
-		for (let i = x; i < x + w; i++)
+	for (let j = 0; j < p.height; j++)
+		for (let i = 0; i < p.width; i++)
 			if (
 				!opaque(p, i, j) &&
-				((i > x && opaque(p, i - 1, j)) ||
-					(i < x + w - 1 && opaque(p, i + 1, j)) ||
-					(j > y && opaque(p, i, j - 1)) ||
-					(j < y + h - 1 && opaque(p, i, j + 1)))
+				(opaque(p, i - 1, j) ||
+					opaque(p, i + 1, j) ||
+					opaque(p, i, j - 1) ||
+					opaque(p, i, j + 1))
 			)
 				edge.push([i, j]);
 	for (const [i, j] of edge) set(p, i, j, c);

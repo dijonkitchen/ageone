@@ -4,6 +4,7 @@
 
 import { FIGHTERS, type FighterDef, type Rgb } from "./fighters";
 import {
+	blit,
 	circle,
 	ellipse,
 	line,
@@ -328,14 +329,11 @@ export function sheet(): Pixels {
 	const out = pixels(CELL * POSE_NAMES.length, CELL * FIGHTERS.length);
 	for (const [row, def] of FIGHTERS.entries())
 		for (const [col, name] of POSE_NAMES.entries()) {
-			drawFighter(
-				out,
-				def,
-				POSES[name],
-				col * CELL + ORIGIN_X,
-				row * CELL + FEET_Y,
-			);
-			outline(out, OUTLINE, col * CELL, row * CELL, CELL, CELL);
+			// In a buffer of its own, so feet drawn past the floor don't show above the fighter below.
+			const cell = pixels(CELL, CELL);
+			drawFighter(cell, def, POSES[name], ORIGIN_X, FEET_Y);
+			outline(cell, OUTLINE);
+			blit(out, cell, col * CELL, row * CELL);
 		}
 	return out;
 }

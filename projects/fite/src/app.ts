@@ -25,14 +25,18 @@ addEventListener("keydown", (e: KeyboardEvent) => {
 });
 addEventListener("keyup", (e: KeyboardEvent) => held.delete(e.code));
 addEventListener("blur", () => held.clear());
+// A touch counts as a gesture only when it ends, a mouse click when it starts.
 addEventListener("pointerdown", () => sfx.start());
+addEventListener("pointerup", () => sfx.start());
 
 function inputs(): [Input, Input] {
 	const pads =
 		typeof navigator.getGamepads === "function" ? navigator.getGamepads() : [];
+	const [pad1, pad2] = [padInput(pads[0]), padInput(pads[1])];
+	if (pad1 | pad2) sfx.start(); // gamepads send no events
 	return [
-		keysInput(held, KEYS[0] ?? {}) | padInput(pads[0]) | touch.input(),
-		keysInput(held, KEYS[1] ?? {}) | padInput(pads[1]),
+		keysInput(held, KEYS[0] ?? {}) | pad1 | touch.input(),
+		keysInput(held, KEYS[1] ?? {}) | pad2,
 	];
 }
 

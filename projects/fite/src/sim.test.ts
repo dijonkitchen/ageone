@@ -62,11 +62,33 @@ test("a punch out of range whiffs", () => {
 });
 
 test("holding away blocks a mid attack, standing or crouching", () => {
-	for (const hold of [RIGHT, RIGHT | DOWN]) {
-		const m = ready();
-		press(m, PUNCH, hold, 20, 0, hold);
-		expect(m.fighters[1].health).toBe(kame.health);
-	}
+	for (const attack of [PUNCH, KICK])
+		for (const hold of [RIGHT, RIGHT | DOWN]) {
+			const m = ready();
+			let blocks = 0;
+			for (let i = 0; i < 20; i++) {
+				step(m, [i === 0 ? attack : 0, hold]);
+				blocks += m.events.filter((e) => e.type === "block").length;
+			}
+			expect(blocks).toBe(1); // it reached them, rather than missing
+			expect(m.fighters[1].health).toBe(kame.health);
+		}
+});
+
+test("nothing hits once the round is over", () => {
+	const m = ready(60);
+	m.fighters[1].health -= 10; // so player 1 wins on time
+	m.fighters[1].meter = SPECIAL_COST;
+	press(m, 0, SPECIAL, 0);
+	while (!m.projectiles.length) step(m, [0, 0]);
+	m.clock = 1;
+	step(m, [0, 0]);
+	expect([m.phase, m.roundWinner]).toEqual(["roundOver", 0]);
+	const { health, meter } = m.fighters[0];
+	run(m, ROUND_OVER_FRAMES - 1);
+	expect(m.phase).toBe("roundOver");
+	expect([m.fighters[0].health, m.fighters[0].meter]).toEqual([health, meter]);
+	expect(m.fighters[0].action).toBe("victory");
 });
 
 test("lows must be blocked crouching, jump-ins standing", () => {

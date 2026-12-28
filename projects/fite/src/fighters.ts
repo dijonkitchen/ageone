@@ -66,7 +66,7 @@ const BASE: Record<MoveId, Move> = {
 		hitstun: 14,
 		blockstun: 9,
 		reach: 22,
-		bottom: 30,
+		bottom: 26, // low enough to reach a crouching fighter, 30 tall
 		top: 42,
 		push: 2.5,
 		height: "mid",

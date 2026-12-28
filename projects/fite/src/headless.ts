@@ -2,7 +2,7 @@
 // The harness script (harness.ts) and the tests use it; CI runs thousands of frames through it.
 
 import { Cpu, type Level } from "./cpu";
-import type { FighterDef } from "./fighters";
+import { FIGHTERS, type FighterDef } from "./fighters";
 import {
 	FPS,
 	MAX_ROUNDS,
@@ -27,6 +27,15 @@ export interface Outcome {
 	frames: number;
 	hits: number;
 	blocks: number;
+}
+
+/** The fighters of match `i`: every ordered pairing in turn, then again. */
+export function pairing(i: number): [FighterDef, FighterDef] {
+	const n = FIGHTERS.length;
+	return [
+		FIGHTERS[i % n] as FighterDef,
+		FIGHTERS[(i + Math.floor(i / n)) % n] as FighterDef,
+	];
 }
 
 // Every round can last its full clock plus the intro and round-over pauses.

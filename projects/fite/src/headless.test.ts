@@ -1,15 +1,22 @@
 import { expect, test } from "bun:test";
 import { Cpu, LEVELS, PROFILES } from "./cpu";
 import { FIGHTERS, fighter } from "./fighters";
-import { simulate } from "./headless";
+import { pairing, simulate } from "./headless";
 import { newMatch, step } from "./sim";
+
+test("25 matches in a row play every pairing, on both sides", () => {
+	const played = Array.from({ length: 25 }, (_, i) =>
+		pairing(i)
+			.map((f) => f.id)
+			.join(),
+	);
+	expect(new Set(played).size).toBe(FIGHTERS.length ** 2);
+});
 
 test("hard beats easy in most of 50 simulated matches", () => {
 	let hard = 0;
 	for (let i = 0; i < 50; i++) {
-		const a = FIGHTERS[i % FIGHTERS.length];
-		const b = FIGHTERS[(i * 3 + 1) % FIGHTERS.length];
-		if (!a || !b) throw new Error("roster");
+		const [a, b] = pairing(i);
 		// Alternate sides so neither starting position decides it.
 		const hardFirst = i % 2 === 0;
 		const o = simulate(

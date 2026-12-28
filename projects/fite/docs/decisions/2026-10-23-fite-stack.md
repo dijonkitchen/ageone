@@ -4,7 +4,7 @@
 
 2026-10-23: Proposed by Claude, implementing [SPEC-2026-09-30-fite-rebuild](../../specs/SPEC-2026-09-30-fite-rebuild.md)
 
-2026-12-27: Amended by Claude: published by the Pages workflow that fread added, after a browser test that wins a tournament with each control
+2026-12-27: Amended by Claude: published by the Pages workflow that fread added, after a browser test that wins a tournament with each control; punches now reach a crouching fighter, and nothing hits after a round ends
 
 ## Objective Context
 
@@ -47,7 +47,7 @@ That no longer holds: the spec needs a headless harness and tests in CI, which w
 - **Simulation** (`src/sim.ts`): a pure, deterministic, fixed-step model of two fighters, projectiles, and a best-of-three match with a 60-second clock.
   Inputs are bitmasks of held buttons, so people, the CPU, and tests all drive it the same way, and the same inputs always give the same match.
   Per-fighter frame data (startup, active, recovery, damage, stun, reach) comes from one base move set tuned per fighter in `src/fighters.ts`.
-  Lows must be blocked crouching and jump-ins standing; mids either way; specials need half the meter and chip through a block.
+  Lows must be blocked crouching and jump-ins standing; mids reach both stances and are blocked either way; specials need half the meter and chip through a block.
 - **CPU** (`src/cpu.ts`): returns the same input bitmask a pad would, and sees the opponent only as they were some frames ago.
   Levels change only that reaction time and how often it blocks, guards, anti-airs, attacks, and throws specials; never damage or speed.
 - **Art** (`src/sprites.ts`, `src/stage.ts`, `src/pixels.ts`): every fighter is one rig (hips, torso, head, two-joint limbs) posed by a few angles per pose and drawn with a handful of pixel primitives into a plain RGBA buffer, then outlined.

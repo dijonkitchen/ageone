@@ -81,10 +81,12 @@ test("start pauses the fight, and the CPU level is picked on the title", () => {
 	tap(g, PUNCH);
 	tap(g, PUNCH);
 	expect(g.screen).toBe("fight");
+	g.match?.events.push({ type: "hit", x: 0, y: 0 });
 	tap(g, START);
 	const frame = g.match?.frame;
 	for (let i = 0; i < 30; i++) tick(g, [0, 0]);
 	expect(g.match?.frame).toBe(frame);
+	expect(g.match?.events).toEqual([]); // or a hit just before would sound on every frame
 	tap(g, START);
 	tick(g, [0, 0]);
 	expect(g.match?.frame).toBeGreaterThan(frame ?? 0);

@@ -41,6 +41,13 @@ test("every cell of the sheet has a drawn fighter", () => {
 		}
 });
 
+test("no pose reaches into another fighter's row", () => {
+	const s = sheet();
+	for (let row = 0; row < s.height / CELL; row++)
+		for (let x = 0; x < s.width; x++)
+			expect(s.data[(row * CELL * s.width + x) * 4 + 3]).toBe(0);
+});
+
 test("PNGs round-trip", () => {
 	const p = pixels(3, 2);
 	p.data.set([

@@ -195,6 +195,7 @@ export function tick(g: Game, inputs: readonly [Input, Input]): Game {
 			const m = g.match as Match;
 			if ((pressed[0] | pressed[1]) & START) g.paused = !g.paused;
 			if (g.paused) {
+				m.events = []; // nothing happens in a paused frame
 				if (any & BACK) go(g, "title");
 				break;
 			}

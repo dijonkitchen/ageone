@@ -476,6 +476,7 @@ function endRound(m: Match): void {
 	}
 	if (winner !== "draw") m.wins[winner]++;
 	m.roundWinner = winner;
+	m.projectiles = [];
 	m.phase = "roundOver";
 	m.t = 0;
 	m.events.push({ type: "round", x: WIDTH / 2, y: 90 });
@@ -509,7 +510,7 @@ export function step(m: Match, inputs: readonly [Input, Input]): Match {
 		p.x += p.vx;
 		p.t++;
 	}
-	collide(m);
+	if (m.phase === "fight") collide(m); // the winner is settled once the round is over
 	separate(m);
 	face(m);
 	if (m.phase === "fight") {

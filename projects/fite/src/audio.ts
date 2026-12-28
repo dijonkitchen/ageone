@@ -1,5 +1,5 @@
 // Sound effects synthesized with Web Audio: short oscillator sweeps and filtered noise bursts, no sound files.
-// The context starts on the first key, touch, or click, as browsers require.
+// Browsers allow sound only after a key, tap, click, or gamepad button, and may pause it again later.
 
 import type { EventType } from "./sim";
 
@@ -38,9 +38,13 @@ export class Sfx {
 	private noise: AudioBuffer | null = null;
 	muted = false;
 
-	/** Call from a user gesture. */
+	/** Call on every key, tap, click, or gamepad button: starts sound, or resumes it where the browser paused it. */
 	start(): void {
-		if (this.ctx || typeof AudioContext === "undefined") return;
+		if (this.ctx) {
+			if (this.ctx.state !== "running") this.ctx.resume().catch(() => {});
+			return;
+		}
+		if (typeof AudioContext === "undefined") return;
 		this.ctx = new AudioContext();
 		const length = this.ctx.sampleRate;
 		this.noise = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
@@ -54,7 +58,8 @@ export class Sfx {
 
 	play(name: keyof typeof SOUNDS): void {
 		const ctx = this.ctx;
-		if (!ctx || this.muted) return;
+		// Sounds queued on a paused context would all play at once when it resumes.
+		if (ctx?.state !== "running" || this.muted) return;
 		const now = ctx.currentTime;
 		for (const v of SOUNDS[name]) {
 			const gain = ctx.createGain();
