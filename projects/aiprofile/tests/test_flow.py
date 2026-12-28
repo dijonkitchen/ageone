@@ -1,6 +1,10 @@
 """The whole flow without network or model calls: sign-in, ingest, synthesis, accept, public page."""
 
 import json
+import os
+import subprocess
+import sys
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,9 +18,11 @@ from django.contrib.auth.models import User
 from django.contrib.messages.middleware import MessageMiddleware
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.contrib.sites.models import Site
+from django.db import IntegrityError, transaction
 from django.http import HttpRequest, HttpResponse
 from django.test import Client, RequestFactory
 from django.urls import reverse
+from django.utils import timezone
 
 from aiprofile import github, jobs, synth
 from aiprofile.models import (
@@ -52,14 +58,25 @@ REPOS = [
         "description": None,
     },
 ]
+# Push payloads as GitHub documents them now: no list of commits.
 EVENTS = [
     {
         "type": "PushEvent",
         "repo": {"name": "ada/engine"},
-        "payload": {"commits": [{}, {}, {}]},
+        "payload": {"push_id": 2, "ref": "refs/heads/main", "head": "b", "before": "a"},
+        "created_at": "2026-12-01T09:00:00Z",
     },
-    {"type": "PushEvent", "repo": {"name": "ada/engine"}, "payload": {"commits": [{}]}},
-    {"type": "WatchEvent", "repo": {"name": "x/y"}},
+    {
+        "type": "PushEvent",
+        "repo": {"name": "ada/engine"},
+        "payload": {"push_id": 1, "ref": "refs/heads/main", "head": "a", "before": "0"},
+        "created_at": "2026-11-30T09:00:00Z",
+    },
+    {
+        "type": "WatchEvent",
+        "repo": {"name": "x/y"},
+        "created_at": "2026-11-29T09:00:00Z",
+    },
 ]
 
 
@@ -71,6 +88,17 @@ def fake_fetch(url: str) -> Any:
     if "/user/" in url:
         return {"login": "ada"}
     return EVENTS if "/events/" in url else REPOS
+
+
+def fetch_describing(description: str) -> github.Fetch:
+    """GitHub after ada/engine's description became this."""
+    repos = [{**REPOS[0], "description": description}, *REPOS[1:]]
+    return lambda url: repos if "/repos" in url else fake_fetch(url)
+
+
+def time_passes(monkeypatch: pytest.MonkeyPatch, by: timedelta) -> None:
+    later = timezone.now() + by
+    monkeypatch.setattr(timezone, "now", lambda: later)
 
 
 def make_user(name: str = "ada") -> User:
@@ -203,9 +231,44 @@ def test_ingest_dedupes_by_source_and_key() -> None:
     assert ("github-repo", "ada/forked") not in keys  # forks are not the worker's work
     assert ("github-language", "Python") in keys
     assert ("github-contribution", "ada/engine") in keys
-    assert Evidence.objects.get(
-        user=user, source="github-contribution"
-    ).text.startswith("Pushed 4 recent")
+
+
+def test_a_push_is_evidence_without_a_commit_list() -> None:
+    """GitHub no longer sends the commits of a push, so counting them says 0."""
+    user = make_user()
+    github.ingest(user, "ada", fake_fetch)
+    pushed = Evidence.objects.get(user=user, source="github-contribution")
+    assert pushed.text == "Pushed to ada/engine in December 2026"
+
+
+def test_a_refresh_never_changes_evidence_a_claim_cites() -> None:
+    user = make_user()
+    github.ingest(user, "ada", fake_fetch)
+    engine = Evidence.objects.get(user=user, source="github-repo", key="ada/engine")
+    patch = jobs.propose_patch(
+        user.profile, lambda m: claims_json("Builds a tiny engine", [engine.id])
+    )
+    assert patch is not None
+    client = Client()
+    client.force_login(user)
+    client.post(reverse("decide", args=[patch.id, "accept"]))
+
+    github.ingest(user, "ada", fetch_describing("A casino"))
+    claim = Claim.objects.get(patch__status=PatchStatus.ACCEPTED)
+    assert "A tiny engine" in claim.evidence.get().text
+
+    # The changed fact is offered as evidence of its own; changing it back offers nothing.
+    prompts: list[str] = []
+
+    def chat(messages: list[dict[str, str]]) -> str:
+        prompts.append(messages[0]["content"])
+        return ""
+
+    jobs.propose_patch(user.profile, chat)
+    github.ingest(user, "ada", fake_fetch)
+    jobs.propose_patch(user.profile, chat)
+    assert "A casino" in prompts[0] and "A tiny engine" not in prompts[0]
+    assert "A casino" not in prompts[1] and "A tiny engine" not in prompts[1]
 
 
 def test_claim_without_evidence_is_dropped() -> None:
@@ -379,6 +442,76 @@ def test_failed_job_records_error() -> None:
     job.refresh_from_db()
     assert job.status == JobStatus.FAILED and "rate limited" in job.error
     assert jobs.next_job() is None
+
+
+def test_an_interrupted_refresh_fails_so_it_can_be_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A worker that stops halfway never reports back."""
+    Job.objects.create(user=make_user())
+    job = jobs.next_job()
+    assert job is not None
+    assert jobs.next_job() is None
+    job.refresh_from_db()
+    assert job.status == JobStatus.RUNNING
+
+    time_passes(monkeypatch, timedelta(hours=1))
+    assert jobs.next_job() is None
+    job.refresh_from_db()
+    assert job.status == JobStatus.FAILED and "refresh again" in job.error
+
+
+def test_repeated_refresh_clicks_ask_github_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = make_user()
+    client = Client()
+    client.force_login(user)
+    for _ in range(3):
+        client.post(reverse("refresh"))
+    assert Job.objects.count() == 1
+
+    # Neither a failed refresh nor a finished one can be repeated at once.
+    Job.objects.update(status=JobStatus.FAILED)
+    page = client.post(reverse("refresh"), follow=True).content.decode()
+    assert Job.objects.count() == 1
+    assert "refresh again" in page
+
+    time_passes(monkeypatch, timedelta(hours=1))
+    client.post(reverse("refresh"))
+    assert Job.objects.count() == 2
+
+    # One still waiting its turn blocks another, however long ago it was asked for.
+    time_passes(monkeypatch, timedelta(hours=1))
+    client.post(reverse("refresh"))
+    assert Job.objects.count() == 2
+
+
+def test_two_refreshes_at_the_same_moment_become_one() -> None:
+    user = make_user()
+    Job.objects.create(user=user)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Job.objects.create(user=user)
+    Job.objects.create(user=make_user("bob"))
+
+
+def load_settings(**env: str) -> "subprocess.CompletedProcess[str]":
+    """The settings a fresh process starts with, given only these AIPROFILE_ variables."""
+    kept = {k: v for k, v in os.environ.items() if not k.startswith("AIPROFILE_")}
+    return subprocess.run(
+        [sys.executable, "-c", "from aiprofile import settings; print(settings.DEBUG)"],
+        env={**kept, "PYTHONPATH": str(Path(__file__).parent.parent / "src"), **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_unset_settings_never_mean_debug_or_a_known_secret() -> None:
+    missing = load_settings()
+    assert missing.returncode != 0 and "AIPROFILE_SECRET_KEY" in missing.stderr
+    assert load_settings(AIPROFILE_SECRET_KEY="x").stdout == "False\n"
+    assert load_settings(AIPROFILE_DEBUG="1").stdout == "True\n"
 
 
 def test_anonymous_is_sent_to_sign_in() -> None:
