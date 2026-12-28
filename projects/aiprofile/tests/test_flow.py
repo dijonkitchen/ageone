@@ -525,13 +525,9 @@ def test_two_refreshes_at_the_same_moment_become_one() -> None:
 def load_settings(**env: str) -> "subprocess.CompletedProcess[str]":
     """The settings a fresh process starts with, given only these AIPROFILE_ variables."""
     kept = {k: v for k, v in os.environ.items() if not k.startswith("AIPROFILE_")}
+    show = "print(s.DEBUG, s.SESSION_COOKIE_SECURE, s.CSRF_COOKIE_SECURE)"
     return subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "from aiprofile.settings import *; print(DEBUG, "
-            "SESSION_COOKIE_SECURE, CSRF_COOKIE_SECURE)",
-        ],
+        [sys.executable, "-c", f"from aiprofile import settings as s; {show}"],
         env={**kept, "PYTHONPATH": str(Path(__file__).parent.parent / "src"), **env},
         capture_output=True,
         text=True,
