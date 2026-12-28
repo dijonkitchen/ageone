@@ -1,3 +1,4 @@
+import pytest
 import synthetic
 
 from screener import pipeline, store
@@ -27,6 +28,7 @@ class FakeSec:
         return synthetic.build()[0]
 
 
+@pytest.mark.criteria("FUN-5")
 def test_second_refresh_only_checks_for_changes():
     con = store.connect(":memory:")
     sec = FakeSec()

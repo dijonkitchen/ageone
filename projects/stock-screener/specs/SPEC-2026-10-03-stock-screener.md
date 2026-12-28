@@ -14,6 +14,7 @@ A stock screener for US-listed companies that pulls the latest public filing dat
   Each company records the accession number and filing date of the latest filing used, so every number traces back to a filing.
 - **Annual series**: for each company, one value per fiscal year per line item, from OpenBB's standardized annual statements.
   - When a later filing restates a year, the latest filed value wins by default; an option uses OpenBB's point-in-time mode to keep the value as first reported, to avoid look-ahead in backtests.
+  - When a year's total revenue contradicts its own income statement and contract revenue fits it, contract revenue is used and labelled so.
   - Where a metric needs a line item the standardized statements don't have, a small mapping file (line item to an ordered list of XBRL tags, read from Company Facts) fills the gap; it stays data, not code.
   - Values reported in other currencies (20-F, 40-F filers) keep their currency and are flagged; no FX conversion for now.
   - A missing year stays missing; nothing is interpolated beyond what OpenBB derives and labels as derived.
@@ -27,7 +28,7 @@ A stock screener for US-listed companies that pulls the latest public filing dat
 - **Growth and consistency** over a chosen window (5, 10, or all available years, default 10):
   - Compound annual growth rate (CAGR) of each per-share series, such as 10-year BVPS growth.
     A start or end value at or below zero has no CAGR and is marked so, rather than giving a misleading number.
-  - Consistency: the number of years the value grew, the longest growth streak, the standard deviation of yearly growth, and the R² of a log-linear fit, so steady compounders stand out from lucky endpoints.
+  - Consistency: the number of years the value grew, the longest growth streak, the median and standard deviation of yearly growth, and the R² of a log-linear fit, so steady compounders stand out from lucky endpoints.
   - Averages and medians of each ratio over the window, such as 10-year average ROE.
 - **Screening**:
   - Filter by any metric with thresholds (such as 10-year BVPS CAGR ≥ 10% and debt to equity ≤ 0.5), by minimum years of data, and by exchange, SIC industry, and fiscal year end recency (to drop companies that stopped filing).
@@ -59,7 +60,8 @@ A stock screener for US-listed companies that pulls the latest public filing dat
 - Years before XBRL (pre-2009), which would mean parsing HTML or text filings.
 - Stock prices and price-based ratios (P/E, P/B, dividend yield, earnings yield), since the SEC doesn't publish prices.
   [SPEC-2026-10-03-portfolio-kelly](SPEC-2026-10-03-portfolio-kelly.md) adds them; the metric definitions file leaves room for price inputs.
-- Quarterly or trailing-twelve-month series (OpenBB has them; screening on them can come later), FX conversion, alerts, and backtesting.
+- Quarterly or trailing-twelve-month series (OpenBB has them; screening on them can come later), FX conversion, and alerts.
+- Backtesting, valuation, and options, which [SPEC-2026-09-30-roi-rebuild](SPEC-2026-09-30-roi-rebuild.md) adds.
 - Our own XBRL-to-statement normalization, which OpenBB already does.
 
 ## Definition of done

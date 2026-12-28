@@ -42,9 +42,11 @@ A major bump is merged only after its release notes show nothing in this repo br
 Use Dependabot, configured in [`.github/dependabot.yml`](../../.github/dependabot.yml), on a weekly schedule.
 
 - `github-actions` for the workflows, titled `ci(deps): ...`.
-- `uv` for each project with a `uv.lock` (`mle-lab`, `stock-screener`), titled `chore(deps): ...` or `chore(deps-dev): ...`.
+- `uv` for each project with a `uv.lock`, and for the two eval folders that have one (`evals/harbor` and `evals/mlflow`), titled `chore(deps): ...` or `chore(deps-dev): ...`.
+  The config lists each folder by name, so a new project's pull request adds its own; `skills/prompt-injection-prevention/uv.lock` isn't listed yet (checked 2026-12-24).
 - The project template (`projects/_template/`) is left out: it has no lock files and its `package.json` name is a placeholder.
-- Nix and devenv inputs are left out: Dependabot doesn't support them.
+- Nix and devenv inputs are left out: Dependabot updates `flake.lock` ([since April 2026](https://github.blog/changelog/2026-04-07-dependabot-version-updates-now-support-the-nix-ecosystem/)), but not the `devenv.lock` this repo uses.
+  Those pins are meant to move by the weekly `make update` in [Reproducible Environment](2026-09-26-reproducible-environment.md), which nothing runs yet (checked 2026-12-24).
 
 A weekly scheduled Claude task does the sweep and reports back in the project thread.
 
