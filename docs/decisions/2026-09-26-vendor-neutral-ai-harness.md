@@ -4,6 +4,8 @@
 
 2026-09-26: Proposed by Claude, at JC's request
 
+2026-09-26: Accepted by JC, who merged it ([#4](https://github.com/dijonkitchen/ageone/pull/4))
+
 2026-09-26: Amended by Claude, at JC's request: checked against pi's current docs.
 Fixed the repo link and where pi reads model config, added web search and open-weight data privacy, and noted OpenAI models on Bedrock.
 
@@ -28,6 +30,8 @@ Fixed the repo link and where pi reads model config, added web search and open-w
 2026-11-23: Amended by Claude, while implementing [SPEC-2026-09-27-eval-benchmark-pages](../../specs/SPEC-2026-09-27-eval-benchmark-pages.md): the [harness experiment](../../experiments/harnesses/README.md) backs pi over Claude Code on our tasks (the same pass rate at 40% of the cost per passed task); see Key Results.
 
 2026-12-06: Amended by Claude, while implementing [SPEC-2026-12-06-freehand-crossover](../../specs/SPEC-2026-12-06-freehand-crossover.md): Microsoft's Freehand runs as an eval harness, and the [Freehand crossover experiment](../../experiments/freehand-crossover/README.md) finds it tied with pi on every rung of models and efforts run, so pi stays on every role, and pi's reasoning effort now reaches GPT models on Vercel; see Key Results.
+
+2026-12-24: Amended by Claude, at JC's request: OpenRouter as the default, the table of starting models, the script as eval runner, and the devenv sandbox are cut to a pointer to what replaced each one.
 
 ## Objective Context
 
@@ -84,17 +88,12 @@ Alternative kept warm: [OpenCode](https://opencode.ai), the most popular provide
 Because prompts and instructions live in `AGENTS.md`, `specs/`, and `docs/decisions/`, switching harness is a config change.
 Claude Code, Codex CLI, and Gemini CLI stay in use as vendor-specific comparison points, not as the default.
 
-### 2. Model access: OpenRouter by default, direct when needed
+### 2. Model access: one gateway, direct when needed
 
-- Default to [OpenRouter](https://openrouter.ai) through pi's built-in `openrouter` provider (`OPENROUTER_API_KEY`).
-  One key and one bill for every frontier closed family (Claude, GPT, Gemini, Grok) and the largest open-weight catalog, with fallbacks across hosts.
-  That covers every role, including a `judge` from a different vendor than the model under test.
-- Privacy is set once, account-wide: zero data retention on, and the Chinese labs' first-party endpoints on the ignored providers list (section 6).
-- Costs: a 5.5% fee on credit purchases, and one extra hop.
-  Remove the fee on heavy models by bringing your own provider key (BYOK: first 1M requests a month free, then 5%).
-- Go direct to a vendor's API when a native feature matters that the gateway does not pass through yet (new betas, batch APIs), or when measured spend makes the fee worth removing.
-  Vercel AI Gateway (no markup, similar catalog, built into pi) is the fallback gateway; LiteLLM if data must stay on our infrastructure.
-- Not AWS Bedrock: OpenRouter already covers its catalog (Claude, GPT, open-weight) plus Gemini, without an AWS account.
+- Every role reaches its model through one gateway, set in [`harness/models.json`](../../harness/models.json): Vercel AI Gateway by default, with OpenRouter one setting away.
+  [Model Gateway](2026-11-12-model-gateway.md) replaced this section's first choice, OpenRouter, and holds the comparison, the fees, and the privacy settings.
+- Go direct to a vendor's API when a native feature matters that the gateway does not pass through yet (new betas, batch APIs).
+- Not AWS Bedrock as our own access: a gateway already covers its catalog without an AWS account.
   Revisit only if AWS billing, IAM, or compliance becomes a requirement.
 
 ### 3. Model roles config
@@ -103,12 +102,14 @@ One checked-in, harness-neutral file (`harness/models.json`) maps roles to exact
 pi has no roles and reads `models.json` only from the user-level agent directory, so: the `default` role is mirrored into project `.pi/settings.json` (`defaultProvider`, `defaultModel`), and scripts and the eval runner pass the other roles with `pi --model <provider/model>`.
 A second harness gets the same file.
 
-| Role | Purpose | Starting value (re-evaluate with evals) |
-|------|---------|------------------------------------------|
-| `default` | everyday agentic work | current-generation mid tier, such as `anthropic/claude-sonnet-5` |
-| `cheap` | subagents, bulk, drafts | small tier or best open-weight model that passes the eval, such as `google/gemini-3.8-flash` |
-| `frontier` | hard tasks, escalation on failure | current top tier, such as `anthropic/claude-opus-5.5` |
-| `judge` | LLM grader in evals | a different vendor from the model under test where possible, such as `openai/gpt-6-sol` |
+| Role | Purpose |
+|------|---------|
+| `default` | everyday agentic work |
+| `cheap` | subagents, bulk, drafts |
+| `frontier` | hard tasks, escalation on failure |
+| `judge` | LLM grader in evals, from a different vendor than the model under test where possible |
+
+The models are in `harness/models.json`, and why each holds its role is in [Model Roles](2026-12-24-model-roles.md).
 
 Rules: pin exact IDs and versions in evals; prompt caching on for every role; effort tuned per role, measuring the newest model at lower effort before reaching for an older model at high effort; task budgets and max turns set on every unattended run.
 
@@ -126,9 +127,8 @@ Without them "cheaper" and "better" are guesses.
   Assert the served model on every call.
 - Runner: `evals/run` drives pi in JSON or RPC mode with a fresh sandbox per case.
   The harness is a setting: pi first, and other harnesses (Claude Code, OpenCode) through their own print or JSON modes, each behind a small adapter that returns the same metrics.
-  A `direct` mode calls the model through OpenRouter with no harness and no tools, for single-call cases such as reading or writing a data format.
-  Start with a script; adopt Inspect AI or promptfoo once cases outgrow it.
-  Both compare providers side by side and record cost and latency.
+  A `direct` mode calls the model through the gateway with no harness and no tools, for single-call cases such as reading or writing a data format.
+  It began as a script; since December 2026 [Harbor](2026-11-29-harbor-eval-runner.md) runs the agent cases behind it.
 - Before trusting numbers: run the reference solutions (should pass) and a null baseline (should fail) through the grader.
 - Trigger: every model change, prompt or `AGENTS.md` change, harness upgrade, and a monthly sweep of newly released models.
   Results are committed under `evals/results/` so the table in this record can be updated with evidence.
@@ -153,7 +153,8 @@ Risk comes from the host's terms, not the model's origin.
 
 - Do not use the labs' own first-party APIs (DeepSeek, Moonshot/Kimi, Zhipu/Z.AI, MiniMax, Alibaba Qwen) for this repo's work, even though pi lists several as built-in providers.
   Don't store their keys.
-- OpenRouter serves each open-weight model from many hosts.
+- A gateway serves each open-weight model from many hosts.
+  What follows was written for OpenRouter and holds when it is the active gateway; on Vercel, zero data retention and the allowlist go with each request ([Model Gateway](2026-11-12-model-gateway.md#privacy-on-vercel)).
   For Chinese-lab models that list includes the labs themselves and other China-based clouds (for example Alibaba, Baidu, SiliconFlow, StreamLake on DeepSeek V4, GLM 5.3, and Kimi K3 in September 2026), next to US hosts (Fireworks, Together, DeepInfra, Parasail, Baseten, CoreWeave, Modal) serving the same weights at the same or near price.
 - Use an allowlist, not a blocklist: new hosts appear often and ownership is not always clear.
   Per model, pi sends OpenRouter routing fields through `openRouterRouting`: `only` set to the trusted US and EU hosts, `zdr: true`, and `data_collection: "deny"`.
@@ -177,7 +178,7 @@ When quality matters, time does not, and cost does, in this order:
    Caches are model-scoped, so a cascade forfeits cache reuse across its models.
 4. Off-peak and batch pricing for parallel work: Anthropic Message Batches and OpenAI Batch run at half price, and OpenRouter lists `:batch` variants for some open-weight models; OpenAI Flex is a slower synchronous tier at a discount that fits an agent loop directly.
    Batch fits "run N tasks overnight", not a single long interactive loop, unless the harness can wait on each step.
-5. Open-weight models (DeepSeek, Qwen, Kimi, GLM, Llama) through OpenRouter with the host allowlist and ZDR (section 6) as the `cheap` role, once they pass the eval on our tasks.
+5. Open-weight models (DeepSeek, Qwen, Kimi, GLM, Llama) through the gateway with the host allowlist and ZDR (section 6) as the `cheap` role, once they pass the eval on our tasks.
 6. Task budgets and a max-turn cap on every unattended run so a stuck loop cannot spend unbounded money.
 
 ### 8. Implementation notes
@@ -195,7 +196,7 @@ When quality matters, time does not, and cost does, in this order:
 ### High-level C4(context/container/component/code) diagram
 
 ```
-person / CI ──> harness (pi) ──> pi-ai ──> OpenRouter (default: Claude, GPT, Gemini; ZDR)
+person / CI ──> harness (pi) ──> pi-ai ──> active gateway (Vercel by default: Claude, GPT, Gemini; ZDR)
                    │                  │          └──> allowlisted US/EU hosts for open-weight models
                    │                  └──> vendor APIs direct, when a native feature needs it
                    ├── reads AGENTS.md, specs/, docs/decisions/, .pi/settings.json, harness/models.json
@@ -207,8 +208,8 @@ person / CI ──> harness (pi) ──> pi-ai ──> OpenRouter (default: Clau
 
 - pi over OpenCode: less surface, easier to inspect and script, cheaper per task; weaker IDE and UI story.
   Mitigation: prompts are harness-neutral, so switching costs a config file.
-- OpenRouter over direct APIs by default: one key, one bill, every model, account-wide privacy settings; costs a 5.5% fee, a hop, and native features can lag.
-  Mitigation: BYOK for heavy models, go direct for features the gateway lacks, Vercel AI Gateway as a no-markup fallback.
+- One gateway over direct APIs by default: one key, one bill, every model; costs a hop, and native features can lag.
+  Mitigation: go direct for features the gateway lacks.
 - No Bedrock: one fewer account and bill; loses AWS-native IAM and billing.
   Mitigation: add it back as a provider if AWS becomes a requirement; pi supports it.
 - Host allowlist over blocklist for open-weight models: safe as new hosts appear; can miss the cheapest host.
@@ -226,13 +227,13 @@ person / CI ──> harness (pi) ──> pi-ai ──> OpenRouter (default: Clau
 ### Dependencies
 
 Node.js 22.19+ for pi, from the pinned devenv environment ([Reproducible Environment](2026-09-26-reproducible-environment.md)).
-An OpenRouter key, plus vendor keys only where we go direct.
+The active gateway's key, plus vendor keys only where we go direct.
 A search API key for the web search extension.
-A sandbox (container) for eval runs, built with `devenv container build`.
+Docker, for the containers Harbor runs the agent cases in.
 
 ### Interfaces
 
-- `harness/models.json`: role to model mapping, OpenRouter privacy and host allowlist, pinned harness versions.
+- `harness/models.json`: role to model mapping, each gateway's privacy settings and host allowlist, pinned harness versions.
 - `harness/web-search.json`: web search settings; `harness/sync` mirrors both files into pi's config.
 - `.pi/settings.json`: pi's default model (the `default` role) and package list (web search).
 - `evals/cases/<id>/` (`case.json`, `setup.sh`, `check.sh`, `reference.sh`), `evals/run`, `evals/report`, `evals/results/*.jsonl`.

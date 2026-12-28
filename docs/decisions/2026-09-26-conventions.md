@@ -24,6 +24,8 @@
 
 2026-10-08: Amended by Claude, at JC's request: add a `Dropped (<reason>)` status for specs a decision ruled out, so they stay listed instead of being deleted.
 
+2026-12-25: Amended by Claude, at JC's request: a CI check fails a change to a project's code that leaves its specs and decision records unchanged without a reason.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -120,6 +122,9 @@ Types: `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `rever
 Pull requests are squash merged, so the pull request title becomes the commit subject on `main`.
 Pull request titles follow the same format as commits, such as `docs: add a spec for eval and benchmark pages`, and are updated if the change's scope shifts before merge.
 The [PR title workflow](../../.github/workflows/pr-title.yml) fails a pull request whose title doesn't match; it is the source of truth for the pattern.
+
+A change to a project's code updates one of that project's specs or decision records in the same pull request, or says why neither needs to change on its own line in a commit message: `Spec-Unchanged: <reason>`.
+[`projects/spec-check`](../../projects/spec-check) fails it otherwise, locally and in CI ([SPEC-2026-12-24-spec-code-check](../../specs/SPEC-2026-12-24-spec-code-check.md)).
 
 Commit messages hold the detail for the long term: what changed and why.
 Pull request descriptions stay light: a few lines on the goal and how to verify it, pointing to the commits, specs, and decision records instead of repeating them.
