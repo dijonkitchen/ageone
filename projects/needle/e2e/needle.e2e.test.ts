@@ -100,6 +100,36 @@ for (const keeps of [true, false])
 		);
 	});
 
+test("a slow check from before the browser agreed doesn't bring the warning back", async () => {
+	await fresh();
+	await askQuestion("A first note");
+	await context.addInitScript(() => {
+		const tab = window as unknown as { release: () => void };
+		const slow = new Promise<void>((resolve) => {
+			tab.release = resolve;
+		});
+		let kept = false;
+		let checks = 0;
+		StorageManager.prototype.persisted = async () => {
+			const answer = kept;
+			if (!checks++) await slow;
+			return answer;
+		};
+		StorageManager.prototype.persist = async () => {
+			kept = true;
+			return true;
+		};
+	});
+	await page.reload();
+	await page.waitForSelector("#notes li");
+	await askQuestion("A second note");
+	await page.evaluate(() =>
+		(window as unknown as { release: () => void }).release(),
+	);
+	await page.waitForTimeout(500);
+	expect(await page.locator("#at-risk").isVisible()).toBe(false);
+});
+
 test("notes the browser may clear are pointed out when the app opens", async () => {
 	await fresh();
 	await context.addInitScript(() => {

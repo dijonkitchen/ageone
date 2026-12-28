@@ -42,20 +42,31 @@ async function load(): Promise<store.State> {
 	});
 }
 
+async function write(json: string): Promise<void> {
+	const db = await idb();
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction("kv", "readwrite");
+		tx.objectStore("kv").put(json, "state");
+		tx.oncomplete = () => resolve();
+		tx.onabort = () => reject(tx.error); // any failure ends here, such as a full disk
+	});
+}
+
 let saving: Promise<void> = Promise.resolve();
+/** Whether the last write worked. Each one holds the whole state, so a later one makes up for a failure. */
+let saved = true;
 function save(): void {
 	const json = store.serialize(state);
-	saving = saving.then(
-		async () =>
-			new Promise<void>((resolve) => {
-				idb().then((db) => {
-					const tx = db.transaction("kv", "readwrite");
-					tx.objectStore("kv").put(json, "state");
-					tx.oncomplete = () => resolve();
-					tx.onerror = () => resolve();
-				});
-			}),
-	);
+	saving = saving
+		.then(() => write(json))
+		.then(
+			() => {
+				saved = true;
+			},
+			() => {
+				saved = false;
+			},
+		);
 }
 
 function update(next: store.State): void {
@@ -676,6 +687,7 @@ function followUpdates(): void {
 			await last;
 		} while (last !== saving);
 		const busy =
+			!saved ||
 			current.item ||
 			current.menu ||
 			current.settings ||

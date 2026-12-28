@@ -103,10 +103,12 @@ async function main() {
 	await renderList();
 
 	// A device short on space may clear this page's storage, notes included, unless the browser agreed to keep it.
+	let latestRisk = 0; // as in renderList, only the latest check may answer
 	const showRisk = async () => {
+		const check = ++latestRisk;
 		const kept = await navigator.storage.persisted();
 		const saved = (await vault.list()).some((p) => p.startsWith("research/"));
-		$("at-risk").hidden = kept || !saved;
+		if (check === latestRisk) $("at-risk").hidden = kept || !saved;
 	};
 	showRisk();
 	// Asked once a visit, with the first question: Firefox shows a prompt, which the answer doesn't wait for.

@@ -528,6 +528,28 @@ async function run(): Promise<void> {
 		"the last change was kept",
 	);
 
+	// nor a change that couldn't be saved, here because the disk is full,
+	await evaluate(
+		`window.put = IDBObjectStore.prototype.put;
+		IDBObjectStore.prototype.put = () => { throw new DOMException("full", "QuotaExceededError"); };
+		document.querySelector('#unread-only').click()`,
+	);
+	await updated("fread, full disk release");
+	check(
+		(await title()) === "fread, fifth release",
+		"an update waits for a change that couldn't be saved",
+	);
+	await evaluate(
+		`IDBObjectStore.prototype.put = window.put;
+		document.querySelector('#unread-only').click()`,
+	);
+	await comeBack();
+	await until(
+		"the update shows once it could",
+		async () => (await title()) === "fread, full disk release",
+	);
+	await until("its articles show", ready);
+
 	// and an update that takes over while the app is still opening isn't missed.
 	const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", {
 		source: slow(`new Promise((done) => {
