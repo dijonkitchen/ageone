@@ -66,14 +66,15 @@ const chrome = Bun.spawn(
 		`--user-data-dir=${profile}`,
 		"about:blank",
 	],
-	{ stdout: "ignore", stderr: "ignore" },
+	{ stdout: "ignore", stderr: Bun.file(join(profile, "stderr.txt")) },
 );
 
 async function until<T>(
 	what: string,
 	probe: () => T | Promise<T>,
+	seconds = 15,
 ): Promise<NonNullable<T>> {
-	for (let i = 0; i < 150; i++) {
+	for (let i = 0; i < seconds * 10; i++) {
 		const value = await probe();
 		if (value) return value as NonNullable<T>;
 		await Bun.sleep(100);
@@ -83,9 +84,19 @@ async function until<T>(
 
 async function run(): Promise<void> {
 	const portFile = join(profile, "DevToolsActivePort");
+	// A busy CI machine can take far longer than 15 seconds to start Chrome for the first time.
 	const port = await until(
 		"Chrome starts",
-		() => existsSync(portFile) && readFileSync(portFile, "utf8").split("\n")[0],
+		() => {
+			if (chrome.exitCode !== null)
+				throw new Error(
+					`Chrome stopped: ${readFileSync(join(profile, "stderr.txt"), "utf8")}`,
+				);
+			return (
+				existsSync(portFile) && readFileSync(portFile, "utf8").split("\n")[0]
+			);
+		},
+		60,
 	);
 	const target = (await until("Chrome opens a tab", async () => {
 		const response = await fetch(`http://127.0.0.1:${port}/json/list`);
@@ -190,18 +201,21 @@ async function run(): Promise<void> {
 	check(!errors.length, `the console shows no errors ${errors}`);
 
 	// An iPhone's size: the articles get the screen, and everything else is behind the menu button.
-	await send("Emulation.setDeviceMetricsOverride", {
-		width: 390,
-		height: 844,
-		deviceScaleFactor: 3,
-		mobile: true,
-	});
+	const phone = (height: number) =>
+		send("Emulation.setDeviceMetricsOverride", {
+			width: 390,
+			height,
+			deviceScaleFactor: 3,
+			mobile: true,
+		});
+	await phone(844);
 	await send("Emulation.setTouchEmulationEnabled", { enabled: true });
 	const visible = (selector: string) =>
 		evaluate(
 			`document.querySelector(${JSON.stringify(selector)}).checkVisibility()`,
 		);
 	await evaluate("document.querySelector('.back').click()");
+	await until("Back returns to the list", () => visible("#articles"));
 	const top = await evaluate(
 		"document.querySelector('#items').getBoundingClientRect().top",
 	);
@@ -211,7 +225,7 @@ async function run(): Promise<void> {
 	);
 	const add = async (url: string) => {
 		await evaluate("document.querySelector('#menu').click()");
-		check(await visible("#feed-menu"), "the menu button opens the menu");
+		await until("the menu button opens the menu", () => visible("#feed-menu"));
 		await evaluate(
 			`document.querySelector('#add-url').value = ${JSON.stringify(url)};
 			document.querySelector('#add').requestSubmit()`,
@@ -242,6 +256,119 @@ async function run(): Promise<void> {
 		)) === true,
 		"a web page's address leads to its feed, and nothing is wider than the phone",
 	);
+	// Going back in the browser, as an iPhone's edge swipe and Android's back do, closes what is on top.
+	const goBack = () => evaluate("history.back()");
+	const entries = await evaluate("history.length");
+	for (let round = 0; round < 3; round++) {
+		await evaluate(
+			"document.querySelector('#articles').scrollTop = 40, document.querySelectorAll('#items button.item')[1].click()",
+		);
+		check(await visible("#reader"), "an article opens");
+		await evaluate("document.querySelector('.content').dataset.same = 'yes'");
+		await evaluate("document.querySelector('#menu').click()");
+		check(await visible("#feed-menu"), "the menu opens over it");
+		await evaluate("document.querySelector('#open-settings').click()");
+		check(await visible("#settings"), "settings open over the menu");
+		await goBack();
+		await until(
+			"going back closes settings",
+			async () =>
+				!(await visible("#settings")) && (await visible("#feed-menu")),
+		);
+		await goBack();
+		await until("then the menu", () => visible("#reader"));
+		check(
+			await evaluate("document.querySelector('.content').dataset.same"),
+			"the article under the menu is left as it was, images included",
+		);
+		await goBack();
+		await until("then the article", () => visible("#articles"));
+		check(
+			(await evaluate("history.state.depth")) === 0 &&
+				(await evaluate("document.querySelector('#articles').scrollTop")) ===
+					(await evaluate(
+						"Math.min(40, document.querySelector('#articles').scrollHeight - document.querySelector('#articles').clientHeight)",
+					)),
+			"going back ends at the list, scrolled as it was",
+		);
+	}
+	// Taps that come before the browser has finished going back.
+	await evaluate(
+		`document.querySelector('#items button.item').click();
+		document.querySelector('#menu').click();
+		document.querySelector('#menu').click();
+		document.querySelector('#feeds li:nth-child(2) button').click()`,
+	);
+	await until("picking a feed while the menu closes over an article", () =>
+		evaluate(
+			"history.state.depth === 0 && history.state.feed && !history.state.item",
+		),
+	);
+	check(await visible("#articles"), "a feed picked in a hurry lists it");
+	await evaluate(
+		`document.querySelector('#items button.item').click();
+		document.querySelector('#feeds button').click();
+		document.querySelector('#menu').click();
+		document.querySelector('#menu').click()`,
+	);
+	await until("the menu opens after the list", () => visible("#feed-menu"));
+	await goBack();
+	await until("one step back closes it", () => visible("#articles"));
+	check(
+		(await evaluate("history.state.depth")) === 0,
+		"a double tap opens the menu once",
+	);
+	check(
+		(await evaluate("history.length")) <= entries + 3,
+		"opening and closing doesn't pile up history",
+	);
+	// Only Save saves: not Cancel, and not going back.
+	const draft = async (text: string, leave: string) => {
+		await evaluate(
+			`document.querySelector('#open-settings').click();
+			document.querySelector('#proxy').value = ${JSON.stringify(text)};
+			${leave}`,
+		);
+		await until("settings close", async () => !(await visible("#settings")));
+		await until("the list is back", () =>
+			evaluate("history.state.depth === 0"),
+		);
+		await evaluate("document.querySelector('#open-settings').click()");
+		const kept = await evaluate("document.querySelector('#proxy').value");
+		await goBack();
+		await until("settings close", async () => !(await visible("#settings")));
+		return kept;
+	};
+	const save = "document.querySelector('#settings button[value=save]').click()";
+	check(
+		(await draft("a", "history.back()")) === "" &&
+			(await draft(
+				"b",
+				"document.querySelector('#cancel-settings').click()",
+			)) === "",
+		"going back and Cancel drop what was typed in settings",
+	);
+	check(
+		(await draft("https://p.example/", save)) === "https://p.example/" &&
+			(await draft("", save)) === "",
+		"Save keeps it",
+	);
+	// iOS reloads pages it dropped to save memory; the way back still leads to the same spot.
+	await phone(300);
+	await evaluate(
+		"document.querySelector('#articles').scrollTop = 100, document.querySelectorAll('#items button.item')[2].click(), window.beforeReload = true",
+	);
+	await send("Page.reload");
+	await until("a reload comes back to the article", () =>
+		evaluate(
+			"!window.beforeReload && !!document.querySelector('#reader h1')",
+		).catch(() => false),
+	);
+	await goBack();
+	await until("and then to the list", () => visible("#articles"));
+	const spot = await evaluate("document.querySelector('#articles').scrollTop");
+	check(spot === 100, `after a reload, the list is where it was: ${spot}`);
+	await phone(844);
 	const saved = await evaluate(
 		"document.querySelector('#feeds button').click(), [...document.querySelectorAll('#items .item-title')].map((n) => n.textContent)",
 	);

@@ -9,10 +9,15 @@ import { ROLES, summarize } from "./summarize";
 
 const DB = "fread";
 let state = store.emptyState();
-let current: { feed: string | null; item: string | null } = {
-	feed: null,
-	item: null,
-};
+/** What is on screen: a feed's articles (or all), and at most an open article, the phone menu, and settings on top. */
+interface View {
+	feed: string | null;
+	item: string | null;
+	menu: boolean;
+	settings: boolean;
+}
+const LIST: View = { feed: null, item: null, menu: false, settings: false };
+let current = LIST;
 
 // Persistence: one IndexedDB record holding the state as JSON.
 
@@ -135,6 +140,7 @@ function render(): void {
 						.join(" · "),
 				}),
 			);
+			button.dataset.key = key;
 			button.addEventListener("click", () => open(key));
 			return el("li", {}, button);
 		}),
@@ -174,13 +180,151 @@ function renderFailures(): void {
 	);
 }
 
-/** On phones the feed list and controls fold away behind one button; wide screens always show them. */
-function setMenu(open: boolean): void {
-	// Closing hides whatever had focus, so hand it to the button, which stays.
-	if (!open && document.body.classList.contains("menu-open"))
+// Going back: each thing opened over the list is a browser history entry, so an iPhone's edge swipe, Android's
+// back, and the browser's own button close it, exactly as the app's buttons do. The list is always entry 0, so
+// choosing feeds piles nothing up and going back from the list leaves the app.
+
+interface Entry extends View {
+	depth: number; // entries between this one and the list
+	place: Place | null; // kept here too, so it outlives a reload
+}
+/** Where the list was when an article was opened, to return to even if a refresh added articles above. */
+interface Place {
+	key: string;
+	scroll: number;
+	offset: number;
+}
+let place: Place | null = null;
+const entry = (): Entry | null => history.state;
+/** While the browser is on its way back: what to put in the entry it lands on, if not what is there. */
+let going: { to: View | null; timer: ReturnType<typeof setTimeout> } | null =
+	null;
+
+function goBack(steps: number, to: View | null = null): void {
+	// The timer is for a browser that never says it arrived, so the buttons can't stay dead.
+	const timer = setTimeout(() => {
+		going = null;
+	}, 1000);
+	going = { to, timer };
+	history.go(-steps);
+}
+
+/** Close what is on top, as a back swipe would. A second tap while the first is under way does nothing. */
+function back(): void {
+	if (!going && entry()?.depth) goBack(1);
+}
+
+/** Listeners run in the order they were added, so this runs once the one below has put the view on screen. */
+const afterArriving = (then: () => void): void =>
+	window.addEventListener("popstate", then, { once: true });
+
+/** Open something over what is on show. */
+function push(over: Partial<View>): void {
+	if (going) {
+		afterArriving(() => push(over));
+		return;
+	}
+	// Already open: a second tap, made before the first could open it.
+	if (
+		(Object.keys(over) as (keyof View)[]).every((k) => current[k] === over[k])
+	)
+		return;
+	const depth = (entry()?.depth ?? 0) + 1;
+	show({ ...current, ...over });
+	history.pushState({ ...current, depth, place } satisfies Entry, "");
+}
+
+/** Change what is on show without a new entry to go back through. */
+function replace(view: Partial<View>): void {
+	if (going && !going.to) {
+		afterArriving(() => replace(view));
+		return;
+	}
+	show({ ...current, ...view });
+	if (going) going.to = current;
+	else
+		history.replaceState(
+			{ ...current, depth: entry()?.depth ?? 0, place } satisfies Entry,
+			"",
+		);
+}
+
+/** Close everything and list a feed's articles, or all. */
+function showList(feed: string | null): void {
+	// On the way back by one step, there may be more to go once it arrives.
+	if (going && !going.to) {
+		afterArriving(() => showList(feed));
+		return;
+	}
+	const depth = entry()?.depth ?? 0;
+	if (!going && depth) goBack(depth, { ...LIST, feed });
+	replace({ ...LIST, feed });
+}
+
+window.addEventListener("popstate", () => {
+	const to = going?.to;
+	clearTimeout(going?.timer);
+	going = null;
+	replace(to ?? entry() ?? LIST);
+});
+
+/** How far the list and the article were scrolled when the menu covered them. */
+let covered = { list: 0, article: 0 };
+const itemButton = (key: string) =>
+	[...document.querySelectorAll<HTMLElement>("#items .item")].find(
+		(button) => button.dataset.key === key,
+	);
+
+/** Put a view on screen. History may name a feed or article that is gone since; the list stands in for those. */
+function show(view: View): void {
+	const before = current;
+	// Wide screens show the list beside the article, where it keeps its own place.
+	const listWasHidden = !$("#articles").getClientRects().length;
+	const feed = state.feeds.some((f) => f.url === view.feed) ? view.feed : null;
+	const item = view.item && state.items[view.item] ? view.item : null;
+	if (item && !before.item) {
+		const button = itemButton(item);
+		if (button)
+			place = {
+				key: item,
+				scroll: $("#articles").scrollTop,
+				offset: button.offsetTop,
+			};
+		else if (place?.key !== item) place = null;
+	}
+	if (view.menu && !before.menu)
+		covered = {
+			list: $("#articles").scrollTop,
+			article: $("#reader").scrollTop,
+		};
+	current = { feed, item, menu: view.menu, settings: view.settings };
+	document.body.classList.toggle("menu-open", current.menu);
+	$("#menu").setAttribute("aria-expanded", String(current.menu));
+	// The menu and settings only cover the page: rebuilding it would hide the images the reader asked to see.
+	if (feed !== before.feed || item !== before.item) render();
+
+	const dialog = $("#settings") as HTMLDialogElement;
+	if (current.settings && !dialog.open) {
+		fillSettings();
+		dialog.showModal();
+	} else if (!current.settings && dialog.open) dialog.close();
+
+	if (feed !== before.feed) $("#articles").scrollTop = 0;
+	else if (listWasHidden && before.item && !item && place) {
+		const button = itemButton(place.key);
+		$("#articles").scrollTop =
+			place.scroll + (button ? button.offsetTop - place.offset : 0);
+		button?.focus({ preventScroll: true });
+	}
+	if (item !== before.item) $("#reader").scrollTop = 0;
+	// Closing the menu hides whatever had focus, so hand it to the button, which stays.
+	if (before.menu && !current.menu) {
 		$("#menu").focus();
-	document.body.classList.toggle("menu-open", open);
-	$("#menu").setAttribute("aria-expanded", String(open));
+		if (feed === before.feed && item === before.item) {
+			$("#articles").scrollTop = covered.list;
+			$("#reader").scrollTop = covered.article;
+		}
+	}
 }
 
 function feedButton(
@@ -206,11 +350,8 @@ function feedButton(
 		}),
 	);
 	button.addEventListener("click", () => {
-		current = { feed: url, item: null };
 		($("#failures") as HTMLDetailsElement).open = error !== null;
-		setMenu(false);
-		render();
-		$("#articles").scrollTop = 0;
+		showList(url);
 	});
 	return el("li", {}, button);
 }
@@ -251,20 +392,17 @@ function renderReader(): void {
 		images: state.settings.images,
 	});
 	const actions = el("div", { className: "actions" });
-	const back = el("button", {
+	const backButton = el("button", {
 		type: "button",
 		className: "back",
 		textContent: "← Back",
 	});
-	back.addEventListener("click", () => {
-		current = { ...current, item: null };
-		render();
-	});
+	backButton.addEventListener("click", back);
 	const unread = el("button", { type: "button", textContent: "Mark unread" });
 	unread.addEventListener("click", () =>
 		update(store.markRead(state, key, false)),
 	);
-	actions.append(back, unread);
+	actions.append(backButton, unread);
 	const placeholders = body.querySelectorAll<HTMLImageElement>(
 		`img.${IMAGE_PLACEHOLDER_CLASS}`,
 	);
@@ -305,10 +443,14 @@ function renderReader(): void {
 }
 
 function open(key: string): void {
-	current = { ...current, item: key };
+	if (going) {
+		afterArriving(() => open(key));
+		return;
+	}
+	// On wide screens the list stays beside the article: the next one takes the last one's entry.
+	if (current.item) replace({ item: key });
+	else push({ item: key });
 	update(store.markRead(state, key));
-	render();
-	$("#reader").scrollTop = 0;
 }
 
 async function summarizeItem(
@@ -358,8 +500,11 @@ async function refresh(urls = state.feeds.map((f) => f.url)): Promise<void> {
 			const known = state.feeds.find((f) => f.url === url);
 			if (error instanceof PageError && error.feed && !known?.fetchedAt) {
 				const found = error.feed;
-				if (current.feed === url) current = { feed: found, item: null };
-				update(store.moveFeed(state, url, found));
+				const onShow = current.feed === url;
+				state = store.moveFeed(state, url, found);
+				save();
+				if (onShow) replace({ feed: found, item: null });
+				else render();
 				try {
 					const feed = await fetchFeed(found, state.settings.proxy);
 					update(store.mergeFeed(state, found, feed, new Date().toISOString()));
@@ -405,21 +550,14 @@ function wire(): void {
 		update(
 			store.addFeeds(state, [{ url, title: url, site: null, folder: null }]),
 		);
-		current = { feed: url, item: null };
-		setMenu(false);
+		showList(url);
 		await refresh([url]);
 	});
 	$("#menu").addEventListener("click", () =>
-		setMenu(!document.body.classList.contains("menu-open")),
+		current.menu ? back() : push({ menu: true }),
 	);
 	document.addEventListener("keydown", (event) => {
-		if (
-			event.key !== "Escape" ||
-			!document.body.classList.contains("menu-open")
-		)
-			return;
-		if (($("#settings") as HTMLDialogElement).open) return;
-		setMenu(false);
+		if (event.key === "Escape" && current.menu && !current.settings) back();
 	});
 	$("#refresh").addEventListener("click", () => refresh());
 	$("#mark-all").addEventListener("click", () =>
@@ -440,7 +578,7 @@ function wire(): void {
 		try {
 			const subs = parseOpml(await file.text());
 			update(store.addFeeds(state, subs));
-			setMenu(false);
+			showList(current.feed);
 			status(`Imported ${subs.length} subscriptions.`);
 			await refresh(subs.map((s) => s.url));
 		} catch (error) {
@@ -459,9 +597,11 @@ function wire(): void {
 		URL.revokeObjectURL(link.href);
 	});
 	const dialog = $("#settings") as HTMLDialogElement;
-	$("#open-settings").addEventListener("click", () => {
-		fillSettings();
-		dialog.showModal();
+	$("#open-settings").addEventListener("click", () => push({ settings: true }));
+	$("#cancel-settings").addEventListener("click", () => dialog.close());
+	// Saved, cancelled, or Escape; when going back closed it, there is nothing left to go back from.
+	dialog.addEventListener("close", () => {
+		if (current.settings) back();
 	});
 	$("#settings-form").addEventListener("submit", () => readSettings());
 	const roles = $("#summary-role") as HTMLSelectElement;
@@ -475,10 +615,9 @@ function wire(): void {
 	);
 	$("#remove-feed").addEventListener("click", () => {
 		if (current.feed && confirm("Remove this feed and its saved articles?")) {
-			const url = current.feed;
-			current = { feed: null, item: null };
-			update(store.removeFeed(state, url));
-			dialog.close();
+			state = store.removeFeed(state, current.feed);
+			save();
+			showList(null);
 		}
 	});
 	window.addEventListener("online", () => refresh());
@@ -517,6 +656,9 @@ function readSettings(): void {
 async function main(): Promise<void> {
 	wire();
 	state = await load();
+	// A reload keeps the browser's history, so come back to what was open.
+	place = entry()?.place ?? null;
+	replace(entry() ?? LIST);
 	render();
 	if ("serviceWorker" in navigator)
 		navigator.serviceWorker.register("sw.js").catch(() => {});

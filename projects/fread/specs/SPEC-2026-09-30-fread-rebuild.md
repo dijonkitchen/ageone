@@ -10,6 +10,7 @@ A private, fully client-side RSS and Atom reader, installable as a PWA, with no 
 - Read view with feed HTML sanitized of scripts, event handlers, and dangerous URLs.
 - Unread tracking with per-feed counts and an unread-only filter; light, dark, and auto themes.
 - Usable on a phone: articles get the screen, with feeds and controls behind a menu button, and nothing depends on hovering.
+  Swiping or going back closes what is on top (settings, the menu, an article) and returns to the list where it was scrolled.
 - A feed that fails says why in plain words and what to do, telling apart a site that blocks browser readers, one that is down, an address that has moved, and a web page that isn't a feed.
 - Fetches feeds directly, with an optional user-chosen CORS proxy (off by default).
 - Works offline as an installable PWA, published to GitHub Pages.
