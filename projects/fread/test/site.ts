@@ -19,15 +19,21 @@ function check(ok: unknown, what: string): void {
 
 // A later release, served over the built one: the page's title tells them apart, and the worker is what the build
 // makes for any change, itself with another version in it. A page made to wait asks for held.js before the app's own
-// script, which the test can keep back.
+// script, which the test can keep back. It comes from the feeds' origin: a request through the old worker would keep that
+// worker in place for as long.
 const released = new Map<string, { body: string; type: string }>();
 let hold: Promise<void> | undefined;
 function release(title: string, waits = false): void {
 	const built = (file: string) =>
 		readFileSync(join(site, "fread", file), "utf8");
-	const html = built("index.html").replace(/<title>.*<\/title>/, () => {
-		return `<title>${title}</title>${waits ? '<script src="held.js"></script>' : ""}`;
+	let html = built("index.html").replace(/<title>.*<\/title>/, () => {
+		return `<title>${title}</title>`;
 	});
+	const other = `http://localhost:${feeds.port}`;
+	if (waits)
+		html = html
+			.replace("script-src 'self'", `script-src 'self' ${other}`)
+			.replace("</title>", `</title><script src="${other}/held.js"></script>`);
 	const version = createHash("sha256").update(html).digest("hex").slice(0, 12);
 	const worker = built("sw.js").replaceAll(/\b[0-9a-f]{12}\b/g, version);
 	const page = html.replaceAll(/\b[0-9a-f]{12}\b/g, version);
@@ -42,17 +48,8 @@ function release(title: string, waits = false): void {
 // The site under its real path, and a feed on another origin that allows browser readers.
 const app = Bun.serve({
 	port: 0,
-	async fetch(request) {
+	fetch(request) {
 		const path = decodeURIComponent(new URL(request.url).pathname);
-		if (path === `${PREFIX}fread/held.js`) {
-			await hold;
-			return new Response("", {
-				headers: {
-					"content-type": "text/javascript",
-					"cache-control": "no-store",
-				},
-			});
-		}
 		if (!path.startsWith(PREFIX) || path.includes(".."))
 			return new Response("not found", { status: 404 });
 		const next = released.get(path);
@@ -72,8 +69,19 @@ const app = Bun.serve({
 });
 const feeds = Bun.serve({
 	port: 0,
-	fetch: (request) =>
-		new URL(request.url).pathname === "/blog"
+	idleTimeout: 60,
+	async fetch(request) {
+		const { pathname } = new URL(request.url);
+		if (pathname === "/held.js") {
+			await hold;
+			return new Response("", {
+				headers: {
+					"content-type": "text/javascript",
+					"cache-control": "no-store",
+				},
+			});
+		}
+		return pathname === "/blog"
 			? new Response(
 					'<!doctype html><link rel="alternate" type="application/atom+xml" href="/blog.xml">',
 					{ headers: { "access-control-allow-origin": "*" } },
@@ -83,7 +91,8 @@ const feeds = Bun.serve({
 						"content-type": "application/atom+xml",
 						"access-control-allow-origin": "*",
 					},
-				}),
+				});
+	},
 });
 // A site that is up but gives no permission to browser readers, as many are.
 const blocked = Bun.serve({
