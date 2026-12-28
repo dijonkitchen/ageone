@@ -301,6 +301,76 @@ def test_a_name_nobody_confirmed_for_long_shows_no_page(
     assert Client().get(url).status_code == 404
 
 
+def test_a_slow_lookup_does_not_take_a_name_from_its_new_owner() -> None:
+    before = sign_in_with_github("ada", uid="1")
+    Profile.objects.filter(user=before).update(visibility=Visibility.PUBLIC)
+
+    def fetch(url: str) -> Any:
+        if "/repos" in url:  # after GitHub was asked for the name
+            sign_in_with_github("ada", uid="2")
+        return fake_fetch(url)
+
+    job = Job.objects.create(user=before)
+    jobs.run_job(job, fetch, lambda: lambda messages: "")
+    names = SocialAccount.objects.order_by("uid").values_list("extra_data", flat=True)
+    assert [data["login"] for data in names] == [None, "ada"]
+    assert Client().get(reverse("public_profile", args=["ada"])).status_code == 404
+    assert job.status == JobStatus.FAILED and "refresh again" in job.error
+    assert not Evidence.objects.exists()
+
+
+def test_a_slow_lookup_does_not_undo_a_newer_sign_in() -> None:
+    user = sign_in_with_github("ada")
+
+    def fetch(url: str) -> Any:
+        if "/repos" in url:
+            sign_in_with_github("ada-new")
+        return fake_fetch(url)
+
+    jobs.run_job(Job.objects.create(user=user), fetch, lambda: lambda messages: "")
+    assert SocialAccount.objects.get().extra_data["login"] == "ada-new"
+
+
+def test_releasing_a_name_leaves_one_confirmed_meanwhile() -> None:
+    sign_in_with_github("ada", uid="1")
+    renamed = False
+
+    def rename_meanwhile(
+        execute: Any, sql: str, params: Any, many: bool, context: Any
+    ) -> Any:
+        nonlocal renamed
+        if sql.startswith('UPDATE "socialaccount_socialaccount"') and not renamed:
+            renamed = True
+            SocialAccount.objects.filter(uid="1").update(
+                extra_data={"login": "ada-new"}
+            )
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(rename_meanwhile):
+        sign_in_with_github("ada", uid="2")
+    assert renamed
+    assert SocialAccount.objects.get(uid="1").extra_data["login"] == "ada-new"
+
+
+def test_one_name_that_cannot_be_confirmed_does_not_hold_up_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for login, uid in [("ada", "1"), ("bob", "2")]:
+        user = sign_in_with_github(login, uid=uid)
+        Profile.objects.filter(user=user).update(visibility=Visibility.PUBLIC)
+
+    def fetch(url: str) -> Any:
+        if url.endswith("/user/1"):
+            raise requests.ConnectionError("no answer for this one")
+        return {"login": "bob-new"}
+
+    monkeypatch.setattr(github, "fetch_json", fetch)
+    time_passes(monkeypatch, timedelta(days=2))
+    for _ in range(50):
+        call_command("runworker", "--once")
+    assert SocialAccount.objects.get(uid="2").extra_data["login"] == "bob-new"
+
+
 def test_language_links_open_that_language() -> None:
     repos = [{**REPOS[0], "language": "C#"}, {**REPOS[2], "language": "C++"}]
     items = github.evidence_items("ada", lambda url: [] if "/events/" in url else repos)
