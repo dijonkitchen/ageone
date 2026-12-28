@@ -3,6 +3,7 @@
 ## Status timeline
 
 2026-11-23: Proposed by Claude, at JC's request
+2026-12-06: Accepted by JC, after the replays on real data ([#95](https://github.com/dijonkitchen/ageone/pull/95))
 
 ## Objective Context
 
@@ -16,7 +17,7 @@ Observed weather for the same places, to measure how much the forecast's own err
 #### Non-functional
 
 No API key, no account, and terms that allow committing small fixtures, like EIA-930.
-Small and fast enough to fetch in about a minute and to work from cloud sessions and CI.
+Small and fast enough to fetch in a few minutes and to work from cloud sessions and CI.
 
 ### Nice to haves
 
@@ -73,10 +74,25 @@ No new Python packages: DuckDB reads the CSVs and does the interpolation in SQL.
 
 ### Interfaces
 
-DuckDB tables `weather_forecasts` and `weather_observed`; `--weather forecast|none|observed` on `mle build` and `mle replay`; registered models `grid-demand`, `grid-demand-no-weather`, and `grid-demand-observed-weather`.
+DuckDB tables `weather_forecasts` and `weather_observed`; `--weather forecast|none|observed` on `mle bootstrap`, `step`, `replay`, and `summary`, and `mle compare` for all three; registered models `grid-demand`, `grid-demand-no-weather`, and `grid-demand-observed-weather`.
 
 ## Key Results and retrospective feedback
 
 2026-11-23, scratch replays of the full loop before any code, on the 1,024 days from 2024-01-30 to 2026-11-21: today's model 5.83% MAPE (bias -1.68%), plus forecast weather 4.78% (bias -4.20%), plus forecast weather with a target relative to D-2's mean 3.96% (bias +0.61%), naive 8.05%, ERCOT 2.08%.
 The relative version beat today's model in 129 of 147 weeks, by 1.87 points (95% weekly block bootstrap interval 1.57 to 2.21).
 Without the gate (retrained every 28 days), observed weather beat forecast weather by only 0.13 points (interval -0.02 to 0.29), so the forecast's own error costs little.
+
+2026-11-29, the committed code on files fetched that day (`mle fetch` took 2 minutes 48 seconds for the 50 weather files, and the quality checks passed), one `mle replay` from 2024-01-01 per feature set, then `mle compare` on the 1,037 days from 2024-01-23 to 2026-11-28 that all three forecast:
+
+| Forecast | MAPE | Bias |
+|---|---|---|
+| Forecast weather (`grid-demand`, served) | 3.98% | +0.68% |
+| No weather | 5.80% | +0.53% |
+| Observed weather (ceiling, never served) | 3.72% | +0.54% |
+| Seasonal naive | 8.19% | +0.72% |
+| ERCOT's published forecast | 2.08% | +0.64% |
+
+- Forecast weather beat no weather in 138 of 149 weeks, by 1.84 points (95% weekly block bootstrap interval 1.51 to 2.23), so it stays the default.
+  It was worse in one month, September 2026 (3.54% against 2.95%).
+- Observed weather beat forecast weather by 0.27 points (interval 0.16 to 0.37, 101 of 149 weeks): with the gate, the weather forecast's own error is measurable, larger than the 0.13 points the scratch test without the gate found, but still a seventh of the 1.90 points left to ERCOT.
+- The no-weather set needed three rejected bootstraps before its first champion on 2024-01-22, and retrained 75 times (35 promotions) against 59 (32) for forecast weather and 60 (31) for observed weather.
