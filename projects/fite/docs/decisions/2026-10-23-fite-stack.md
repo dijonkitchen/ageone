@@ -4,7 +4,7 @@
 
 2026-10-23: Proposed by Claude, implementing [SPEC-2026-09-30-fite-rebuild](../../specs/SPEC-2026-09-30-fite-rebuild.md)
 
-2026-12-27: Amended by Claude: published by the Pages workflow that fread added, after a browser test that wins a tournament with each control; punches now reach a crouching fighter, and nothing hits after a round ends
+2026-12-27: Amended by Claude: published by the Pages workflow that fread added, after a browser test that wins a tournament with each control; punches now reach a crouching fighter, nothing hits after a round ends, and screen readers hear what the canvas shows
 
 ## Objective Context
 
@@ -58,9 +58,13 @@ That no longer holds: the spec needs a headless harness and tests in CI, which w
 - **Sound** (`src/audio.ts`): Web Audio oscillator sweeps and filtered noise, started on the first input as browsers require.
 - **Controls** (`src/controls.ts`): keyboard (WASD/FGH for player 1, arrows/KL; for player 2), standard-mapping gamepads (d-pad or stick, A punch, B kick, Y special, Start), and an on-screen stick and buttons shown after the first touch.
 - **Loop and drawing** (`src/app.ts`, `src/render.ts`): 60 simulation steps per second whatever the display rate, drawn to a 320x180 canvas scaled up with crisp pixels; sprites and stages are drawn once into offscreen canvases and copied each frame.
+  Sparks and shake (`src/effects.ts`) age with the simulation, not the drawing, so they too last the same on every display.
+- **In words**: `describe(game)` says what each screen shows, and the page puts it in a status line that only screen readers present. The touch buttons are real buttons with names.
+  The stick needs a finger on it, so moving a fighter with assistive technology still takes a keyboard or gamepad.
 - **Harness** (`src/headless.ts`, `harness.ts`): runs CPU-versus-CPU matches and checks invariants (finite numbers, inside the walls, health and meter in range) every frame; the tests run every pairing and 50 hard-versus-easy matches.
 - **Publishing**: `bun build.ts` bundles `src/app.ts` and copies `public/` into `dist/`; the root [Pages workflow](../../../../.github/workflows/pages.yml) builds it into the repository's one Pages site and publishes `main` to <https://dijonkitchen.github.io/ageone/fite/>.
 - **Browser test** (`test/site.ts`): before publishing, Chrome loads the built game at its published path and wins a whole tournament on easy three times: by key presses, by two thumbs on the touch controls, and by a gamepad.
+  It also quits a 2P fight and starts a tournament, which once froze the game.
   The page names its screen and opponent in `data-` attributes on the canvas, which the test reads instead of pixels.
 
 ### High-level C4(context/container/component/code) diagram

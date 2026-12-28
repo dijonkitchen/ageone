@@ -118,18 +118,18 @@ export class TouchPad {
 		this.root = document.createElement("div");
 		this.root.className = "touch";
 		this.root.hidden = true;
-		const stick = this.control("stick", "", 0);
+		const stick = this.control(document.createElement("div"), "stick", 0);
 		stick.addEventListener("pointermove", (e) => this.aim(stick, e));
 		stick.addEventListener("pointerdown", (e) => this.aim(stick, e));
 		const buttons = document.createElement("div");
 		buttons.className = "buttons";
 		for (const [label, bit] of [
-			["P", PUNCH],
-			["K", KICK],
-			["S", SPECIAL],
+			["Punch", PUNCH],
+			["Kick", KICK],
+			["Special", SPECIAL],
 		] as const)
-			buttons.append(this.control("button", label, bit));
-		const start = this.control("start", "START", START);
+			buttons.append(this.button("button", label, label.slice(0, 1), bit));
+		const start = this.button("start", "Start", "START", START);
 		this.root.append(stick, buttons, start);
 		parent.append(this.root);
 		window.addEventListener("touchstart", () => this.show(), {
@@ -142,10 +142,25 @@ export class TouchPad {
 		this.root.hidden = false;
 	}
 
-	private control(kind: string, label: string, bit: Input): HTMLElement {
-		const el = document.createElement("div");
+	private button(
+		kind: string,
+		name: string,
+		face: string,
+		bit: Input,
+	): HTMLElement {
+		const el = document.createElement("button");
+		el.type = "button";
+		el.ariaLabel = name;
+		el.textContent = face;
+		// Assistive technology clicks without a pointer.
+		el.addEventListener("click", (e) => {
+			if (e.detail === 0) this.tapped |= bit;
+		});
+		return this.control(el, kind, bit);
+	}
+
+	private control(el: HTMLElement, kind: string, bit: Input): HTMLElement {
 		el.className = kind;
-		el.textContent = label;
 		el.addEventListener("pointerdown", (e) => {
 			e.preventDefault();
 			el.setPointerCapture(e.pointerId);

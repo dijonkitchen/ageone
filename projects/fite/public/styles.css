@@ -23,6 +23,16 @@ canvas {
 	image-rendering: pixelated;
 }
 
+/* Heard by screen readers, not seen. */
+[role="status"] {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
 .touch {
 	position: fixed;
 	inset: 0;
@@ -44,6 +54,9 @@ canvas {
 	pointer-events: auto;
 	display: grid;
 	place-items: center;
+	padding: 0;
+	font: inherit;
+	color: inherit;
 	background: rgb(255 255 255 / 0.12);
 	border: 2px solid rgb(255 255 255 / 0.35);
 	touch-action: none;

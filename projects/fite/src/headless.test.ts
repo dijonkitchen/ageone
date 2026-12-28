@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Cpu, LEVELS, PROFILES } from "./cpu";
 import { FIGHTERS, fighter } from "./fighters";
-import { pairing, simulate } from "./headless";
+import { checkInvariants, pairing, simulate } from "./headless";
 import { newMatch, step } from "./sim";
 
 test("25 matches in a row play every pairing, on both sides", () => {
@@ -44,6 +44,18 @@ test("every pairing plays thousands of frames with the state staying sane", () =
 			frames += o.frames;
 		}
 	expect(frames).toBeGreaterThan(10_000);
+});
+
+test("neither player may have two projectiles at once", () => {
+	const def = fighter("kame").projectile;
+	for (const owner of [0, 1] as const) {
+		const m = newMatch(fighter("kame"), fighter("kame"));
+		const ball = { owner, x: 160, y: 30, vx: 1, def, t: 0 };
+		m.projectiles = [ball];
+		checkInvariants(m);
+		m.projectiles = [ball, { ...ball }];
+		expect(() => checkInvariants(m)).toThrow("two projectiles");
+	}
 });
 
 test("simulations replay exactly from their seed", () => {

@@ -88,6 +88,53 @@ export function fighters(g: Game): [FighterDef, FighterDef] {
 /** Index into STAGES for this fight: the opponent's home stage. */
 export const stageOf = (g: Game): number => FIGHTERS.indexOf(fighters(g)[1]);
 
+const nameOf = (f: FighterDef) =>
+	f.name.charAt(0) + f.name.slice(1).toLowerCase();
+
+/** What the screen shows, in words, for screen readers. */
+export function describe(g: Game): string {
+	const m = g.match as Match;
+	const winner = (w: Side | "draw" | null, what: string) =>
+		w === 0 || w === 1 ? `${nameOf(m.fighters[w].def)} wins${what}.` : "Draw.";
+	switch (g.screen) {
+		case "title": {
+			const item = ["1P tournament", "2P versus", `CPU: ${g.level}`][g.menu];
+			return `Shell Shock. ${item}, ${g.menu + 1} of ${MENU.length}.`;
+		}
+		case "select": {
+			const players: Side[] = g.mode === "versus" ? [0, 1] : [0];
+			const picks = players.map((side) => {
+				const f = PLAYABLE[g.cursor[side]] as FighterDef;
+				const picked = g.picked[side] ? ", picked" : "";
+				return `Player ${side + 1}: ${nameOf(f)}, ${f.style.toLowerCase()}${picked}.`;
+			});
+			return `Choose your fighter. ${picks.join(" ")}`;
+		}
+		case "vs": {
+			const [a, b] = fighters(g).map(nameOf);
+			const match =
+				g.mode === "tournament"
+					? `Match ${g.stage + 1} of ${g.bracket.length}: `
+					: "";
+			return `${match}${a} against ${b}.`;
+		}
+		case "fight":
+			if (g.paused) return "Paused. Start to resume, kick to quit.";
+			if (m.phase === "intro") return `Round ${m.round}.`;
+			if (m.phase === "fight") return "Fight!";
+			return winner(m.roundWinner, " the round");
+		case "result": {
+			const outcome =
+				m.result === 0 ? "You win." : m.result === 1 ? "You lose." : "Rematch.";
+			return `${winner(m.result, "")}${g.mode === "tournament" ? ` ${outcome}` : ""}`;
+		}
+		case "continue":
+			return "Continue? Punch to fight again, kick to quit.";
+		case "champion":
+			return `Champion! ${nameOf(fighters(g)[0])} takes the tournament on ${g.level}.`;
+	}
+}
+
 function startFight(g: Game): void {
 	const [a, b] = fighters(g);
 	g.match = newMatch(a, b);
@@ -196,7 +243,7 @@ export function tick(g: Game, inputs: readonly [Input, Input]): Game {
 			if ((pressed[0] | pressed[1]) & START) g.paused = !g.paused;
 			if (g.paused) {
 				m.events = []; // nothing happens in a paused frame
-				if (any & BACK) go(g, "title");
+				if ((pressed[0] | pressed[1]) & BACK) go(g, "title"); // whoever paused
 				break;
 			}
 			const p2 =

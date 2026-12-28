@@ -176,7 +176,9 @@ async function run(): Promise<void> {
 			).catch(() => false),
 		);
 	};
-	const KEYS: Record<Button, string> = {
+	const KEYS: Record<Button | "start" | "punch2", string> = {
+		start: "Enter",
+		punch2: "KeyK",
 		up: "KeyW",
 		down: "KeyS",
 		left: "KeyA",
@@ -184,7 +186,7 @@ async function run(): Promise<void> {
 		punch: "KeyF",
 		kick: "KeyG",
 	};
-	const key = (button: Button, down: boolean) =>
+	const key = (button: keyof typeof KEYS, down: boolean) =>
 		send("Input.dispatchKeyEvent", {
 			type: down ? "keyDown" : "keyUp",
 			code: KEYS[button],
@@ -203,13 +205,16 @@ async function run(): Promise<void> {
 	await key("punch", false);
 	check(true, "it loads at its published path, and a key press starts it");
 
+	const frames = (count: number): Promise<Seen> =>
+		evaluate(`frames60(${count})`);
+	const said = () =>
+		evaluate(`document.querySelector("[role=status]").textContent`);
+
 	/** Play from the title to the ending on easy, moving forward and kicking, continuing after any loss. */
 	const tournament = async (
 		control: string,
 		press: (button: Button, down: boolean) => Promise<unknown>,
 	) => {
-		const frames = (count: number): Promise<Seen> =>
-			evaluate(`frames60(${count})`);
 		const tap = async (button: Button) => {
 			await press(button, true);
 			await frames(4);
@@ -248,6 +253,33 @@ async function run(): Promise<void> {
 
 	await send("Page.addScriptToEvaluateOnNewDocument", { source: CLOCK });
 	await open();
+	const type = async (button: keyof typeof KEYS) => {
+		await key(button, true);
+		await frames(4);
+		await key(button, false);
+		return frames(4);
+	};
+	check(
+		(await said()) === "Shell Shock. 1P tournament, 1 of 3.",
+		"says what the title shows, for screen readers",
+	);
+	for (const button of ["down", "punch", "punch", "punch2", "punch"] as const)
+		await type(button);
+	const versus = await type("start");
+	const paused = await said();
+	await type("kick");
+	await type("up");
+	await type("punch");
+	await frames(60);
+	check(
+		versus.screen === "fight" &&
+			paused.startsWith("Paused") &&
+			(await said()).startsWith("Choose your fighter") &&
+			!errors.length,
+		`quits a 2P fight, then starts a tournament ${errors}`,
+	);
+
+	await open();
 	await tournament("keyboard", key);
 
 	// A phone held sideways, played with two thumbs on the on-screen controls.
@@ -275,7 +307,8 @@ async function run(): Promise<void> {
 			return { x: left + width / 2, y: top + height / 2, reach: width * 0.35 };
 		};
 		const { reach, ...stick } = middle(document.querySelector(".stick"));
-		const [punch, kick] = [...document.querySelectorAll(".button")].map(middle);
+		const [punch, kick] = ["Punch", "Kick"].map((name) =>
+			middle(document.querySelector(\`button[aria-label="\${name}"]\`)));
 		return {
 			up: { x: stick.x, y: stick.y - reach },
 			down: { x: stick.x, y: stick.y + reach },
@@ -290,6 +323,17 @@ async function run(): Promise<void> {
 			({ x, y }) => x > 0 && x < 844 && y > 0 && y < 390,
 		),
 		"touch: the first touch shows the controls, all on the screen",
+	);
+	const click = async (name: string) => {
+		await evaluate(
+			`document.querySelector('button[aria-label="${name}"]').click()`,
+		);
+		return frames(4);
+	};
+	check(
+		(await click("Punch")).screen === "select" &&
+			(await click("Kick")).screen === "title",
+		"touch: assistive technology can press the buttons",
 	);
 	await tournament("touch", (button, down) => {
 		const thumb = button === "punch" || button === "kick" ? 1 : 0;

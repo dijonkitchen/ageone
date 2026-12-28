@@ -55,7 +55,7 @@ export function checkInvariants(m: Match): void {
 		if (f.meter < 0 || f.meter > 100)
 			throw new Error(`${f.def.id} meter ${f.meter} out of range`);
 	}
-	if (m.projectiles.filter((p) => p.owner === 0).length > 1)
+	if (new Set(m.projectiles.map((p) => p.owner)).size < m.projectiles.length)
 		throw new Error("two projectiles from one player");
 	if (m.clock < 0) throw new Error("negative clock");
 }

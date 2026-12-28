@@ -3,7 +3,7 @@
 
 import { Sfx } from "./audio";
 import { KEYS, keysInput, padInput, TouchPad } from "./controls";
-import { fighters, newGame, tick } from "./game";
+import { describe, newGame, tick } from "./game";
 import { Renderer } from "./render";
 import { FPS, type Input } from "./sim";
 
@@ -44,19 +44,23 @@ function inputs(): [Input, Input] {
 const menuState = () =>
 	`${game.screen}|${game.menu}|${game.level}|${game.cursor}|${game.picked}`;
 let shown = menuState();
+const status = document.querySelector("[role=status]") as HTMLElement;
+let said = "";
 
 function update(): void {
 	tick(game, inputs());
 	if (game.screen === "fight" && game.match) {
-		renderer.effects(game.match.events);
+		if (!game.paused) renderer.effects.step(game.match.events);
 		for (const e of game.match.events) sfx.play(e.type);
 	}
 	const now = menuState();
 	if (now !== shown && game.screen !== "fight") sfx.play("select");
 	shown = now;
-	// What the canvas shows, for the site test, which can't read pixels.
+	// What the canvas shows, for screen readers, and for the site test, which can't read pixels either.
+	const words = describe(game);
+	if (words !== said) status.textContent = said = words;
 	canvas.dataset.screen = game.screen;
-	if (game.match) canvas.dataset.opponent = fighters(game)[1].id;
+	if (game.match) canvas.dataset.opponent = game.match.fighters[1].def.id;
 }
 
 let last = performance.now();

@@ -1,6 +1,7 @@
 // Draws the game onto a 320x180 canvas, which the page scales up with crisp pixels. Sprites and stages are
 // drawn once into offscreen canvases from the pixel buffers; each frame only copies rectangles.
 
+import { Effects } from "./effects";
 import {
 	FIGHTERS,
 	type FighterDef,
@@ -18,7 +19,6 @@ import {
 	HEIGHT,
 	type Match,
 	ROUNDS_TO_WIN,
-	type SimEvent,
 	seconds,
 	WIDTH,
 } from "./sim";
@@ -54,34 +54,15 @@ function canvasOf(p: Pixels): HTMLCanvasElement {
 	return c;
 }
 
-interface Spark {
-	x: number;
-	y: number;
-	t: number;
-	color: Rgb;
-}
-
 export class Renderer {
 	private readonly sprites: HTMLCanvasElement;
 	private readonly stages: HTMLCanvasElement[];
-	private sparks: Spark[] = [];
-	private shake = 0;
+	readonly effects = new Effects();
 
 	constructor(private readonly ctx: Ctx) {
 		ctx.imageSmoothingEnabled = false;
 		this.sprites = canvasOf(sheet());
 		this.stages = STAGES.map((_, i) => canvasOf(drawStage(i)));
-	}
-
-	/** Effects for this frame's simulation events. */
-	effects(events: readonly SimEvent[]): void {
-		for (const e of events) {
-			if (e.type === "hit" || e.type === "ko") {
-				this.sparks.push({ x: e.x, y: GROUND - e.y, t: 0, color: GOLD });
-				this.shake = e.type === "ko" ? 10 : 4;
-			} else if (e.type === "block")
-				this.sparks.push({ x: e.x, y: GROUND - e.y, t: 0, color: WHITE });
-		}
 	}
 
 	draw(g: Game): void {
@@ -244,10 +225,8 @@ export class Renderer {
 	private fight(g: Game): void {
 		const m = g.match as Match;
 		const ctx = this.ctx;
-		if (this.shake > 0) {
-			ctx.translate(Math.round((Math.random() - 0.5) * this.shake), 0);
-			this.shake--;
-		}
+		const { shake, sparks } = this.effects;
+		if (shake > 0) ctx.translate(Math.round((Math.random() - 0.5) * shake), 0);
 		ctx.drawImage(this.stages[stageOf(g)] as HTMLCanvasElement, 0, 0);
 		for (const f of m.fighters) {
 			ctx.fillStyle = css(DARK, 0.35);
@@ -266,10 +245,9 @@ export class Renderer {
 			] as Rgb);
 			this.disc(p.x, GROUND - p.y, p.def.radius / 2, WHITE);
 		}
-		this.sparks = this.sparks.filter((s) => s.t++ < 10);
-		for (const s of this.sparks) {
+		for (const s of sparks) {
 			const r = 2 + s.t;
-			ctx.fillStyle = css(s.color, 1 - s.t / 10);
+			ctx.fillStyle = css(s.blocked ? WHITE : GOLD, 1 - s.t / 10);
 			for (const [dx, dy] of [
 				[1, 0],
 				[-1, 0],
@@ -282,7 +260,7 @@ export class Renderer {
 			] as const)
 				ctx.fillRect(
 					Math.round(s.x + dx * r) - 1,
-					Math.round(s.y + dy * r) - 1,
+					Math.round(GROUND - s.y + dy * r) - 1,
 					2,
 					2,
 				);
