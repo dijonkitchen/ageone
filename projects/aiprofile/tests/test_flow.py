@@ -38,7 +38,7 @@ from aiprofile.models import (
 
 pytestmark = pytest.mark.django_db
 
-REPOS = [
+REPOS: list[dict[str, Any]] = [
     {
         "full_name": "ada/engine",
         "html_url": "https://github.com/ada/engine",
