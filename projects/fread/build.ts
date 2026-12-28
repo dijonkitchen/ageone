@@ -1,4 +1,4 @@
-// Build the PWA into dist/: bundle src/app.ts, copy public/, and stamp the service worker's cache version.
+// Build the PWA into dist/: bundle src/app.ts, copy public/, and stamp the page and its service worker with their version.
 import { createHash } from "node:crypto";
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,12 +25,12 @@ for (const file of [
 	"icon.svg",
 ])
 	hash.update(readFileSync(join(out, file)));
-const sw = join(out, "sw.js");
-writeFileSync(
-	sw,
-	readFileSync(sw, "utf8").replaceAll(
-		"__VERSION__",
-		hash.digest("hex").slice(0, 12),
-	),
-);
+const version = hash.digest("hex").slice(0, 12);
+for (const file of ["index.html", "sw.js"]) {
+	const path = join(out, file);
+	writeFileSync(
+		path,
+		readFileSync(path, "utf8").replaceAll("__VERSION__", version),
+	);
+}
 console.log(`built ${out}`);

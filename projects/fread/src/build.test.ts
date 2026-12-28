@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-test("the build names the service worker's cache after its version", () => {
+test("the build gives the service worker, its cache, and the page one version", () => {
 	const out = mkdtempSync(join(tmpdir(), "fread-build-"));
 	try {
 		const build = Bun.spawnSync([
@@ -13,8 +13,11 @@ test("the build names the service worker's cache after its version", () => {
 		]);
 		expect(build.exitCode).toBe(0);
 		const sw = readFileSync(join(out, "sw.js"), "utf8");
-		expect(sw).toMatch(/const CACHE = "fread-[0-9a-f]{12}";/);
-		expect(sw).not.toContain("__VERSION__");
+		const version = /const VERSION = "([0-9a-f]{12})";/.exec(sw)?.[1];
+		expect(version).toBeDefined();
+		const html = readFileSync(join(out, "index.html"), "utf8");
+		expect(html).toContain(`<meta name="version" content="${version}">`);
+		expect(sw + html).not.toContain("__VERSION__");
 	} finally {
 		rmSync(out, { recursive: true, force: true });
 	}

@@ -1,6 +1,7 @@
 // Offline app shell: the build puts a hash of the files in the cache name, so a new build replaces the cache.
 // Feeds are fetched by the page and their articles kept in IndexedDB, so they are read offline from there.
-const CACHE = "fread-__VERSION__";
+const VERSION = "__VERSION__";
+const CACHE = `fread-${VERSION}`;
 const SHELL = [
 	"./",
 	"index.html",
@@ -15,9 +16,14 @@ self.addEventListener("install", (event) => {
 		caches
 			.open(CACHE)
 			// Past the browser's HTTP cache, which could hold the last build's files and pin them under this version.
-			.then((cache) =>
-				cache.addAll(SHELL.map((url) => new Request(url, { cache: "reload" }))),
-			)
+			.then(async (cache) => {
+				await cache.addAll(
+					SHELL.map((url) => new Request(url, { cache: "reload" })),
+				);
+				// A release caught half published still has the old page: fail, and the browser tries again later.
+				const page = await (await cache.match("index.html")).text();
+				if (!page.includes(VERSION)) throw new Error("half published");
+			})
 			.then(() => self.skipWaiting()),
 	);
 });
@@ -35,6 +41,11 @@ self.addEventListener("activate", (event) => {
 			)
 			.then(() => self.clients.claim()),
 	);
+});
+
+// A page asks which version it is getting its files from, to tell whether it is an older one itself.
+self.addEventListener("message", (event) => {
+	if (event.data === "version") event.source.postMessage({ version: VERSION });
 });
 
 self.addEventListener("fetch", (event) => {

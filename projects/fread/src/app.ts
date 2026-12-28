@@ -8,6 +8,7 @@ import * as store from "./store";
 import { ROLES, summarize } from "./summarize";
 
 const DB = "fread";
+const RELOADED = "fread.reloaded"; // the version this tab last reloaded for
 let state = store.emptyState();
 /** What is on screen: a feed's articles (or all), and at most an open article, the phone menu, and settings on top. */
 interface View {
@@ -675,14 +676,16 @@ function readSettings(): void {
 }
 
 /**
- * Show a new version as soon as its worker takes over. An app left open looks for one whenever it comes back into view.
+ * Show a new version as soon as its worker takes over, even if that was before this script ran: the worker says which
+ * version it is, and the page has its own in its HTML. An app left open looks for one whenever it comes back into view.
  * Only a list at its top is reloaded, where nothing is lost: an article being read stays, and the update waits.
  */
 function followUpdates(): void {
 	if (!("serviceWorker" in navigator)) return;
 	const worker = navigator.serviceWorker;
-	let controlled = worker.controller !== null;
-	let outdated = false;
+	const own = $<HTMLMetaElement>('meta[name="version"]').content;
+	let newer: string | null = null;
+	const askVersion = () => worker.controller?.postMessage("version");
 	const reload = async () => {
 		// Until nothing more was queued while waiting.
 		let last: Promise<void>;
@@ -698,17 +701,22 @@ function followUpdates(): void {
 			working ||
 			$("#articles").scrollTop > 0 ||
 			($("#add-url") as HTMLInputElement).value;
-		if (outdated && !busy) location.reload();
+		// Once for each version, so a page that still differs, such as one read past a lost cache, can't reload for ever.
+		if (!newer || busy || sessionStorage.getItem(RELOADED) === newer) return;
+		sessionStorage.setItem(RELOADED, newer);
+		location.reload();
 	};
-	worker.addEventListener("controllerchange", () => {
-		outdated = controlled; // the first worker ever takes over a page of its own version
-		controlled = true;
+	worker.addEventListener("message", (event) => {
+		const { version } = event.data;
+		newer = version === own ? null : version;
 		reload();
 	});
+	worker.addEventListener("controllerchange", askVersion);
+	askVersion();
 	const registering = worker.register("sw.js").catch(() => undefined);
 	document.addEventListener("visibilitychange", async () => {
 		if (document.visibilityState !== "visible") return;
-		reload();
+		askVersion();
 		(await registering)?.update().catch(() => {}); // offline, for one
 	});
 }

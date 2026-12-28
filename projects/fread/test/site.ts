@@ -23,7 +23,10 @@ function check(ok: unknown, what: string): void {
 // worker in place for as long.
 const released = new Map<string, { body: string; type: string }>();
 let hold: Promise<void> | undefined;
-function release(title: string, waits = false): void {
+function release(
+	title: string,
+	{ waits = false, workerOnly = false } = {},
+): void {
 	const built = (file: string) =>
 		readFileSync(join(site, "fread", file), "utf8");
 	let html = built("index.html").replace(/<title>.*<\/title>/, () => {
@@ -37,7 +40,7 @@ function release(title: string, waits = false): void {
 	const version = createHash("sha256").update(html).digest("hex").slice(0, 12);
 	const worker = built("sw.js").replaceAll(/\b[0-9a-f]{12}\b/g, version);
 	const page = html.replaceAll(/\b[0-9a-f]{12}\b/g, version);
-	for (const path of ["", "index.html"])
+	for (const path of workerOnly ? [] : ["", "index.html"])
 		released.set(`${PREFIX}fread/${path}`, { body: page, type: "text/html" });
 	released.set(`${PREFIX}fread/sw.js`, {
 		body: worker,
@@ -472,9 +475,9 @@ async function run(): Promise<void> {
 			until("settings close", () => evaluate("history.state.depth === 0")),
 		);
 	const second = "document.querySelectorAll('#items button.item')[1].click()";
-	const updated = async (name: string, waits = false) => {
+	const updated = async (name: string, how = {}) => {
 		const old = await evaluate("caches.keys().then(String)");
-		release(name, waits);
+		release(name, how);
 		await comeBack();
 		await until(
 			`${name} arrives`,
@@ -619,7 +622,7 @@ async function run(): Promise<void> {
 	await until("its articles show", ready);
 
 	// Not even one that takes over after the page has loaded but before the app has started.
-	await updated("fread, seventh release", true);
+	await updated("fread, seventh release", { waits: true });
 	await comeBack().catch(() => {}); // the page may be on its way already
 	await until(
 		"the seventh release shows",
@@ -654,6 +657,20 @@ async function run(): Promise<void> {
 	await until(
 		"an update from before the app started shows",
 		async () => (await title()) === "fread, eighth release",
+	);
+	await until("its articles show", ready);
+
+	// A release caught half published, a new worker with the old page, waits until it is whole.
+	await updated("fread, ninth release", { workerOnly: true });
+	check(
+		(await title()) === "fread, eighth release",
+		"half a release changes nothing",
+	);
+	release("fread, ninth release");
+	await comeBack();
+	await until(
+		"the whole release shows",
+		async () => (await title()) === "fread, ninth release",
 	);
 	await until("its articles show", ready);
 
