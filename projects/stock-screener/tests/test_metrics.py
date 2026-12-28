@@ -23,6 +23,7 @@ def test_ten_plus_years_of_every_per_share_series(company):
         assert series[name].notna().sum() >= 10, name
 
 
+@pytest.mark.criteria("FUN-7")
 def test_per_share_values_are_split_adjusted(company):
     _, _, series, truth = company
     for year, t in truth.items():
@@ -135,6 +136,31 @@ def test_missing_years_are_not_interpolated():
     assert stats["years"] == 3
     assert stats["years_grew"] == 1  # only 2021 -> 2022 is a consecutive pair
     assert stats["cagr"] == pytest.approx(0.10)  # over the 3 years between 2021 and 2024
+
+
+@pytest.mark.criteria("FUN-6")
+def test_yearly_growth_is_missing_without_a_positive_year_before():
+    series = pd.Series([-5.0, 10.0, 12.0, None, 20.0, 25.0], index=range(2019, 2025))
+    growth = metrics.yearly_growth(series)
+    # A loss turning into a profit has no percentage, and neither does the year after a gap.
+    assert growth.isna().tolist() == [True, True, False, True, False]
+    assert growth.dropna().tolist() == pytest.approx([0.2, 0.25])
+    assert metrics.series_stats(series, growth=True)["growth_median"] == pytest.approx(0.225)
+    assert math.isnan(metrics.series_stats(pd.Series([-1.0, 2.0], index=[2023, 2024]), growth=True)["growth_median"])
+
+
+def test_debt_counts_one_reported_current_total_or_its_parts():
+    def debt(**items):
+        rows = [{"fiscal_year": 2024, "statement": "balance_sheet", "tag": k, "value": v} for k, v in
+                {"shares_outstanding": 10.0, "long_term_debt": 95.0, **items}.items()]
+        values = metrics.compute(pd.DataFrame(rows)).values.set_index("metric")["value"]
+        return values["debt_ps"] * 10
+
+    assert debt() == pytest.approx(95)
+    assert debt(short_term_debt=5.0, current_portion_of_long_term_debt=10.0) == pytest.approx(110)
+    assert debt(current_debt_reported=15.0) == pytest.approx(110)
+    # Both reported: the total already includes its parts.
+    assert debt(current_debt_reported=15.0, current_portion_of_long_term_debt=10.0) == pytest.approx(110)
 
 
 def test_negative_start_has_no_cagr_or_r2():

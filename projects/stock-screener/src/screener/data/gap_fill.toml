@@ -19,6 +19,13 @@ concepts = [
 # The dei cover-page count is dated a few weeks after year end.
 max_days_after = 100
 
+[current_debt_reported]
+label = "All debt due within a year"
+period = "instant"
+# Some filers report one total here instead of the short-term debt and the current
+# portion of long-term debt that OpenBB looks for.
+concepts = ["us-gaap:DebtCurrent"]
+
 [interest_expense]
 label = "Interest expense"
 period = "duration"

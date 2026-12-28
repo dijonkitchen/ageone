@@ -40,7 +40,7 @@ Bias is the mean percentage error; negative means forecasting too low.
   A missing value stays missing; the gradient boosted model handles it.
 - **Relative target**: the model learns demand divided by D-2's mean demand, from inputs that carry no level: the calendar fields, demand two and seven days before and D-2's minimum and maximum each divided by D-2's mean, and the weather.
   The registered model still takes the feature columns, including D-2's mean, and returns megawatts, so the gate, the loop, and serving work as today.
-- **Feature sets**: `mle build` and `mle replay` take `--weather forecast` (the default), `none` (no weather), or `observed` (the same weather features from the observed weather of D itself).
+- **Feature sets**: `mle build` makes the columns for all of them, and `mle bootstrap`, `step`, `replay`, and `summary` take `--weather forecast` (the default), `none` (no weather), or `observed` (the same weather features from the observed weather of D itself).
   Each feature set registers under its own MLflow model name (`grid-demand`, `grid-demand-no-weather`, `grid-demand-observed-weather`) so their versions, aliases, and gates never mix, and `mle serve` serves only `grid-demand`.
   `observed` uses information from after the cutoff and exists only as a ceiling for comparison.
 - **Model and gate**: unchanged apart from the inputs and target; each run logs its feature set as a parameter.
@@ -53,7 +53,7 @@ Bias is the mean percentage error; negative means forecasting too low.
 
 - Honest: a weather value for day D comes only from a run at or before 00 UTC on D-1, and observed weather never enters the `forecast` or `none` feature sets; tests check both.
 - Offline tests: the committed fixtures add the five stations' forecasts (00 and 18 UTC runs, 24 to 60 hours ahead) and observations for the existing fixture's January 2024 to April 2025, about 0.6 MB gzipped; NWS data is public domain and the Iowa Environmental Mesonet places its archive in the public domain.
-- Fast: fetching the weather adds about a minute (two files per station-year, about 2 seconds each), and each replay stays within a few minutes on a laptop.
+- Fast: fetching the weather takes about three minutes the first time (two files per station-year, with a 2-second pause between requests) and later fetches only the current year's ten files; each replay stays within a few minutes on a laptop.
 - Credit: the README cites "Weather: National Weather Service GFS MOS and ASOS observations, via the Iowa Environmental Mesonet, Iowa State University".
 
 ## Out of scope
