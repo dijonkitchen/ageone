@@ -10,7 +10,8 @@ export function tokenize(text: string): string[] {
 }
 
 export function buildIndex(docs: Map<string, string>): Index {
-	const index: Index = {};
+	// No prototype, so a word like "constructor" starts without postings, as any other does.
+	const index: Index = Object.create(null);
 	for (const path of [...docs.keys()].sort()) {
 		for (const term of tokenize(docs.get(path) ?? "")) {
 			const postings = index[term] ?? {};
@@ -63,7 +64,8 @@ export function search(index: Index, query: string): string[] {
 	if (!terms.length) return [];
 	const scores = new Map<string, number>();
 	terms.forEach((term, i) => {
-		const postings = index[term] ?? {};
+		// A saved index has a prototype, whose names are not terms.
+		const postings = Object.hasOwn(index, term) ? (index[term] ?? {}) : {};
 		if (i === 0)
 			for (const [p, n] of Object.entries(postings)) scores.set(p, n);
 		else

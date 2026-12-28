@@ -191,6 +191,66 @@ test("M2: full-text search over the library, and the index rebuilds identically 
 	);
 });
 
+test("the library keeps to the search field after a note is saved", async () => {
+	await fresh();
+	await askQuestion("tardigrade survival");
+	await page.fill("#library-search", "tardigrade");
+	await askQuestion("rust ownership");
+	expect(await page.inputValue("#library-search")).toBe("tardigrade");
+	expect(await page.locator("#notes li").allTextContents()).toEqual([
+		"tardigrade survival",
+	]);
+});
+
+test("a slow search never adds to the results of a newer one", async () => {
+	await fresh();
+	await askQuestion("tardigrade survival");
+	await askQuestion("rust ownership");
+	// Hold the first file read, so the search for tardigrade finishes after the one for rust.
+	await page.evaluate(() => {
+		const files = FileSystemFileHandle.prototype;
+		const getFile = files.getFile;
+		const release = new Promise<void>((resolve) => {
+			(window as unknown as { release: () => void }).release = resolve;
+		});
+		let held = false;
+		files.getFile = async function () {
+			if (!held) {
+				held = true;
+				await release;
+			}
+			return getFile.call(this);
+		};
+	});
+	await page.fill("#library-search", "tardigrade");
+	await page.fill("#library-search", "rust");
+	await page.waitForFunction(
+		() => document.querySelector("#notes li")?.textContent === "rust ownership",
+	);
+	await page.evaluate(async () => {
+		(window as unknown as { release: () => void }).release();
+		await new Promise((resolve) => setTimeout(resolve, 300));
+	});
+	expect(await page.locator("#notes li").allTextContents()).toEqual([
+		"rust ownership",
+	]);
+});
+
+test("a note reached with the keyboard shows an outline", async () => {
+	await fresh();
+	await askQuestion("tardigrade survival");
+	await page.focus("#library-search");
+	await page.keyboard.press("Tab");
+	const focused = await page.evaluate(() => {
+		const e = document.activeElement as HTMLElement;
+		const { outlineStyle, outlineWidth } = getComputedStyle(e);
+		return { text: e.textContent, outlineStyle, outlineWidth };
+	});
+	expect(focused.text).toBe("tardigrade survival");
+	expect(focused.outlineStyle).not.toBe("none");
+	expect(Number.parseFloat(focused.outlineWidth)).toBeGreaterThan(0);
+});
+
 test("M2: the vault exports as a zip of notes", async () => {
 	await fresh();
 	await askQuestion("zip me");

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { ask } from "./ask";
 import { FakeAnswer, FakeSearch } from "./providers";
 import {
+	buildIndex,
 	INDEX_PATH,
 	loadIndex,
 	rebuildIndex,
@@ -62,4 +63,24 @@ test("a damaged index is rebuilt", async () => {
 	const vault = await filled();
 	await vault.write(INDEX_PATH, "{nope");
 	expect(search(await loadIndex(vault), "rust")).toHaveLength(1);
+});
+
+test('a note containing "constructor" is indexed like any other word', () => {
+	const docs = new Map([["research/a.md", "The constructor pattern"]]);
+	const first = serializeIndex(buildIndex(docs));
+	const second = serializeIndex(buildIndex(docs));
+	expect(JSON.parse(first)).toEqual({
+		constructor: { "research/a.md": 1 },
+		pattern: { "research/a.md": 1 },
+		the: { "research/a.md": 1 },
+	});
+	expect(second).toBe(first);
+	expect(search(JSON.parse(first), "constructor pattern")).toEqual([
+		"research/a.md",
+	]);
+	const without = JSON.parse(
+		serializeIndex(buildIndex(new Map([["research/b.md", "pattern"]]))),
+	);
+	expect(search(without, "constructor")).toEqual([]);
+	expect(search(without, "pattern constructor")).toEqual([]);
 });
