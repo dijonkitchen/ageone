@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { addDays, daysBetween, isDay, weekStart } from "./dates";
 import {
 	addEntry,
+	type Entry,
 	emptyData,
 	exported,
 	latest,
@@ -50,6 +51,8 @@ test("entries are validated, kept in day order, and removable", () => {
 	expect(latest(d, "rhr")?.value).toBe(58);
 	expect(latest(d, "rhr", "2026-10-18")).toBeNull();
 	expect(removeEntry(d, "a").entries).toHaveLength(1);
+	// Made again on data that already has it, a log still counts once.
+	expect(addEntry(d, { ...d.entries[0], id: "a" } as Entry)).toEqual(d);
 });
 
 test("the last of several logs on one day is the latest, whatever their ids", () => {
@@ -64,6 +67,13 @@ test("the last of several logs on one day is the latest, whatever their ids", ()
 	expect(latest(parse(serialize(d)), "rhr")?.value).toBe(60);
 });
 
+test("a backup where two logs share an id is refused, as deleting one would delete both", () => {
+	const e = { id: "a", day: "2026-10-19", kind: "rhr", value: 58 };
+	expect(() =>
+		parse(JSON.stringify({ version: 1, entries: [e, { ...e, value: 60 }] })),
+	).toThrow("share an id");
+});
+
 test("a backup with numbers the app wouldn't take is refused", () => {
 	const backup = (part: string) => `{"version":1,"entries":[],${part}}`;
 	for (const part of [
@@ -73,6 +83,7 @@ test("a backup with numbers the app wouldn't take is refused", () => {
 		`"profile":{"birthYear":${new Date().getFullYear() + 1}}`,
 		'"profile":42',
 		'"profile":[]',
+		'"profile":null',
 	])
 		expect(() => parse(backup(part))).toThrow("profile");
 	for (const part of [
@@ -81,6 +92,7 @@ test("a backup with numbers the app wouldn't take is refused", () => {
 		'"targets":{"zone4":301}',
 		'"targets":"none"',
 		'"targets":[]',
+		'"targets":null',
 	])
 		expect(() => parse(backup(part))).toThrow("targets");
 	expect(() => parse(backup('"lastExport":"not-a-date"'))).toThrow(

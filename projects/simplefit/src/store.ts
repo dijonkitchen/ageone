@@ -111,7 +111,7 @@ export function addEntry(data: Data, entry: Entry): Data {
 		);
 	return {
 		...data,
-		entries: [...data.entries, entry].sort(byDay),
+		entries: [...removeEntry(data, entry.id).entries, entry].sort(byDay),
 	};
 }
 
@@ -163,7 +163,7 @@ export function parse(json: string): Data {
 	const defaults = emptyData();
 	const p = { ...defaults.profile, ...d.profile };
 	if (
-		!isRecord(d.profile ?? {}) ||
+		!(d.profile === undefined || isRecord(d.profile)) ||
 		!(p.birthYear === null || within(p.birthYear, LIMITS.birthYear)) ||
 		!(p.maxHr === null || within(p.maxHr, LIMITS.maxHr)) ||
 		![null, "female", "male"].includes(p.sex)
@@ -171,7 +171,7 @@ export function parse(json: string): Data {
 		throw new Error("the profile is malformed");
 	const t = { ...defaults.targets, ...d.targets };
 	if (
-		!isRecord(d.targets ?? {}) ||
+		!(d.targets === undefined || isRecord(d.targets)) ||
 		!(["zone2", "zone4", "strength"] as const).every((name) =>
 			within(t[name], LIMITS[name]),
 		)
@@ -189,6 +189,8 @@ export function parse(json: string): Data {
 		throw new Error(
 			`${d.entries.length - entries.length} entries are malformed`,
 		);
+	if (new Set(entries.map((e) => e.id)).size < entries.length)
+		throw new Error("some entries share an id");
 	if (
 		d.lastExport !== null &&
 		d.lastExport !== undefined &&
