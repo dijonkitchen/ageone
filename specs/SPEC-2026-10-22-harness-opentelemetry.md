@@ -4,7 +4,7 @@ Lets [`evals/run`](../evals/README.md) and [`harness/pi`](../harness/README.md) 
 It adds to the JSONL transcripts from [SPEC-2026-10-05-eval-hillclimbing](SPEC-2026-10-05-eval-hillclimbing.md) and does not replace them: transcripts stay the record for grading and tuning, and traces are for finding where time and money go.
 
 It is off by default and repo-wide only for the harness and evals.
-Projects add their own telemetry in their own specs if they grow a long-running service; the volatility project needs none, since MLflow tracing already exports OTLP ([MLflow docs](https://mlflow.org/docs/latest/genai/tracing/opentelemetry/export/)).
+Projects add their own telemetry in their own specs if they grow a long-running service; [mle-lab](../projects/mle-lab/specs/SPEC-2026-10-16-mle-lab.md), the ERCOT demand lab, needs none, since MLflow tracing already exports OTLP ([MLflow docs](https://mlflow.org/docs/latest/genai/tracing/opentelemetry/export/)).
 
 ## Functional requirements
 

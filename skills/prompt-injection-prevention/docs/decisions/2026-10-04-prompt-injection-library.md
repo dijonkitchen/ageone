@@ -4,6 +4,8 @@
 
 2026-10-04: Proposed by Claude, implementing [SPEC-2026-09-30-prompt-injection-skill](../../../../specs/SPEC-2026-09-30-prompt-injection-skill.md)
 
+2026-11-24: Accepted by JC, who merged it ([#91](https://github.com/dijonkitchen/ageone/pull/91))
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
