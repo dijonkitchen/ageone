@@ -488,6 +488,16 @@ def test_a_refresh_given_up_on_proposes_nothing_when_it_ends_after_all() -> None
     assert not Patch.objects.exists()
 
 
+def test_a_refresh_given_up_on_before_it_starts_stays_failed() -> None:
+    user = make_user()
+    given_up = Job.objects.create(user=user, status=JobStatus.FAILED)
+    Job.objects.create(user=user)
+    jobs.run_job(given_up, fake_fetch, lambda: lambda messages: "")
+    given_up.refresh_from_db()
+    assert given_up.status == JobStatus.FAILED
+    assert not Evidence.objects.exists()
+
+
 def test_repeated_refresh_clicks_ask_github_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -541,6 +551,12 @@ def test_unset_settings_never_mean_debug_or_a_known_secret() -> None:
     assert missing.returncode != 0 and "AIPROFILE_SECRET_KEY" in missing.stderr
     assert load_settings(AIPROFILE_SECRET_KEY="x").stdout == "False True True\n"
     assert load_settings(AIPROFILE_DEBUG="1").stdout == "True False False\n"
+
+
+def test_no_other_site_can_frame_the_app() -> None:
+    client = Client()
+    client.force_login(make_user())
+    assert client.get(reverse("dashboard")).headers["X-Frame-Options"] == "DENY"
 
 
 def test_anonymous_is_sent_to_sign_in() -> None:

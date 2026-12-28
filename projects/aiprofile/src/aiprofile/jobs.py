@@ -18,12 +18,13 @@ ChatFactory = Callable[[], synth.Chat]
 REFRESH_EVERY = timedelta(minutes=15)
 # Far longer than a refresh takes, so a job still running after this lost its worker.
 ABANDONED_AFTER = timedelta(minutes=10)
+UNFINISHED = [JobStatus.QUEUED, JobStatus.RUNNING]
 
 
 def request_refresh(user: Any) -> bool:
     """Queue a refresh, unless the user has one open or asked for one too recently."""
     recent = Q(created_at__gt=timezone.now() - REFRESH_EVERY)
-    unfinished = Q(status__in=[JobStatus.QUEUED, JobStatus.RUNNING])
+    unfinished = Q(status__in=UNFINISHED)
     if Job.objects.filter(recent | unfinished, user=user).exists():
         return False
     try:
@@ -39,8 +40,8 @@ def run_job(
     fetch: github.Fetch = github.fetch_json,
     chat: ChatFactory = synth.gateway_chat,
 ) -> None:
-    job.status, job.started_at = JobStatus.RUNNING, timezone.now()
-    job.save(update_fields=["status", "started_at"])
+    if not start(job):
+        return
     try:
         account = github_account(job.user)
         if account is None:
@@ -53,6 +54,12 @@ def run_job(
     except Exception as problem:  # noqa: BLE001 - recorded on the job for the worker to see
         finish(job, JobStatus.FAILED, str(problem))
     job.refresh_from_db()
+
+
+def start(job: Job) -> bool:
+    """Mark a job as running; False if it is already over, such as given up as abandoned."""
+    unfinished = Job.objects.filter(pk=job.pk, status__in=UNFINISHED)
+    return bool(unfinished.update(status=JobStatus.RUNNING, started_at=timezone.now()))
 
 
 def finish(job: Job, status: JobStatus, error: str = "") -> bool:
