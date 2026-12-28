@@ -12,7 +12,7 @@ import {
 	type SearchProvider,
 } from "./providers";
 import { loadIndex, rebuildIndex, search } from "./search";
-import { parseSettings, serializeSettings, type Settings } from "./settings";
+import { parseSettings, type Settings, serializeSettings } from "./settings";
 import { DirectoryVault, mirror, opfsVault } from "./vault";
 import { exportVault } from "./zip";
 
