@@ -8,6 +8,10 @@
 
 2026-10-23: Amended by Claude, at JC's request, before acceptance: the lab forecasts electricity demand from EIA-930 instead, because finance data is hard to get and to judge; the grid operator's own forecast is a professional bar to measure against.
 
+2026-10-23: Accepted by JC, who merged it ([#33](https://github.com/dijonkitchen/ageone/pull/33))
+
+2026-12-24: Amended by Claude, at JC's request: versions are left to `pyproject.toml` and `uv.lock`, since the ones named here had gone out of date.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -45,11 +49,11 @@ Python is the ecosystem for ML, which [Languages for Agentic Work](../../../../d
 
 - **Data: EIA-930 six-month balance files** (`eia.gov/electricity/gridmonitor/sixMonthFiles/EIA930_BALANCE_<year>_<Jan_Jun|Jul_Dec>.csv`): hourly demand, the operator's day-ahead demand forecast, and generation for every U.S. balancing authority, with the same columns since at least 2019, no key, and updated daily (the file fetched on 2026-10-23 held the day before).
   U.S. government publications are public domain ([EIA reuse terms](https://www.eia.gov/about/copyrights_reuse.php)); cite "Source: U.S. Energy Information Administration".
-- **DuckDB 1.5** for data and features: it reads the CSVs directly, and SQL builds the lagged features from data known by each cutoff; one file holds demand, features, forecasts, and monitoring.
-- **MLflow 3.17** for tracking, the registry, and serving.
+- **DuckDB** for data and features: it reads the CSVs directly, and SQL builds the lagged features from data known by each cutoff; one file holds demand, features, forecasts, and monitoring.
+- **MLflow** for tracking, the registry, and serving.
   Its default tracking URI is `sqlite:///mlflow.db` in the working directory (checked in `mlflow/store/tracking/__init__.py` of the installed version), so the registry works with no server.
   Models move by aliases (`champion`, `challenger`), which replaced stages.
-- **scikit-learn 1.9** for the model: a histogram gradient boosted regressor, which learns the daily, weekly, and seasonal shape from calendar and lag features without tuning.
+- **scikit-learn** for the model: a histogram gradient boosted regressor, which learns the daily, weekly, and seasonal shape from calendar and lag features without tuning.
 
 ### High-level C4(context/container/component/code) diagram
 

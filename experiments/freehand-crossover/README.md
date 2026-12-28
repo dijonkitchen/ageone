@@ -43,7 +43,7 @@ Runs that could not be graded (infra errors, timeouts, truncation, refusals, a d
 | pi | 51% | 38% to 62% | 39 (13 x 3) | $0.0140 | 194199 | 3857 | 9.8 | 41.6 | 2 |
 | Freehand | 49% | 38% to 62% | 39 (13 x 3) | $0.0127 | 136519 | 3774 | 8.6 | 33.8 | 0 |
 
-No variant is better beyond the spread across repetitions.
+No variant is significantly better (case-by-case sign-flip test, which needs p under 0.05): the widest gap, pi over Freehand, has p = 1, with 5 of 13 cases differing.
 
 ### vercel:openai/gpt-6.1-terra
 
@@ -52,7 +52,7 @@ No variant is better beyond the spread across repetitions.
 | pi | 85% | 77% to 92% | 39 (13 x 3) | $0.0455 | 138404 | 2101 | 7.9 | 44.4 | 0 |
 | Freehand | 87% | 77% to 100% | 39 (13 x 3) | $0.0442 | 99429 | 2019 | 6.2 | 32.3 | 0 |
 
-No variant is better beyond the spread across repetitions.
+No variant is significantly better (case-by-case sign-flip test, which needs p under 0.05): the widest gap, Freehand over pi, has p = 1, with 1 of 13 cases differing.
 
 ### vercel:openai/gpt-6.2-astra:high
 
@@ -61,7 +61,7 @@ No variant is better beyond the spread across repetitions.
 | pi | 92% | 92% to 92% | 13 (13 x 1) | $0.3054 | 122713 | 2053 | 7.5 | 50.9 | 0 |
 | Freehand | 92% | 92% to 92% | 13 (13 x 1) | $0.3144 | 108778 | 1876 | 6.5 | 43.2 | 0 |
 
-Fewer than 2 repetitions: no variant can be called better yet.
+No variant is significantly better: their pass rates are the same.
 
 ### vercel:openai/gpt-6.2-astra:medium
 
@@ -70,7 +70,7 @@ Fewer than 2 repetitions: no variant can be called better yet.
 | pi | 92% | 92% to 92% | 26 (13 x 2) | $0.1949 | 76305 | 1230 | 6.9 | 57.8 | 0 |
 | Freehand | 85% | 77% to 92% | 26 (13 x 2) | $0.2106 | 51295 | 986 | 5.0 | 25.5 | 0 |
 
-No variant is better beyond the spread across repetitions.
+No variant is significantly better (case-by-case sign-flip test, which needs p under 0.05): the widest gap, pi over Freehand, has p = 0.5, with 2 of 13 cases differing.
 
 ### Pass rate
 
