@@ -1,6 +1,6 @@
 # aiprofile
 
-Sign in with GitHub; the app pulls your public repos, languages, and recent commits as evidence, and a model proposes profile claims that each cite it.
+Sign in with GitHub; the app pulls your public repos, languages, and recent pushes as evidence, and a model proposes profile claims that each cite it.
 You accept or reject each patch, and only accepted claims show on your profile, hidden by default and public on its own page when you choose.
 
 ```sh

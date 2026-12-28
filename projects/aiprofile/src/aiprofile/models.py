@@ -18,7 +18,11 @@ class Profile(models.Model):
 
 
 class Evidence(models.Model):
-    """One verified fact from a public source, deduplicated by (source, key) per user."""
+    """One verified fact from a public source, as it stood when read.
+
+    Never edited: a claim's evidence stays what the worker accepted, so a fact that changes
+    becomes another row.
+    """
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     source = models.CharField(max_length=40)
@@ -30,7 +34,8 @@ class Evidence(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["user", "source", "key"], name="evidence_once"
+                fields=["user", "source", "key", "text", "url"],
+                name="evidence_version_once",
             )
         ]
 
@@ -69,7 +74,7 @@ class JobStatus(models.TextChoices):
 
 
 class Job(models.Model):
-    """A refresh request the background worker picks up."""
+    """A refresh request the background worker picks up; a user has one open at a time."""
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     status = models.CharField(
@@ -77,3 +82,13 @@ class Job(models.Model):
     )
     error = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=models.Q(status__in=["queued", "running"]),
+                name="one_open_job_per_user",
+            )
+        ]

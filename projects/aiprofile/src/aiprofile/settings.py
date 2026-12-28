@@ -5,11 +5,14 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
-DEBUG = os.environ.get("AIPROFILE_DEBUG", "1") == "1"
+# Debug mode and its publicly known secret key are only ever asked for, as the Makefile does.
+DEBUG = os.environ.get("AIPROFILE_DEBUG") == "1"
 SECRET_KEY = os.environ.get("AIPROFILE_SECRET_KEY", "")
 if not SECRET_KEY:
     if not DEBUG:
-        raise RuntimeError("set AIPROFILE_SECRET_KEY when AIPROFILE_DEBUG=0")
+        raise RuntimeError(
+            "set AIPROFILE_SECRET_KEY, or AIPROFILE_DEBUG=1 to develop locally"
+        )
     SECRET_KEY = "dev-only-not-a-secret"
 ALLOWED_HOSTS = os.environ.get(
     "AIPROFILE_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver"

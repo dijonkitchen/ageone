@@ -5,6 +5,8 @@
 .DEFAULT_GOAL := check
 # Each project's own venv, even where the environment points uv at a shared one.
 export UV_PROJECT_ENVIRONMENT := $(CURDIR)/.venv
+# These targets are all for development; a deployment sets AIPROFILE_SECRET_KEY instead.
+export AIPROFILE_DEBUG ?= 1
 .PHONY: check fix run
 
 BUN := $(wildcard package.json)

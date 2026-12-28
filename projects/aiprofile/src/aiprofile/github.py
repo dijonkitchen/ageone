@@ -1,9 +1,11 @@
 """Pull public GitHub data into evidence items. Only public endpoints, no token."""
 
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 import requests
+from django.db import transaction
 
 from .models import Evidence
 
@@ -49,19 +51,20 @@ def evidence_items(login: str, fetch: Fetch = fetch_json) -> list[dict[str, str]
             }
         )
     events = fetch(f"{API}/users/{login}/events/public?per_page=100")
-    pushes: dict[str, int] = {}
+    # The month, not a count: GitHub sends no commit list, and only the last 100 events
+    # are read, so any count would be wrong. A month also stays true once it is written down.
+    pushed: dict[str, datetime] = {}
     for event in events:
         if event.get("type") == "PushEvent":
             name = event["repo"]["name"]
-            pushes[name] = pushes.get(name, 0) + len(
-                event.get("payload", {}).get("commits", [])
-            )
-    for name, commits in sorted(pushes.items()):
+            at = datetime.fromisoformat(event["created_at"])
+            pushed[name] = max(at, pushed.get(name, at))
+    for name, at in sorted(pushed.items()):
         items.append(
             {
                 "source": "github-contribution",
                 "key": name,
-                "text": f"Pushed {commits} recent commits to {name}",
+                "text": f"Pushed to {name} in {at:%B %Y}",
                 "url": f"https://github.com/{name}",
             }
         )
@@ -69,12 +72,22 @@ def evidence_items(login: str, fetch: Fetch = fetch_json) -> list[dict[str, str]
 
 
 def ingest(user: Any, login: str, fetch: Fetch = fetch_json) -> int:
-    """Store new evidence; an item already stored for the same source and key is updated, not duplicated."""
-    for item in evidence_items(login, fetch):
-        Evidence.objects.update_or_create(
-            user=user,
-            source=item["source"],
-            key=item["key"],
-            defaults={"text": item["text"], "url": item["url"]},
-        )
+    """Store what GitHub says now, without touching any evidence a claim cites.
+
+    A changed fact is new evidence beside the old. Evidence no claim cites is dropped once
+    GitHub stops saying it, so claims are only proposed from what is true now.
+    """
+    items = evidence_items(login, fetch)
+    with transaction.atomic():
+        current = [
+            Evidence.objects.get_or_create(
+                user=user,
+                source=item["source"],
+                key=item["key"],
+                text=item["text"],
+                url=item["url"],
+            )[0].pk
+            for item in items
+        ]
+        Evidence.objects.filter(user=user, claims=None).exclude(pk__in=current).delete()
     return Evidence.objects.filter(user=user).count()

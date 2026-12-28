@@ -8,6 +8,8 @@
 
 2026-12-28: Amended by Claude, at JC's request: GitHub is the only way to sign up or in, and a worker's GitHub name comes only from that sign-in, because a chosen username let anyone publish a profile under someone else's name.
 
+2026-12-28: Amended by Claude, at JC's request, before a first deployment: debug mode must be asked for, evidence is never edited, pushes are dated instead of counted, an interrupted refresh fails instead of hanging, and refreshes are limited per person.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -69,6 +71,10 @@ runworker ─> jobs.run_job ─> github.ingest ─> GitHub public REST API
 ### Choices and Tradeoffs/Risks
 
 - Evidence cited by any earlier patch, accepted or rejected, is not offered again, so a rejection is final until the evidence changes.
+- A refresh never edits evidence. A changed fact becomes new evidence, which can be proposed again, and accepted claims keep the evidence the worker saw. Evidence no claim cites is deleted once GitHub stops showing it.
+- A push is recorded by its latest month ("Pushed to X in December 2026"). GitHub no longer sends the commits of a push, and only the last 100 events are read, so a count would be wrong, and would look like a changed fact at every refresh.
+- A job still running after 10 minutes lost its worker: the next poll marks it failed, and its user can refresh again. It is not retried by itself, so a job that kills the worker cannot do so forever.
+- A person can have one open refresh, and ask for one every 15 minutes, failed ones included. GitHub allows this app [60 requests an hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) without a token and a refresh makes 3, so five people refreshing nonstop would still reach the limit. Sign the requests before opening the app to more.
 - Only the first 100 repos and 100 public events are read: enough for a profile, not a full history.
 - Forks are skipped, since they are not the worker's work.
 - `searchable` is stored but does nothing until recruiter search exists.
@@ -81,7 +87,7 @@ Django, django-allauth, requests; Ruff, mypy, django-stubs, pytest, and pytest-d
 
 - `make run` migrates, starts the worker, and serves on `localhost:8000`.
 - `uv run python manage.py runworker [--once]` drains the queue.
-- Environment: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` (a GitHub OAuth app whose callback is `/accounts/github/login/callback/`), the gateway's key (`AI_GATEWAY_API_KEY` by default), `AIPROFILE_SECRET_KEY` and `AIPROFILE_DEBUG=0` outside development, optional `AIPROFILE_DB`, `AIPROFILE_MODELS`.
+- Environment: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` (a GitHub OAuth app whose callback is `/accounts/github/login/callback/`), the gateway's key (`AI_GATEWAY_API_KEY` by default), `AIPROFILE_SECRET_KEY` (without it the app only starts with `AIPROFILE_DEBUG=1`, which the Makefile sets for development), optional `AIPROFILE_DB`, `AIPROFILE_MODELS`.
 - Eval: [`evals/cases/aiprofile-synthesize`](../../../../evals/cases/aiprofile-synthesize/case.json) sends the app's own prompt on fixed evidence through the harness runner; a test keeps the two identical.
 
 ## Key Results and retrospective feedback

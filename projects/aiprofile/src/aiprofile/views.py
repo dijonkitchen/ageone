@@ -1,9 +1,11 @@
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
+from . import jobs
 from .identity import github_login, user_for_github_login
 from .models import Claim, Job, Patch, PatchStatus, Profile, Visibility
 
@@ -43,7 +45,12 @@ def accepted_claims(profile: Profile) -> list[Claim]:
 @login_required
 @require_POST
 def refresh(request: HttpRequest) -> HttpResponse:
-    Job.objects.create(user=signed_in(request))
+    if not jobs.request_refresh(signed_in(request)):
+        minutes = int(jobs.REFRESH_EVERY.total_seconds() // 60)
+        messages.info(
+            request,
+            f"You can refresh again once the last one is finished and {minutes} minutes old.",
+        )
     return redirect("dashboard")
 
 
