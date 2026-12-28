@@ -18,18 +18,21 @@ function check(ok: unknown, what: string): void {
 }
 
 // A later release, served over the built one: the page's title tells them apart, and the worker is what the build
-// makes for any change, itself with another version in it.
+// makes for any change, itself with another version in it. A page made to wait asks for held.js before the app's own
+// script, which the test can keep back.
 const released = new Map<string, { body: string; type: string }>();
-function release(title: string): void {
+let hold: Promise<void> | undefined;
+function release(title: string, waits = false): void {
 	const built = (file: string) =>
 		readFileSync(join(site, "fread", file), "utf8");
 	const html = built("index.html").replace(/<title>.*<\/title>/, () => {
-		return `<title>${title}</title>`;
+		return `<title>${title}</title>${waits ? '<script src="held.js"></script>' : ""}`;
 	});
 	const version = createHash("sha256").update(html).digest("hex").slice(0, 12);
 	const worker = built("sw.js").replaceAll(/\b[0-9a-f]{12}\b/g, version);
+	const page = html.replaceAll(/\b[0-9a-f]{12}\b/g, version);
 	for (const path of ["", "index.html"])
-		released.set(`${PREFIX}fread/${path}`, { body: html, type: "text/html" });
+		released.set(`${PREFIX}fread/${path}`, { body: page, type: "text/html" });
 	released.set(`${PREFIX}fread/sw.js`, {
 		body: worker,
 		type: "text/javascript",
@@ -39,8 +42,17 @@ function release(title: string): void {
 // The site under its real path, and a feed on another origin that allows browser readers.
 const app = Bun.serve({
 	port: 0,
-	fetch(request) {
+	async fetch(request) {
 		const path = decodeURIComponent(new URL(request.url).pathname);
+		if (path === `${PREFIX}fread/held.js`) {
+			await hold;
+			return new Response("", {
+				headers: {
+					"content-type": "text/javascript",
+					"cache-control": "no-store",
+				},
+			});
+		}
 		if (!path.startsWith(PREFIX) || path.includes(".."))
 			return new Response("not found", { status: 404 });
 		const next = released.get(path);
@@ -451,9 +463,9 @@ async function run(): Promise<void> {
 			until("settings close", () => evaluate("history.state.depth === 0")),
 		);
 	const second = "document.querySelectorAll('#items button.item')[1].click()";
-	const updated = async (name: string) => {
+	const updated = async (name: string, waits = false) => {
 		const old = await evaluate("caches.keys().then(String)");
-		release(name);
+		release(name, waits);
 		await comeBack();
 		await until(
 			`${name} arrives`,
@@ -595,6 +607,45 @@ async function run(): Promise<void> {
 		async () => (await title()) === "fread, sixth release",
 	);
 	await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+	await until("its articles show", ready);
+
+	// Not even one that takes over after the page has loaded but before the app has started.
+	await updated("fread, seventh release", true);
+	await comeBack().catch(() => {}); // the page may be on its way already
+	await until(
+		"the seventh release shows",
+		async () => (await title()) === "fread, seventh release",
+	);
+	await until("its articles show", ready);
+	const { promise, resolve: letGo } = Promise.withResolvers<void>();
+	hold = promise;
+	const seventh = await evaluate("caches.keys().then(String)");
+	release("fread, eighth release");
+	await evaluate("window.beforeReload = true");
+	await send("Page.reload");
+	await until("the page waits for its script", () =>
+		evaluate(
+			"!window.beforeReload && document.readyState === 'loading' && document.title",
+		).catch(() => false),
+	);
+	await evaluate(
+		"navigator.serviceWorker.getRegistration().then((r) => r.update()).then(() => {})",
+	);
+	await until("the update takes over", () =>
+		evaluate(
+			`navigator.serviceWorker.controller?.state === "activated" &&
+				caches.keys().then((keys) => keys.length === 1 && String(keys) !== ${JSON.stringify(seventh)})`,
+		),
+	);
+	check(
+		(await title()) === "fread, seventh release",
+		"the page is still the old one when the app starts",
+	);
+	letGo();
+	await until(
+		"an update from before the app started shows",
+		async () => (await title()) === "fread, eighth release",
+	);
 	await until("its articles show", ready);
 
 	const saved = await evaluate(
