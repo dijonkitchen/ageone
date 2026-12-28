@@ -117,6 +117,7 @@ function metric(
 	row.append(el("span", label));
 	if (bar) {
 		const p = el("progress");
+		p.ariaLabel = label;
 		p.max = Math.max(1, bar[1]);
 		p.value = Math.min(bar[0], p.max);
 		row.append(p);

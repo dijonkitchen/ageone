@@ -58,11 +58,21 @@ release(
 );
 release("sw.js", "sw.js");
 
+// A release that fails to publish whole: its worker asks for files that aren't there.
+const brokenSite = join(work, "broken");
+cpSync(built(site, ""), built(brokenSite, ""), { recursive: true });
+writeFileSync(
+	built(brokenSite, "sw.js"),
+	readFileSync(built(site, "sw.js"), "utf8").replaceAll(version, "broken"),
+);
+
+const served = new Set<string>();
 const serve = (folder: string, port = 0) =>
 	Bun.serve({
 		port,
 		fetch(request) {
 			const path = decodeURIComponent(new URL(request.url).pathname);
+			served.add(path.slice(path.lastIndexOf("/") + 1));
 			if (!path.startsWith(PREFIX) || path.includes(".."))
 				return new Response("not found", { status: 404 });
 			let file = join(folder, path.slice(PREFIX.length));
@@ -252,6 +262,12 @@ async function run(): Promise<void> {
 			(await text("#zones")).includes("resting 60 bpm"),
 		"logs entries, and the week and heart rate zones follow",
 	);
+	check(
+		(await evaluate(
+			`[...document.querySelectorAll("progress")].map((bar) => bar.ariaLabel).join()`,
+		)) === "Zone 2,Zone 4,Strength",
+		"names each progress bar for screen readers",
+	);
 	const data = await stored();
 
 	// Airplane mode: nothing answers any more, and the browser's own HTTP cache is emptied.
@@ -276,8 +292,25 @@ async function run(): Promise<void> {
 	const later = await stored();
 	check(later !== data, "and logs there too");
 
-	// A new version is published.
+	// A release that can't be downloaded whole changes nothing.
 	await offline(false);
+	server = serve(brokenSite, port);
+	await launch();
+	await until(
+		"the broken version is tried and dropped",
+		() =>
+			served.has("app.broken.js") &&
+			evaluate(
+				`navigator.serviceWorker.getRegistration().then((r) => !r.installing && !r.waiting)`,
+			),
+	);
+	check(
+		(await running()) === "first,first,first" && (await stored()) === later,
+		"a release with files missing changes nothing",
+	);
+	await server.stop(true);
+
+	// A new version is published.
 	server = serve(nextSite, port);
 	await launch();
 	// Chrome lets the old version's worker finish first, which can take it the 30 seconds it waits when idle.

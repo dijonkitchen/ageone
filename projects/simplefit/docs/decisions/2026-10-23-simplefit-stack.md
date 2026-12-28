@@ -67,7 +67,7 @@ The spec allows a build step if justified: typechecked formulas and data validat
     `index.html` asks for the script and styles by those names, so a page can't mix versions, whichever version's worker answers it.
   - The worker caches all files of its version together, and answers from them online and offline.
   - A new version downloads whole in the background and takes over as soon as the browser lets it. The open page keeps running the version it started with, and the next launch runs the new one, with no reload.
-  - The version before stays cached for a page of it that is still loading; older ones are deleted.
+  - The version before stays cached for a page of it that is still loading; older ones are deleted. A version that doesn't download whole is dropped and changes nothing.
 - **Install**: a manifest with an SVG icon, plus 180 and 512 pixel PNG icons that the build draws (iOS uses the PNG apple-touch-icon).
 - **Publishing**: `bun build.ts` writes `dist/`. The root [Pages workflow](../../../../.github/workflows/pages.yml) builds it into the repository's one Pages site and publishes `main` to <https://dijonkitchen.github.io/ageone/simplefit/>.
 - **Browser test** (`test/site.ts`): before publishing, Chrome loads the built app at its published path and checks that it can be installed, opens and logs with the server gone, moves whole to a new version on the launch after the one that downloads it, and restores a backup where there is no data.

@@ -106,7 +106,7 @@ export function vo2maxPercentile(
 	for (let i = 1; i < row.length; i++) {
 		const lo = row[i - 1] as number;
 		const hi = row[i] as number;
-		if (vo2max < hi) {
+		if (vo2max <= hi) {
 			const p0 = FRIEND_PERCENTILES[i - 1] as number;
 			return p0 + ((vo2max - lo) / (hi - lo)) * 10;
 		}

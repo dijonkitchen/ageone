@@ -48,6 +48,7 @@ test("FRIEND 2022 (Mayo Clin Proc 97:285): treadmill percentiles rise with perce
 	expect(vo2maxPercentile(46.5, 25, "male")).toBe(50);
 	expect(vo2maxPercentile(47.75, 25, "male")).toBeCloseTo(55);
 	expect(vo2maxPercentile(10, 25, "male")).toBe(0);
+	expect(vo2maxPercentile(58.6, 25, "male")).toBe(90); // the table's last point
 	expect(vo2maxPercentile(70, 25, "male")).toBe(100);
 	// Ages outside 20-89 use the nearest decade.
 	expect(vo2maxPercentile(46.5, 18, "male")).toBe(50);

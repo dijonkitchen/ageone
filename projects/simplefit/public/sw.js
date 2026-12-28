@@ -21,7 +21,12 @@ self.addEventListener("install", (event) => {
 			.then((cache) =>
 				cache.addAll(FILES.map((f) => new Request(f, { cache: "reload" }))),
 			)
-			.then(() => self.skipWaiting()),
+			.then(() => self.skipWaiting())
+			.catch(async (error) => {
+				// Or its empty cache would count as the version before, and push out the real one.
+				await caches.delete(CACHE);
+				throw error;
+			}),
 	);
 });
 
