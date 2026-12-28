@@ -326,9 +326,9 @@ async function run(): Promise<void> {
 	const draft = async (text: string, leave: string) => {
 		await evaluate(
 			`document.querySelector('#open-settings').click();
-			document.querySelector('#proxy').value = ${JSON.stringify(text)};
-			${leave}`,
+			document.querySelector('#proxy').value = ${JSON.stringify(text)}`,
 		);
+		await evaluate(leave);
 		await until("settings close", async () => !(await visible("#settings")));
 		await until("the list is back", () =>
 			evaluate("history.state.depth === 0"),
