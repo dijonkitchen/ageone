@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Fail when a branch changes a project's code but none of its specs or decision records, and gives no reason.
+
+Usage: projects/spec-check [<base-ref> [<head-ref>]]
+Compares the commits of <head-ref> (default HEAD) with where it left <base-ref> (default origin/main, or main).
+A commit message line "Spec-Unchanged: <reason>" says why no spec or decision record needs to change.
+Exits 0 when every project passes, 1 when one fails, and 2 when the comparison can't run.
+See specs/SPEC-2026-12-24-spec-code-check.md. Needs only git and Python 3.11 or later: no network, no packages.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tomllib
+from fnmatch import fnmatch
+from pathlib import Path, PurePosixPath
+
+LOCK_FILES = {"uv.lock", "bun.lock", "package-lock.json", "Cargo.lock"}
+TEST_FOLDERS = {"test", "tests"}
+TEST_NAMES = ("test_*.py", "*_test.py", "conftest.py", "*.test.*")
+REASON = re.compile(r"^Spec-Unchanged:[ \t]*(.*?)[ \t]*$", re.IGNORECASE | re.MULTILINE)
+# A Python requirement's name with extras, its version, and its marker; "name @ url" doesn't match, so it is compared whole.
+REQUIREMENT = re.compile(r"^\s*([\w.-]+\s*(?:\[[^\]]*\])?)\s*(?:\(?\s*[<>=!~][^;]*)?(;.*)?$")
+# An npm version or range, unlike a URL, path, tag, or alias.
+NPM_VERSION = re.compile(r"^[\^~<>=v\s]*\d[^:/]*$")
+
+
+def stop(message):
+    print(f"spec-check: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
+def git(*args, check=True):
+    done = subprocess.run(["git", *args], capture_output=True, text=True, errors="replace")
+    if check and done.returncode:
+        stop(f"git {args[0]} failed: {done.stderr.strip()}")
+    return done.stdout if done.returncode == 0 else None
+
+
+def is_record(path):
+    """Whether a path within a project is one of its specs or decision records."""
+    return path.suffix == ".md" and (path.parts[0] == "specs" or path.parts[:2] == ("docs", "decisions"))
+
+
+def without_versions(name, text):
+    """A manifest's content with its dependencies' version numbers removed."""
+    if name == "package.json":
+        data = json.loads(text)
+        for field in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+            for package, version in data.get(field, {}).items():
+                data[field][package] = NPM_VERSION.sub("", version)
+        return data
+
+    def strip(value):
+        if isinstance(value, dict):
+            return {key: strip(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [strip(item) for item in value]
+        return REQUIREMENT.sub(r"\1\2", value) if isinstance(value, str) else value
+
+    data = tomllib.loads(text)
+    for table, fields in (
+        (data, ["dependency-groups"]),
+        (data.get("project", {}), ["dependencies", "optional-dependencies"]),
+        (data.get("build-system", {}), ["requires"]),
+        (data.get("tool", {}).get("uv", {}), ["dev-dependencies", "constraint-dependencies", "override-dependencies"]),
+    ):
+        for field in fields:
+            if field in table:
+                table[field] = strip(table[field])
+    return data
+
+
+def only_versions_changed(file, base, head):
+    old, new = (git("show", f"{ref}:{file}", check=False) for ref in (base, head))
+    if old is None or new is None:
+        return False
+    name = PurePosixPath(file).name
+    try:
+        return without_versions(name, old) == without_versions(name, new)
+    except (ValueError, AttributeError, TypeError):
+        return False  # Not a manifest we can read, so treat it as code.
+
+
+def is_code(file, base, head):
+    """Whether a changed file counts as code: anything but tests, documentation, lock files, and dependency versions."""
+    path = PurePosixPath(*PurePosixPath(file).parts[2:])
+    if TEST_FOLDERS & set(path.parts[:-1]) or any(fnmatch(path.name, pattern) for pattern in TEST_NAMES):
+        return False
+    # Markdown elsewhere counts as code: a program may read it, such as a prompt.
+    if path.parts[0] in ("docs", "specs") or path.name == "README.md" or (len(path.parts) == 1 and path.suffix == ".md"):
+        return False
+    if path.name in LOCK_FILES:
+        return False
+    if path.name in ("pyproject.toml", "package.json"):
+        return not only_versions_changed(file, base, head)
+    return True
+
+
+def reasons(base, head):
+    """Every stated reason in the branch's commit messages, with its commit; the <reason> placeholder is not one."""
+    found = []
+    for entry in git("log", "--format=%h%x00%B%x01", f"{base}..{head}").split("\x01"):
+        commit, _, message = entry.strip().partition("\0")
+        found += [(commit, reason) for reason in REASON.findall(message) if reason not in ("", "<reason>")]
+    return found
+
+
+def main(args):
+    if len(args) > 2 or any(arg.startswith("-") for arg in args):
+        print(__doc__)
+        sys.exit(0 if args in (["-h"], ["--help"]) else 2)
+
+    def exists(ref):
+        return git("rev-parse", "-q", "--verify", f"{ref}^{{commit}}", check=False)
+
+    default = "main" if exists("main") and not exists("origin/main") else "origin/main"
+    base_ref, head = args[0] if args else default, args[1] if len(args) > 1 else "HEAD"
+    for ref in (base_ref, head):
+        if not exists(ref):
+            stop(f"no commit called {ref} here; fetch it, or name another: projects/spec-check <base-ref> [<head-ref>]")
+    shallow = git("rev-parse", "--is-shallow-repository").strip() == "true"
+    base = git("merge-base", base_ref, head, check=False)
+    if not base:
+        hint = "this checkout is shallow; run 'git fetch --unshallow' first" if shallow else "their histories are unrelated"
+        stop(f"can't find where {head} left {base_ref}: {hint}")
+    base = base.strip()
+
+    # Each entry is a status and a path; --no-renames lists a move as a deletion and an addition, so both projects count.
+    fields = git("diff", "--name-status", "--no-renames", "-z", base, head, "--", "projects").split("\0")[:-1]
+    projects = {}
+    for status, file in zip(fields[::2], fields[1::2], strict=True):
+        parts = PurePosixPath(file).parts
+        # Skip the scripts beside the projects, and _template, whose spec is a repo-wide one.
+        if len(parts) < 3 or parts[1].startswith("_"):
+            continue
+        code, records = projects.setdefault(parts[1], ([], []))
+        if is_record(PurePosixPath(*parts[2:])):
+            records += [file] if status != "D" else []
+        elif is_code(file, base, head):
+            code.append(file)
+
+    changed = {slug: found for slug, found in sorted(projects.items()) if found[0]}
+    # A project removed whole has no code left to describe.
+    changed = {slug: found for slug, found in changed.items() if git("ls-tree", head, f"projects/{slug}")}
+    given = reasons(base, head) if changed else []
+    failed = []
+    for slug, (code, records) in changed.items():
+        if records:
+            print(f"ok: projects/{slug}: its code changed, and so did {', '.join(records)}")
+        elif given:
+            print(f"ok: projects/{slug}: its code changed, and its specs didn't need to:")
+            for commit, reason in given:
+                print(f"  {reason} ({commit})")
+        else:
+            failed.append(slug)
+            print(f"FAIL: projects/{slug}: its code changed, but none of its specs or decision records did:")
+            for file in code:
+                print(f"  {file}")
+    if not changed:
+        print("ok: no project's code changed")
+    if failed:
+        print("\nTo fix it, do one of these on this branch, then commit:")
+        for slug in failed:
+            print(f"- Update what the change affects in projects/{slug}/specs/ or projects/{slug}/docs/decisions/.")
+        print("- Or, if nothing there needs to change, say why on its own line in a commit message:")
+        print("    Spec-Unchanged: <reason>")
+        if shallow:
+            print("This checkout is shallow, so it may miss commits: run 'git fetch --unshallow' if a reason is there.")
+    if not args and git("status", "--porcelain", "--", "projects").strip():
+        print("Note: uncommitted changes under projects/ aren't checked; commit them first.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    # Work from the repo root whatever folder this runs in, as projects/changed does.
+    os.chdir(Path(__file__).resolve().parent.parent)
+    sys.exit(main(sys.argv[1:]))

@@ -4,6 +4,7 @@
 //   over the per-case differences (a seeded Monte Carlo above MAX_EXACT non-zero differences);
 // - cost per passed task: each side's mean cost per case summed over its pass rates summed, and the ratio B / A
 //   with a 95% bootstrap interval of cases resampled together for both sides.
+// The experiment pages use the same test to call a variant better (bestVariant).
 // See specs/SPEC-2026-11-23-eval-gate.md.
 
 export const ALPHA = 0.05;
@@ -112,6 +113,21 @@ export function compareCases(a, b, { split = null, seed = 42 } = {}) {
   return { split: split ?? "all", cases: pairs.length, pass, cost };
 }
 
+// Whether the two sides were asked and graded alike, by the case_hash evals/run records: the paired cases whose runs
+// carry more than one hash, and how many have a run from before hashes were recorded.
+export function caseVersions(recordsA, recordsB) {
+  const seen = new Map();
+  for (const [side, records] of [["a", recordsA], ["b", recordsB]]) for (const r of records) {
+    if (!seen.has(r.case)) seen.set(r.case, { sides: new Set(), hashes: new Set(), unknown: false });
+    const c = seen.get(r.case);
+    c.sides.add(side);
+    if (r.case_hash) c.hashes.add(r.case_hash);
+    else c.unknown = true;
+  }
+  const paired = [...seen].filter(([, c]) => c.sides.size === 2);
+  return { changed: paired.filter(([, c]) => c.hashes.size > 1).map(([id]) => id).sort(), unknown: paired.filter(([, c]) => c.unknown).length, paired: paired.length };
+}
+
 // Everything evals/report --compare prints: the cases only one side ran, then all cases, train, and test.
 export function compare(recordsA, recordsB, { seed = 42 } = {}) {
   const a = byCase(recordsA);
@@ -120,7 +136,27 @@ export function compare(recordsA, recordsB, { seed = 42 } = {}) {
     onlyA: [...a.keys()].filter((id) => !b.has(id)).sort(),
     onlyB: [...b.keys()].filter((id) => !a.has(id)).sort(),
     reps: { a: minReps(a), b: minReps(b) },
+    versions: caseVersions(recordsA, recordsB),
     splits: [null, "train", "test"].map((split) => compareCases(a, b, { split, seed })),
+  };
+}
+
+// The variant whose pass rate is significantly higher than every other variant's, by the same per-case test, or null,
+// for the experiment pages (site/build). `variants` is [{ label, records }], graded runs of one model.
+// `widest` is the comparison between the highest and the lowest pass rate, so a page can say how close it came.
+export function bestVariant(variants) {
+  const ran = variants.filter((v) => v.records.length).map((v) => ({ ...v, cases: byCase(v.records) }));
+  if (ran.length < 2) return { ran: ran.length, best: null };
+  const rate = (v) => [...v.cases.values()].reduce((sum, c) => sum + c.rate, 0) / v.cases.size;
+  ran.sort((x, y) => rate(y) - rate(x));
+  const [top, ...rest] = ran;
+  const wins = rest.map((v) => compareCases(v.cases, top.cases));
+  const last = wins.at(-1);
+  return {
+    ran: ran.length,
+    best: wins.every((w) => w.pass.verdict === "B") ? top.label : null,
+    maxP: Math.max(...wins.map((w) => w.pass.p)),
+    widest: { top: top.label, bottom: rest.at(-1).label, cases: last.cases, diff: last.pass.diff, p: last.pass.p, nonZero: last.pass.nonZero },
   };
 }
 
@@ -158,6 +194,9 @@ export function compareText(result, labelA, labelB) {
     if (result.onlyB.length) lines.push(`Only B ran (left out): ${result.onlyB.join(", ")}`);
     lines.push("");
   }
+  const { changed, unknown, paired } = result.versions;
+  if (changed.length) lines.push(`The prompt, setup, or grader differs between runs of: ${changed.join(", ")}. A difference there may not be the model's.`, "");
+  if (unknown) lines.push(`${unknown} of ${paired} paired cases have runs with no case hash, so this can't tell whether both sides were asked and graded alike.`, "");
   lines.push(
     "| Cases | Paired | Pass rate A | Pass rate B | Difference (B - A) | p (sign-flip) | Pass rate verdict | Cost per pass A | Cost per pass B | Ratio B / A [95% CI] | Cost verdict |",
     "|---|---|---|---|---|---|---|---|---|---|---|",
