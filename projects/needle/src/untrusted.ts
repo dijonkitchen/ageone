@@ -6,12 +6,10 @@ const SUSPICIOUS =
 export type Quarantined = { text: string; flagged: boolean };
 
 export function quarantine(raw: string, limit = 2000): Quarantined {
-	// Control characters and the delimiter itself cannot be smuggled in.
-	const text = raw
-		.replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "")
-		.replace(/<\/?\s*untrusted[^>]*>/gi, "")
-		.slice(0, limit);
-	return { text, flagged: SUSPICIOUS.test(text) };
+	const plain = raw.replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "").slice(0, limit);
+	// Angle brackets are escaped, not removed: removing a tag can join the text around it into a new one.
+	const text = plain.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+	return { text, flagged: SUSPICIOUS.test(plain) };
 }
 
 export const SYSTEM_PROMPT = [

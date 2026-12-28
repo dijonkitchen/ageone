@@ -46,14 +46,28 @@ export function serializeIndex(index: Index): string {
 	return JSON.stringify(sorted);
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+function isIndex(value: unknown): value is Index {
+	return (
+		isRecord(value) &&
+		Object.values(value).every(
+			(postings) =>
+				isRecord(postings) &&
+				Object.values(postings).every((count) => typeof count === "number"),
+		)
+	);
+}
+
 export async function loadIndex(vault: Vault): Promise<Index> {
 	const saved = await vault.read(INDEX_PATH);
 	if (saved) {
 		try {
-			return JSON.parse(saved) as Index;
-		} catch {
-			// A damaged cache is rebuilt below.
-		}
+			const index: unknown = JSON.parse(saved);
+			if (isIndex(index)) return index;
+		} catch {}
+		// A damaged cache is rebuilt below.
 	}
 	return rebuildIndex(vault);
 }

@@ -61,8 +61,18 @@ test("rebuilding a deleted index from the vault gives identical results", async 
 
 test("a damaged index is rebuilt", async () => {
 	const vault = await filled();
-	await vault.write(INDEX_PATH, "{nope");
-	expect(search(await loadIndex(vault), "rust")).toHaveLength(1);
+	for (const damaged of [
+		"{nope",
+		"null",
+		"[]",
+		'"text"',
+		'{"rust":null}',
+		'{"rust":["a"]}',
+		'{"rust":{"research/a.md":"1"}}',
+	]) {
+		await vault.write(INDEX_PATH, damaged);
+		expect(search(await loadIndex(vault), "rust")).toHaveLength(1);
+	}
 });
 
 test('a note containing "constructor" is indexed like any other word', () => {
