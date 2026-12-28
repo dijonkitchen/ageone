@@ -8,6 +8,12 @@
 
 2026-10-03: Amended by Claude, at JC's request, before acceptance: a project gets its nested `AGENTS.md` from the template once it has code, not as a stub; specs are named by date; the stock screener, tile-laying game, algorithm roguelike, and anatomy viewer specs move into project folders too.
 
+2026-10-03: Accepted by JC, who merged it ([#15](https://github.com/dijonkitchen/ageone/pull/15))
+
+2026-12-24: Amended by Claude, at JC's request: posse-bliki moves to the projects left out, since its spec was dropped on 2026-10-23 ([#47](https://github.com/dijonkitchen/ageone/pull/47)).
+
+2026-12-26: Amended by Claude, at JC's request: roi restarts inside the stock screener, not in its own folder ([Combine roi into the Stock Screener](../../projects/stock-screener/docs/decisions/2026-12-26-combine-roi.md)).
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -79,13 +85,15 @@ Projects included, and why others aren't:
 
 | Included | Old repo |
 |---|---|
-| connect6, og-trail, simplefit, fite, aiprofile, needle, roi, fread, sonal, posse-bliki, llm-from-scratch | JC's own code, with work to continue |
+| connect6, og-trail, simplefit, fite, aiprofile, needle, fread, sonal, llm-from-scratch | JC's own code, with work to continue |
+| roi, inside `projects/stock-screener/` | JC's own code; it overlapped with the stock screener |
 | `skills/prompt-injection-prevention` | JC's own skill, shared by projects that read untrusted text |
 
 | Left out | Why |
 |---|---|
 | Forks (aleph, bidi, buddy-sign, compression, data.generators, doo, fela, idb, nvm, beebee, canvas-datagrid, calendar-maps, ForumMagnum, and others) | Other people's libraries; nothing of JC's to restart. Add a spec if a fork's idea becomes a project of its own. |
 | ace | Empty repo with one initial commit. |
+| posse-bliki | Dropped after this record: the live repo stays the home, and a copy here would drift from it. |
 | Modin | JC's personal Obsidian vault: private notes, not a project. |
 | statup, runconfig, dotfiles, dijonkitchen.github.io | Upptime config, dev-container dotfiles, and the personal site: infrastructure that works where it is. |
 | agent-managers | A finished slide deck. |

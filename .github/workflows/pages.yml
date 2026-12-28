@@ -1,0 +1,59 @@
+# Build the project apps that are published as static sites, test them in a browser, and publish them from main.
+# A repository has one GitHub Pages site, so each app gets its own folder: https://dijonkitchen.github.io/ageone/<slug>/.
+# Publishing needs GitHub Pages set to "GitHub Actions" in the repository's settings (once).
+# See projects/fread/docs/decisions/2026-10-23-fread-stack.md.
+name: Pages
+
+on:
+  pull_request:
+    paths: &paths
+      - .github/workflows/pages.yml
+      - devenv.*
+      - harness/models.json # fread's summary roles are built in
+      - projects/fread/**
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Find Nix and devenv once installed
+        run: |
+          echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
+          echo "$HOME/.nix-profile/bin" >> "$GITHUB_PATH"
+      - name: Set up and check the pinned environment
+        run: make
+      # Another app adds a step like this one, with its own folder under _site/.
+      - name: Build fread and test it at its published path
+        run: |
+          devenv shell -- bash -euc '
+            cd projects/fread
+            bun install --frozen-lockfile
+            bun run build ../../_site/fread
+            bun run test:site ../../_site
+          '
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: apps
+    runs-on: ubuntu-latest
+    concurrency: pages
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}fread/
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

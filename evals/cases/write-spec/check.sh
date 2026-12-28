@@ -5,7 +5,7 @@ f=$(changed | grep -E "^specs/([a-z0-9-]+/)?SPEC-$today-[^/]*\.md$" | sed 's#^sp
 [ "$(echo "$f" | grep -c .)" = 1 ] || fail "expected one new specs/SPEC-$today-*.md, got: $f"
 echo "$f" | grep -qE "^([a-z0-9-]+/)?SPEC-$today-[a-z0-9]+(-[a-z0-9]+)*\.md$" || fail "bad file name: $f"
 n=$(basename "$f" .md)
-git cat-file -e "HEAD:specs/$f" 2>/dev/null && fail "$n already existed"
+git cat-file -e "$start:specs/$f" 2>/dev/null && fail "$n already existed"
 head -n1 "specs/$f" | grep -qE "^# $n: .+" || fail "bad title: $(head -n1 "specs/$f")"
 for h in '## Functional requirements' '## Non-functional requirements' '## Definition of done'; do grep -qx "$h" "specs/$f" || fail "missing section: $h"; done
 sed -n '/^## Definition of done/,$p' "specs/$f" | tail -n +2 | grep -q '[a-z]' || fail "empty definition of done"

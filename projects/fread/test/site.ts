@@ -1,0 +1,411 @@
+// Test the built site in Chrome at the path GitHub Pages serves it from: it installs, reads a feed, and with
+// the servers stopped still lists and opens the saved articles. At phone size the menu stays folded away, and a
+// feed that failed says why without hovering. CI runs it before publishing.
+// Usage: bun run test:site [<site folder holding fread/>]; CHROME names the browser (default google-chrome).
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const site = resolve(process.argv[2] ?? "_site");
+const PREFIX = "/ageone/";
+const FEED = join(import.meta.dir, "fixtures/xkcd.atom.xml");
+
+function check(ok: unknown, what: string): void {
+	if (!ok) throw new Error(`failed: ${what}`);
+	console.log(`ok: ${what}`);
+}
+
+// The site under its real path, and a feed on another origin that allows browser readers.
+const app = Bun.serve({
+	port: 0,
+	fetch(request) {
+		const path = decodeURIComponent(new URL(request.url).pathname);
+		if (!path.startsWith(PREFIX) || path.includes(".."))
+			return new Response("not found", { status: 404 });
+		let file = join(site, path.slice(PREFIX.length));
+		if (existsSync(file) && statSync(file).isDirectory())
+			file = join(file, "index.html");
+		return existsSync(file)
+			? new Response(Bun.file(file), {
+					headers: { "cache-control": "max-age=600" }, // as GitHub Pages does
+				})
+			: new Response("not found", { status: 404 });
+	},
+});
+const feeds = Bun.serve({
+	port: 0,
+	fetch: (request) =>
+		new URL(request.url).pathname === "/blog"
+			? new Response(
+					'<!doctype html><link rel="alternate" type="application/atom+xml" href="/blog.xml">',
+					{ headers: { "access-control-allow-origin": "*" } },
+				)
+			: new Response(readFileSync(FEED), {
+					headers: {
+						"content-type": "application/atom+xml",
+						"access-control-allow-origin": "*",
+					},
+				}),
+});
+// A site that is up but gives no permission to browser readers, as many are.
+const blocked = Bun.serve({
+	port: 0,
+	fetch: () => new Response(readFileSync(FEED)),
+});
+const page = `http://localhost:${app.port}${PREFIX}fread/`;
+const feed = `http://localhost:${feeds.port}/atom.xml`;
+
+// Chrome, driven over the DevTools protocol so the test adds no dependency.
+const profile = mkdtempSync(join(tmpdir(), "fread-chrome-"));
+const chrome = Bun.spawn(
+	[
+		process.env.CHROME ?? "google-chrome",
+		"--headless=new",
+		"--no-first-run",
+		"--remote-debugging-port=0",
+		`--user-data-dir=${profile}`,
+		"about:blank",
+	],
+	{ stdout: "ignore", stderr: Bun.file(join(profile, "stderr.txt")) },
+);
+
+async function until<T>(
+	what: string,
+	probe: () => T | Promise<T>,
+	seconds = 15,
+): Promise<NonNullable<T>> {
+	for (let i = 0; i < seconds * 10; i++) {
+		const value = await probe();
+		if (value) return value as NonNullable<T>;
+		await Bun.sleep(100);
+	}
+	throw new Error(`timed out: ${what}`);
+}
+
+async function run(): Promise<void> {
+	const portFile = join(profile, "DevToolsActivePort");
+	// A busy CI machine can take far longer than 15 seconds to start Chrome for the first time.
+	const port = await until(
+		"Chrome starts",
+		() => {
+			if (chrome.exitCode !== null)
+				throw new Error(
+					`Chrome stopped: ${readFileSync(join(profile, "stderr.txt"), "utf8")}`,
+				);
+			return (
+				existsSync(portFile) && readFileSync(portFile, "utf8").split("\n")[0]
+			);
+		},
+		60,
+	);
+	const target = (await until("Chrome opens a tab", async () => {
+		const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+		const tabs = (await response.json()) as { type: string }[];
+		return tabs.find((tab) => tab.type === "page");
+	})) as unknown as { webSocketDebuggerUrl: string };
+	const socket = new WebSocket(target.webSocketDebuggerUrl);
+	await new Promise((done, fail) => {
+		socket.onopen = done;
+		socket.onerror = fail;
+	});
+
+	const requests: string[] = [];
+	const errors: string[] = [];
+	const waiting = new Map<number, (message: Reply) => void>();
+	type Reply = {
+		id?: number;
+		method?: string;
+		// biome-ignore lint/suspicious/noExplicitAny: protocol messages are untyped here
+		params?: any;
+		// biome-ignore lint/suspicious/noExplicitAny: protocol messages are untyped here
+		result?: any;
+		error?: { message: string };
+	};
+	socket.onmessage = (event) => {
+		const message = JSON.parse(String(event.data)) as Reply;
+		if (message.id) waiting.get(message.id)?.(message);
+		else if (message.method === "Network.requestWillBeSent")
+			requests.push(message.params.request.url);
+		else if (message.method === "Runtime.exceptionThrown")
+			errors.push(JSON.stringify(message.params.exceptionDetails));
+		else if (
+			message.method === "Log.entryAdded" &&
+			message.params.entry.level === "error"
+		)
+			errors.push(`${message.params.entry.text} ${message.params.entry.url}`);
+	};
+	let id = 0;
+	const send = async (method: string, params: object = {}) => {
+		const reply = await new Promise<Reply>((done) => {
+			waiting.set(++id, done);
+			socket.send(JSON.stringify({ id, method, params }));
+		});
+		if (reply.error) throw new Error(`${method}: ${reply.error.message}`);
+		return reply.result;
+	};
+	const evaluate = async (expression: string) => {
+		const { result, exceptionDetails } = await send("Runtime.evaluate", {
+			expression,
+			awaitPromise: true,
+			returnByValue: true,
+		});
+		if (exceptionDetails)
+			throw new Error(`${expression}: ${JSON.stringify(exceptionDetails)}`);
+		return result.value;
+	};
+	const listed = () =>
+		evaluate(
+			"[...document.querySelectorAll('#items .item-title')].map((n) => n.textContent)",
+		) as Promise<string[]>;
+	const openFirst = async () => {
+		await evaluate("document.querySelector('#items button.item').click()");
+		return evaluate("document.querySelector('#reader').textContent");
+	};
+
+	for (const domain of ["Page", "Network", "Runtime", "Log"])
+		await send(`${domain}.enable`);
+	await send("Page.navigate", { url: page });
+	const scope = await until("the service worker takes over", () =>
+		evaluate(
+			`location.href === ${JSON.stringify(page)} && navigator.serviceWorker.controller
+				? navigator.serviceWorker.ready.then((r) => r.scope) : null`,
+		),
+	);
+	check(scope === page, `the service worker covers only ${page}`);
+
+	const manifest = await send("Page.getAppManifest");
+	check(
+		manifest.url === `${page}manifest.webmanifest` && !manifest.errors.length,
+		"the manifest loads without errors",
+	);
+	const { installabilityErrors } = await send("Page.getInstallabilityErrors");
+	check(
+		!installabilityErrors.length,
+		`Chrome can install it ${JSON.stringify(installabilityErrors)}`,
+	);
+
+	await evaluate(
+		`document.querySelector('#add-url').value = ${JSON.stringify(feed)};
+		document.querySelector('#add').requestSubmit()`,
+	);
+	const online = await until("the feed's articles show", async () => {
+		const titles = await listed();
+		return titles.length ? titles : null;
+	});
+	const article = await openFirst();
+	check(article.includes(online[0]), `opens an article: ${online[0]}`);
+	const strangers = requests.filter(
+		(url) => !url.startsWith(page) && url !== feed && url !== "about:blank",
+	);
+	check(!strangers.length, `asks only the site and the feed ${strangers}`);
+	check(!errors.length, `the console shows no errors ${errors}`);
+
+	// An iPhone's size: the articles get the screen, and everything else is behind the menu button.
+	const phone = (height: number) =>
+		send("Emulation.setDeviceMetricsOverride", {
+			width: 390,
+			height,
+			deviceScaleFactor: 3,
+			mobile: true,
+		});
+	await phone(844);
+	await send("Emulation.setTouchEmulationEnabled", { enabled: true });
+	const visible = (selector: string) =>
+		evaluate(
+			`document.querySelector(${JSON.stringify(selector)}).checkVisibility()`,
+		);
+	await evaluate("document.querySelector('.back').click()");
+	await until("Back returns to the list", () => visible("#articles"));
+	const top = await evaluate(
+		"document.querySelector('#items').getBoundingClientRect().top",
+	);
+	check(
+		top < 80 && !(await visible("#feed-menu")),
+		`on a phone the articles start ${top}px down, with the menu folded away`,
+	);
+	const add = async (url: string) => {
+		await evaluate("document.querySelector('#menu').click()");
+		await until("the menu button opens the menu", () => visible("#feed-menu"));
+		await evaluate(
+			`document.querySelector('#add-url').value = ${JSON.stringify(url)};
+			document.querySelector('#add').requestSubmit()`,
+		);
+	};
+	await add(`http://localhost:${blocked.port}/feed`);
+	await until("the failed feed says why", async () =>
+		(
+			await evaluate(
+				"document.querySelector('#reasons').checkVisibility() && document.querySelector('#reasons').textContent",
+			)
+		)
+			?.toString()
+			.includes("Only a proxy can get around that"),
+	);
+	check(!(await visible("#feed-menu")), "a blocked feed says why, in view");
+	check(
+		(await evaluate("document.activeElement.id")) === "menu",
+		"closing the menu leaves focus on its button",
+	);
+	await add(`http://localhost:${feeds.port}/blog`);
+	await until("a web page's address leads to its feed", async () =>
+		(await listed()).some((title) => title === online[0]),
+	);
+	check(
+		(await evaluate(
+			"document.documentElement.scrollWidth <= innerWidth && document.querySelector('#failures').hidden",
+		)) === true,
+		"a web page's address leads to its feed, and nothing is wider than the phone",
+	);
+	// Going back in the browser, as an iPhone's edge swipe and Android's back do, closes what is on top.
+	const goBack = () => evaluate("history.back()");
+	const entries = await evaluate("history.length");
+	for (let round = 0; round < 3; round++) {
+		await evaluate(
+			"document.querySelector('#articles').scrollTop = 40, document.querySelectorAll('#items button.item')[1].click()",
+		);
+		check(await visible("#reader"), "an article opens");
+		await evaluate("document.querySelector('.content').dataset.same = 'yes'");
+		await evaluate("document.querySelector('#menu').click()");
+		check(await visible("#feed-menu"), "the menu opens over it");
+		await evaluate("document.querySelector('#open-settings').click()");
+		check(await visible("#settings"), "settings open over the menu");
+		await goBack();
+		await until(
+			"going back closes settings",
+			async () =>
+				!(await visible("#settings")) && (await visible("#feed-menu")),
+		);
+		await goBack();
+		await until("then the menu", () => visible("#reader"));
+		check(
+			await evaluate("document.querySelector('.content').dataset.same"),
+			"the article under the menu is left as it was, images included",
+		);
+		await goBack();
+		await until("then the article", () => visible("#articles"));
+		check(
+			(await evaluate("history.state.depth")) === 0 &&
+				(await evaluate("document.querySelector('#articles').scrollTop")) ===
+					(await evaluate(
+						"Math.min(40, document.querySelector('#articles').scrollHeight - document.querySelector('#articles').clientHeight)",
+					)),
+			"going back ends at the list, scrolled as it was",
+		);
+	}
+	// Taps that come before the browser has finished going back.
+	await evaluate(
+		`document.querySelector('#items button.item').click();
+		document.querySelector('#menu').click();
+		document.querySelector('#menu').click();
+		document.querySelector('#feeds li:nth-child(2) button').click()`,
+	);
+	await until("picking a feed while the menu closes over an article", () =>
+		evaluate(
+			"history.state.depth === 0 && history.state.feed && !history.state.item",
+		),
+	);
+	check(await visible("#articles"), "a feed picked in a hurry lists it");
+	await evaluate(
+		`document.querySelector('#items button.item').click();
+		document.querySelector('#feeds button').click();
+		document.querySelector('#menu').click();
+		document.querySelector('#menu').click()`,
+	);
+	await until("the menu opens after the list", () => visible("#feed-menu"));
+	await goBack();
+	await until("one step back closes it", () => visible("#articles"));
+	check(
+		(await evaluate("history.state.depth")) === 0,
+		"a double tap opens the menu once",
+	);
+	check(
+		(await evaluate("history.length")) <= entries + 3,
+		"opening and closing doesn't pile up history",
+	);
+	// Only Save saves: not Cancel, and not going back.
+	const draft = async (text: string, leave: string) => {
+		await evaluate(
+			`document.querySelector('#open-settings').click();
+			document.querySelector('#proxy').value = ${JSON.stringify(text)}`,
+		);
+		await evaluate(leave);
+		await until("settings close", async () => !(await visible("#settings")));
+		await until("the list is back", () =>
+			evaluate("history.state.depth === 0"),
+		);
+		await evaluate("document.querySelector('#open-settings').click()");
+		const kept = await evaluate("document.querySelector('#proxy').value");
+		await goBack();
+		await until("settings close", async () => !(await visible("#settings")));
+		return kept;
+	};
+	const save = "document.querySelector('#settings button[value=save]').click()";
+	check(
+		(await draft("a", "history.back()")) === "" &&
+			(await draft(
+				"b",
+				"document.querySelector('#cancel-settings').click()",
+			)) === "",
+		"going back and Cancel drop what was typed in settings",
+	);
+	check(
+		(await draft("https://p.example/", save)) === "https://p.example/" &&
+			(await draft("", save)) === "",
+		"Save keeps it",
+	);
+	// iOS reloads pages it dropped to save memory; the way back still leads to the same spot.
+	await phone(300);
+	await evaluate(
+		"document.querySelector('#articles').scrollTop = 100, document.querySelectorAll('#items button.item')[2].click(), window.beforeReload = true",
+	);
+	await send("Page.reload");
+	await until("a reload comes back to the article", () =>
+		evaluate(
+			"!window.beforeReload && !!document.querySelector('#reader h1')",
+		).catch(() => false),
+	);
+	await goBack();
+	await until("and then to the list", () => visible("#articles"));
+	const spot = await evaluate("document.querySelector('#articles').scrollTop");
+	check(spot === 100, `after a reload, the list is where it was: ${spot}`);
+	await phone(844);
+	const saved = await evaluate(
+		"document.querySelector('#feeds button').click(), [...document.querySelectorAll('#items .item-title')].map((n) => n.textContent)",
+	);
+	await Bun.sleep(1000); // let the last write reach IndexedDB
+
+	// Offline for real: nothing answers any more, and the browser's own HTTP cache is emptied.
+	app.stop(true);
+	feeds.stop(true);
+	blocked.stop(true);
+	await send("Network.clearBrowserCache");
+	await send("Network.emulateNetworkConditions", {
+		offline: true,
+		latency: 0,
+		downloadThroughput: -1,
+		uploadThroughput: -1,
+	});
+	await evaluate("window.beforeReload = true");
+	await send("Page.reload");
+	const offline = await until("the articles show offline", async () => {
+		const titles = await evaluate("!window.beforeReload")
+			.then((reloaded) => (reloaded ? listed() : []))
+			.catch(() => []); // the page is being replaced
+		return titles.length ? titles : null;
+	});
+	check(
+		JSON.stringify(offline) === JSON.stringify(saved),
+		`lists all ${offline.length} saved articles offline`,
+	);
+	check((await openFirst()) === article, "opens the same article offline");
+}
+
+try {
+	await run();
+} finally {
+	chrome.kill();
+	app.stop(true);
+	feeds.stop(true);
+	blocked.stop(true);
+}
+process.exit(0);

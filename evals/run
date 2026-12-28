@@ -3,18 +3,20 @@
 // See evals/README.md and specs/SPEC-2026-09-26-vendor-neutral-ai-harness.md.
 // NODE_USE_ENV_PROXY makes fetch honor HTTPS_PROXY (Node 22.21+), as in cloud sandboxes whose proxy adds the API key.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
+import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ROOT, loadConfig, resolveModel } from "../harness/config.mjs";
-import { ADAPTERS } from "./lib/adapters.mjs";
-import { append, lastReps, resultsFile, summarize, table } from "./lib/results.mjs";
-import { loadCases, makeSandbox, repoCommit, scriptEnv } from "./lib/sandbox.mjs";
+import { ROOT, loadConfig, resolveModel, splitEffort } from "../harness/config.mjs";
+import { ADAPTERS, emptyRun, listPrices } from "./lib/adapters.mjs";
+import { containerNetwork, ensureDocker, harborAgent, harborVersion, prepare as prepareHarbor, runJob, trialRecord } from "./lib/harbor.mjs";
+import { append, freeReps, gradedReps, resultsFile, summarize, table, transcriptsDir } from "./lib/results.mjs";
+import { caseHash, loadCases, makeSandbox, repoCommit, scriptEnv } from "./lib/sandbox.mjs";
 
 const USAGE = `usage: evals/run [options]
 
-  --harness <name>    pi (default), claude-code, direct, reference, or null
+  --harness <name>    pi (default), claude-code, direct, reference, null, or another Harbor agent harness/models.json
+                      pins (such as opencode or freehand)
   --model <m>         a role from harness/models.json, a creator/model ID on the active gateway, or a
                       <route>:<model> ID (openrouter:deepseek/deepseek-v4.1-flash, anthropic:claude-sonnet-5);
                       repeatable (default: default)
@@ -22,18 +24,25 @@ const USAGE = `usage: evals/run [options]
   --case <ids>        comma-separated case IDs (default: every case the harness can run)
   --reps <n>          repetitions per case and model (default: 3)
   --cases <dir>       case folder (default: evals/cases)
-  --results <dir>     results folder (default: evals/results)
+  --results <dir>     results folder (default: evals/results); transcripts go in its git-ignored transcripts/
   --experiment <id>   label records with an experiment and --variant, for SPEC-2026-09-27-eval-benchmark-pages pages
   --variant <id>
-  --keep              keep sandboxes for inspection
+  --concurrency <n>   runs at a time through Harbor (default: 1; --self-check: up to 8, by this machine's CPUs)
+  --env <name>        Harbor environment for agent cases (default: docker; others such as daytona or modal need
+                      their own account)
+  --keep              keep sandboxes and Harbor's job folders for inspection
   --list              list cases and exit
-  --self-check        run every case with the reference solution (must pass) and null baseline (must fail)
+  --self-check        run every case with the reference solution and any alternates, reference-*.sh (must pass),
+                      and the null baseline (must fail)
+
+Agent cases run in Docker through Harbor (evals/harbor); single-call (direct) cases run on this machine.
 
 Examples:
   evals/run --self-check
   evals/run --model default --model cheap --reps 3
   evals/run --model default --gateway openrouter --reps 3
   evals/run --harness direct --model deepseek/deepseek-v4.1-flash --case read-csv-total
+  evals/run --harness reference --model reference-2 --case write-spec   # one alternate solution
 `;
 
 const { values: opt } = parseArgs({
@@ -47,6 +56,8 @@ const { values: opt } = parseArgs({
     results: { type: "string", default: join(ROOT, "evals", "results") },
     experiment: { type: "string" },
     variant: { type: "string" },
+    concurrency: { type: "string" },
+    env: { type: "string" },
     keep: { type: "boolean", default: false },
     list: { type: "boolean", default: false },
     "self-check": { type: "boolean", default: false },
@@ -60,6 +71,14 @@ if (opt.help) {
 }
 
 const config = loadConfig();
+// Telemetry is opt-in: with no OTLP endpoint set, no telemetry code is loaded (harness/otel.mjs).
+const env = process.env;
+// The reference harness runs reference.sh unless --model names an alternate.
+const models = opt.model ?? [opt.harness === "reference" ? "reference" : "default"];
+const telemetry = (env.OTEL_EXPORTER_OTLP_ENDPOINT || env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT)
+  && (await import("../harness/otel.mjs")).telemetryEnabled(env)
+  ? (await import("./lib/telemetry.mjs")).startRunTelemetry({ harness: opt["self-check"] ? "self-check" : opt.harness, models, commit: repoCommit().commit })
+  : null;
 let cases = loadCases(resolve(opt.cases));
 if (opt.case) {
   const want = opt.case.split(",");
@@ -89,26 +108,130 @@ function checkKeys(harness, models) {
   }
 }
 
+// The reference harness runs <name>.sh from each case folder: reference.sh, or an alternate such as reference-2.sh.
+const REFERENCE_NAME = /^reference(-[a-z0-9-]+)?$/;
+
+const concurrency = Number(opt.concurrency ?? (opt["self-check"] ? Math.min(8, availableParallelism()) : 1));
+if (!(concurrency >= 1)) throw new Error(`--concurrency takes a number of runs, not ${opt.concurrency}`);
+const HARBOR = harborVersion();
+// Harbor runs agent cases; a single-call case has no tools, so nothing to isolate, and runs on this machine.
+const viaHarbor = (harness, c) => c.mode === "agent" && harness !== "direct";
+
+// URLs on this machine that containers must reach: a test's mock model and an OpenTelemetry collector.
+function localUrls() {
+  const urls = [env.EVALS_DIRECT_BASE_URL, env.OTEL_EXPORTER_OTLP_ENDPOINT, env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT];
+  if (env.EVALS_PI_EXTRA_MODELS) urls.push(...Object.values(JSON.parse(readFileSync(env.EVALS_PI_EXTRA_MODELS, "utf8")).providers).map((p) => p.baseUrl));
+  return urls.filter(Boolean);
+}
+
 async function runAll({ harness, models, reps, resultsDir, quiet }) {
-  const adapter = ADAPTERS[harness];
-  if (!adapter) throw new Error(`unknown harness: ${harness}`);
+  // A harness evals/run has no adapter for runs only through Harbor, once harness/models.json pins its version.
+  const adapter = ADAPTERS[harness] ?? (config.harnesses[harness] && { version: (cfg) => cfg.harnesses[harness].version, harborOnly: true });
+  if (!adapter) throw new Error(`unknown harness: ${harness}; pin its version under "harnesses" in harness/models.json to run it through Harbor`);
   checkKeys(harness, models);
-  const date = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const date = now.toISOString().slice(0, 10);
   const { commit, dirty } = repoCommit();
   const runDir = mkdtempSync(join(tmpdir(), "ageone-evals-"));
   mkdirSync(join(runDir, "home"));
-  const runnable = cases.filter((c) => harness !== "direct" || c.mode === "direct");
+  // Single-call cases need one of our adapters; a Harbor-only harness runs the agent cases.
+  const runnable = cases.filter((c) => (harness !== "direct" || c.mode === "direct") && (!adapter.harborOnly || c.mode === "agent"));
+  const hashes = new Map(runnable.map((c) => [c.id, caseHash(c)]));
   const all = { ok: [], infra: [] };
   for (const modelArg of models) {
-    const model = ["reference", "null"].includes(harness) ? { full: harness, id: harness, provider: "none", route: null, role: null, effort: null } : pickModel(modelArg);
+    if (harness === "reference" && !REFERENCE_NAME.test(modelArg)) throw new Error(`--harness reference takes reference or reference-<name>, not ${modelArg}`);
+    const baseline = harness === "reference" ? modelArg : harness;
+    const model = ["reference", "null"].includes(harness) ? { full: baseline, id: baseline, provider: "none", route: null, role: null, effort: null } : pickModel(modelArg);
+    // An alternate solution runs only on the cases that have it.
+    const scope = harness === "reference" ? runnable.filter((c) => existsSync(join(c.dir, `${model.id}.sh`))) : runnable;
     const file = resultsDir && resultsFile(resultsDir, date, harness, model.full, opt.variant);
-    const done = file ? lastReps(file) : new Map();
-    for (const caseDef of runnable) {
-      const first = (done.get(caseDef.id) ?? 0) + 1;
-      for (let rep = first; rep < first + reps; rep++) {
+    const done = file ? gradedReps(file) : new Map();
+    const transcripts = resultsDir && transcriptsDir(resultsDir, now, harness, model.full, opt.variant);
+
+    // One results line per run, the same through Harbor or on this machine.
+    const save = async ({ caseDef, rep, r, pass, grader_note, wall_ms, caseTelemetry, runner, trajectory }) => {
+      const { output, transcript, transcript_ext, ...metrics } = r;
+      let transcriptPath = null;
+      if (transcripts) {
+        mkdirSync(transcripts, { recursive: true });
+        const path = join(transcripts, `${caseDef.id}-${rep}.${transcript_ext ?? "txt"}`);
+        writeFileSync(path, transcript ?? "");
+        // Harbor's trajectory (ATIF) sits beside the harness's own transcript.
+        if (trajectory) writeFileSync(join(transcripts, `${caseDef.id}-${rep}.trajectory.json`), trajectory);
+        // Relative to the results folder, so committed lines don't hold a machine's absolute paths.
+        transcriptPath = relative(resultsDir, path);
+      }
+      const record = {
+        date, commit, dirty,
+        experiment: opt.experiment ?? null, variant: opt.variant ?? null,
+        case: caseDef.id, case_hash: hashes.get(caseDef.id), split: caseDef.split, harness, harness_version: adapter.version(config), model: model.full, route: model.route, role: model.role, effort: splitEffort(model).effort, rep,
+        ...metrics, pass, score: pass === null ? null : pass ? 1 : 0, wall_ms, grader_note,
+        transcript: transcriptPath, runner,
+        // Transcripts stay on the machine that ran them, so a single call's short answer is kept here to be graded again.
+        // Held-out cases keep only their pass or fail.
+        ...(caseDef.mode === "direct" && caseDef.split !== "test" ? { output: output ?? "" } : {}),
+        // Only with telemetry on, so results lines are unchanged without it.
+        ...(caseTelemetry ? { trace_id: caseTelemetry.traceId } : {}),
+      };
+      await caseTelemetry?.end(record);
+      (r.status === "ok" ? all.ok : all.infra).push(record);
+      if (resultsDir) append(file, record);
+      if (!quiet) console.error(`${harness} ${model.full} ${caseDef.id} #${rep}: ${r.status === "ok" ? (pass ? "pass" : "FAIL") : r.status}${r.error ? " " + String(r.error).slice(0, 200) : ""}`);
+    };
+    const startCase = (caseDef, rep) => telemetry?.startCase({ caseDef, rep, harness, harnessVersion: adapter.version(config), model });
+
+    // Agent cases through Harbor: one job for every case and repetition still to run, as many at a time as asked.
+    const harborRuns = scope.filter((c) => viaHarbor(harness, c)).flatMap((caseDef) => freeReps(done.get(caseDef.id), reps).map((rep) => ({ caseDef, rep })));
+    if (harborRuns.length) {
+      await ensureDocker();
+      const net = containerNetwork(env, localUrls());
+      // Freehand records cost at the list price it is given.
+      const prices = harness === "freehand" ? await listPrices(config, { ...model, id: splitEffort(model).id }) : null;
+      // Runs whose Harbor agent differs (Claude Code's turn limit is an agent option) go in separate jobs.
+      const jobs = new Map();
+      for (const run of harborRuns) {
+        run.telemetry = startCase(run.caseDef, run.rep);
+        const agent = harborAgent(harness, model, config, run.caseDef, env, { prices });
+        // The OpenTelemetry settings the user set reach the harness as references Harbor resolves, like keys.
+        if (run.telemetry) for (const k of Object.keys(run.telemetry.env)) if (k !== "TRACEPARENT") agent.env[k] = `\${${k}}`;
+        const key = JSON.stringify(agent);
+        if (!jobs.has(key)) jobs.set(key, { agent, runs: [] });
+        jobs.get(key).runs.push(run);
+      }
+      let n = 0;
+      for (const { agent, runs } of jobs.values()) {
+        const runId = `${now.toISOString().replace(/[-:.]/g, "")}-${harness}-${model.full.replace(/[^a-zA-Z0-9.-]+/g, "_")}-${process.pid}-${++n}`;
+        const { tasksDir } = prepareHarbor({
+          config, runs, solution: harness === "reference" ? model.id : null, today: date, net, runId,
+          // The case's span, so the harness's own spans nest under it.
+          extraEnv: (run) => (run.telemetry ? { TRACEPARENT: run.telemetry.env.TRACEPARENT } : {}),
+        });
+        const job = await runJob({
+          tasksDir, runId, agent, net, concurrency, envName: opt.env, runs,
+          onTrial: async (run, trialDir, result) => {
+            const t = await trialRecord({ harness, model, config, caseDef: run.caseDef, trialDir, result });
+            if (run.telemetry && result.agent_execution?.started_at) run.telemetry.span.startTime = Date.parse(result.agent_execution.started_at);
+            const { pass, grader_note, wall_ms, trajectory, ...r } = t;
+            await save({ caseDef: run.caseDef, rep: run.rep, r, pass, grader_note, wall_ms, caseTelemetry: run.telemetry, runner: HARBOR, trajectory });
+          },
+        });
+        // A run Harbor never finished is an infra error, so its repetition stays free for the next run.
+        for (const run of job.missing) {
+          const error = `Harbor exited ${job.code} before this run finished; see ${relative(ROOT, job.log)}`;
+          await save({ caseDef: run.caseDef, rep: run.rep, r: { ...emptyRun(), status: "infra_error", error }, pass: null, grader_note: null, wall_ms: 0, caseTelemetry: run.telemetry, runner: HARBOR });
+        }
+        if (!opt.keep) job.cleanup();
+        else console.error(`Harbor jobs kept in ${relative(ROOT, job.dir)} (harbor view ${relative(ROOT, job.dir)})`);
+      }
+    }
+
+    // Single-call cases in an empty directory on this machine: no tools, so nothing for a container to isolate.
+    for (const caseDef of scope.filter((c) => !viaHarbor(harness, c))) {
+      for (const rep of freeReps(done.get(caseDef.id), reps)) {
         const box = { ...makeSandbox(runDir, caseDef, rep), rep };
+        const caseTelemetry = startCase(caseDef, rep);
         const started = Date.now();
-        const r = await adapter.run({ caseDef, box, model, config, runDir, timeoutMs: caseDef.timeoutSec * 1000 });
+        const r = await adapter.run({ caseDef, box, model, config, runDir, timeoutMs: caseDef.timeoutSec * 1000, telemetry: caseTelemetry });
         const wall_ms = Date.now() - started;
         writeFileSync(box.output, r.output ?? "");
         let pass = null;
@@ -116,7 +239,7 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
         if (r.status === "ok") {
           try {
             execFileSync("bash", [join(caseDef.dir, "check.sh")], {
-              cwd: box.work, env: scriptEnv(caseDef, { EVAL_OUTPUT: box.output }), stdio: "pipe", timeout: 120_000,
+              cwd: box.work, env: scriptEnv(caseDef, { EVAL_OUTPUT: box.output, EVAL_START: box.start }), stdio: "pipe", timeout: 120_000,
             });
             pass = true;
           } catch (err) {
@@ -124,16 +247,7 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
             grader_note = `${err.stdout ?? ""}${err.stderr ?? ""}`.trim().slice(-300) || String(err).slice(0, 300);
           }
         }
-        const { output, ...metrics } = r;
-        const record = {
-          date, commit, dirty,
-          experiment: opt.experiment ?? null, variant: opt.variant ?? null,
-          case: caseDef.id, harness, harness_version: adapter.version(config), model: model.full, route: model.route, role: model.role, effort: model.effort, rep,
-          ...metrics, pass, score: pass === null ? null : pass ? 1 : 0, wall_ms, grader_note,
-        };
-        (r.status === "ok" ? all.ok : all.infra).push(record);
-        if (resultsDir) append(file, record);
-        if (!quiet) console.error(`${harness} ${model.full} ${caseDef.id} #${rep}: ${r.status === "ok" ? (pass ? "pass" : "FAIL") : r.status}${r.error ? " " + String(r.error).slice(0, 200) : ""}`);
+        await save({ caseDef, rep, r, pass, grader_note, wall_ms, caseTelemetry, runner: "local" });
         if (!opt.keep) rmSync(box.dir, { recursive: true, force: true, maxRetries: 3 });
       }
     }
@@ -145,13 +259,20 @@ async function runAll({ harness, models, reps, resultsDir, quiet }) {
 
 if (opt["self-check"]) {
   let bad = 0;
+  // Alternates reach the goal another way, so a grader that demands one exact output fails them.
+  const alternates = [...new Set(cases.flatMap((c) => readdirSync(c.dir).filter((f) => /^reference-.+\.sh$/.test(f)).map((f) => f.slice(0, -3))))].sort();
   const ref = await runAll({ harness: "reference", models: ["reference"], reps: 1, quiet: true });
+  const alt = alternates.length ? await runAll({ harness: "reference", models: alternates, reps: 1, quiet: true }) : { ok: [], infra: [] };
   const nul = await runAll({ harness: "null", models: ["null"], reps: 1, quiet: true });
-  for (const r of [...ref.ok, ...ref.infra]) if (!r.pass) { bad++; console.error(`reference fails ${r.case}: ${r.grader_note ?? r.error ?? r.status}`); }
+  for (const r of [...ref.ok, ...ref.infra, ...alt.ok, ...alt.infra]) if (!r.pass) { bad++; console.error(`${r.model} fails ${r.case}: ${r.grader_note ?? r.error ?? r.status}`); }
   for (const r of [...nul.ok, ...nul.infra]) if (r.pass) { bad++; console.error(`null baseline passes ${r.case}: the grader accepts doing nothing`); }
-  console.log(`${cases.length} cases: reference passes ${ref.ok.filter((r) => r.pass).length}, null baseline passes ${nul.ok.filter((r) => r.pass).length}`);
+  const altRuns = alt.ok.length + alt.infra.length;
+  console.log(`${cases.length} cases: reference passes ${ref.ok.filter((r) => r.pass).length}, ${altRuns ? `alternates pass ${alt.ok.filter((r) => r.pass).length} of ${altRuns}, ` : ""}null baseline passes ${nul.ok.filter((r) => r.pass).length}`);
+  await telemetry?.end();
   process.exit(bad ? 1 : 0);
 }
 
-const all = await runAll({ harness: opt.harness, models: opt.model ?? ["default"], reps: Number(opt.reps), resultsDir: resolve(opt.results) });
+const all = await runAll({ harness: opt.harness, models, reps: Number(opt.reps), resultsDir: resolve(opt.results) });
+await telemetry?.end();
 console.log(table(summarize(all.ok, all.infra)));
+if (telemetry) console.error(`trace ${telemetry.traceId}`);
