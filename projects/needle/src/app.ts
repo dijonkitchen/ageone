@@ -103,21 +103,29 @@ async function main() {
 	await renderList();
 
 	// A device short on space may clear this page's storage, notes included, unless the browser agreed to keep it.
+	// A browser that can't say counts as one that didn't agree, and neither check may get in the way of a question.
 	let latestRisk = 0; // as in renderList, only the latest check may answer
 	const showRisk = async () => {
 		const check = ++latestRisk;
-		const kept = await navigator.storage.persisted();
-		const saved = (await vault.list()).some((p) => p.startsWith("research/"));
-		if (check === latestRisk) $("at-risk").hidden = kept || !saved;
+		let kept = false;
+		try {
+			kept = await navigator.storage.persisted();
+		} catch {}
+		try {
+			const saved = (await vault.list()).some((p) => p.startsWith("research/"));
+			if (check === latestRisk) $("at-risk").hidden = kept || !saved;
+		} catch {}
 	};
 	showRisk();
 	// Asked once a visit, with the first question: Firefox shows a prompt, which the answer doesn't wait for.
-	let keeping: Promise<unknown> | undefined;
-	const keepStorage = () => {
-		keeping ??= navigator.storage
-			.persist()
-			.then(showRisk)
-			.catch(() => {});
+	let asked = false;
+	const keepStorage = async () => {
+		if (asked) return;
+		asked = true;
+		try {
+			await navigator.storage.persist();
+		} catch {}
+		await showRisk();
 	};
 
 	$("ask-form").addEventListener("submit", async (e) => {

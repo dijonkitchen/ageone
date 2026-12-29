@@ -130,6 +130,20 @@ test("a slow check from before the browser agreed doesn't bring the warning back
 	expect(await page.locator("#at-risk").isVisible()).toBe(false);
 });
 
+test("a browser that can't say whether it keeps notes still answers, and warns", async () => {
+	await fresh();
+	await context.addInitScript(() => {
+		const storage = StorageManager.prototype as Partial<StorageManager>;
+		delete storage.persisted;
+		delete storage.persist;
+	});
+	await page.reload();
+	await page.waitForSelector("#notes", { state: "attached" });
+	await askQuestion("Does this still work?");
+	await page.waitForSelector("#at-risk:visible");
+	expect(await page.locator("#notes li").count()).toBe(1);
+});
+
 test("notes the browser may clear are pointed out when the app opens", async () => {
 	await fresh();
 	await context.addInitScript(() => {

@@ -30,6 +30,7 @@ for (const file of [
 	"styles.css",
 	"manifest.webmanifest",
 	"icon.svg",
+	"sw.js", // or a new worker alone would write over the cache in use
 ])
 	hash.update(readFileSync(join(out, file)));
 const version = hash.digest("hex").slice(0, 12);
