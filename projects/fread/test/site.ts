@@ -686,7 +686,8 @@ async function run(): Promise<void> {
 						if (["redundant", "activated"].includes(worker.state)) done(worker.state);
 					});
 				}, { once: true });
-				r.update().catch(() => {});
+				r.update().catch((error) => done(String(error)));
+				setTimeout(() => done("no answer"), 15_000);
 			}))`,
 		);
 		check(
@@ -695,7 +696,7 @@ async function run(): Promise<void> {
 				(await evaluate(
 					"document.querySelector('meta[name=version]').content",
 				)) === eighth,
-			`${name} changes nothing and leaves nothing behind`,
+			`${name} changes nothing and leaves nothing behind: ${end}`,
 		);
 	}
 	release("fread, ninth release");
