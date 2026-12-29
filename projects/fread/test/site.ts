@@ -676,12 +676,26 @@ async function run(): Promise<void> {
 	for (const old of ["", "index.html", "app.js", "styles.css"]) {
 		// Its own title, and so its own version, or a worker refused before would not be new.
 		const name = `fread, release with an old "${old || "./"}"`;
-		await updated(name, { old: [old] });
+		const keys = await evaluate("caches.keys().then(String)");
+		release(name, { old: [old] });
+		const end = await evaluate(
+			`navigator.serviceWorker.getRegistration().then((r) => new Promise((done) => {
+				r.addEventListener("updatefound", () => {
+					const worker = r.installing;
+					worker.addEventListener("statechange", () => {
+						if (["redundant", "activated"].includes(worker.state)) done(worker.state);
+					});
+				}, { once: true });
+				r.update().catch(() => {});
+			}))`,
+		);
 		check(
-			(await evaluate(
-				"document.querySelector('meta[name=version]').content",
-			)) === eighth,
-			`${name} changes nothing`,
+			end === "redundant" &&
+				(await evaluate("caches.keys().then(String)")) === keys &&
+				(await evaluate(
+					"document.querySelector('meta[name=version]').content",
+				)) === eighth,
+			`${name} changes nothing and leaves nothing behind`,
 		);
 	}
 	release("fread, ninth release");

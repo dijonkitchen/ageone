@@ -27,7 +27,11 @@ self.addEventListener("install", (event) => {
 					if (!(await (await cache.match(file)).text()).includes(VERSION))
 						throw new Error(`${file} is not from this version yet`);
 			})
-			.then(() => self.skipWaiting()),
+			.then(() => self.skipWaiting())
+			.catch(async (error) => {
+				await caches.delete(CACHE); // its own, as every worker has its own version
+				throw error;
+			}),
 	);
 });
 
