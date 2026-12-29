@@ -49,9 +49,11 @@ Use Dependabot, configured in [`.github/dependabot.yml`](../../.github/dependabo
 - `uv` for each project or skill with a `uv.lock`, and for the two eval folders that have one (`evals/harbor` and `evals/mlflow`), titled `chore(deps): ...` or `chore(deps-dev): ...`.
 - `bun` for each project with a `bun.lock`, titled the same way.
   GitHub [supports version updates for Bun but not security updates](https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories) (checked 2026-12-29), and version updates move only the dependencies a `package.json` names, so a fix deeper in a `bun.lock` still needs a person or agent to notice it.
+  Biome gets its own group, because a new release can reformat files and would hold back the other updates until someone runs `make fix`.
 - Python security fixes that are minor or patch updates are grouped too; without that, each package in each folder gets its own pull request (18 opened from 2026-12-22 to 2026-12-27).
   A major version that fixes a security problem still gets its own, because it waits for a look at its release notes.
-- The config lists each folder by name, so a new project's pull request adds its own.
+  The cost: one grouped fix that fails the checks holds back the others in its group.
+- The config lists each folder by name, so a new project's or skill's pull request adds its own.
 - The project template (`projects/_template/`) is left out: it has no lock files and its `package.json` name is a placeholder.
 - Nix and devenv inputs are left out: Dependabot updates `flake.lock` ([since April 2026](https://github.blog/changelog/2026-04-07-dependabot-version-updates-now-support-the-nix-ecosystem/)), but not the `devenv.lock` this repo uses.
   Those pins are meant to move by the weekly `make update` in [Reproducible Environment](2026-09-26-reproducible-environment.md), which nothing runs yet (checked 2026-12-24).

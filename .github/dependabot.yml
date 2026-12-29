@@ -57,5 +57,9 @@ updates:
       prefix: chore
       include: scope
     groups:
+      # On its own: a Biome release can reformat files, which fails `make check` until someone runs `make fix`.
+      biome-minor-and-patch:
+        patterns: ["@biomejs/*"]
+        update-types: [minor, patch]
       bun-minor-and-patch:
         update-types: [minor, patch]
