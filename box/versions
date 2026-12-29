@@ -12,6 +12,10 @@ FJ_VERSION=0.7.0
 FJ_SHA256_x86_64=6803c12eed17bfadb40ba95da2a6ab58f9b4a7dc10eabfe3512fce7e2fe6216f
 FJ_SHA256_aarch64=198987908e194704b4a350119596547bc95cd9b6518024d6d02c26f061cfce83
 
-# Debian packages from each vendor's signed apt repository, held at these versions.
-TAILSCALE_VERSION=1.104.7
+# gh: https://github.com/cli/cli/releases/download/v$GH_VERSION/gh_${GH_VERSION}_checksums.txt
 GH_VERSION=2.105.0
+GH_SHA256_amd64=1dac939af3e84fb3861927c984b357531341be9403b889e4aa86e8822145a09d
+GH_SHA256_arm64=d17e9b089ce0356679c9fa1898f3a7d38dccf943d529acaa94c24e8a4584e0ae
+
+# From Tailscale's signed apt repository, held at this version.
+TAILSCALE_VERSION=1.104.7

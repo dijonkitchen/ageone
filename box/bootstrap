@@ -41,8 +41,8 @@ die() { echo "box/bootstrap: $*" >&2; exit 1; }
 case "${ID:-}" in debian | ubuntu) ;; *) die "needs Debian or Ubuntu, not ${ID:-an unknown system}" ;; esac
 codename=${VERSION_CODENAME:?/etc/os-release has no VERSION_CODENAME}
 case "$(uname -m)" in
-  x86_64) node_arch=x64 fj_arch=x86_64 ;;
-  aarch64) node_arch=arm64 fj_arch=aarch64 ;;
+  x86_64) node_arch=x64 fj_arch=x86_64 deb_arch=amd64 ;;
+  aarch64) node_arch=arm64 fj_arch=aarch64 deb_arch=arm64 ;;
   *) die "needs x86_64 or arm64, not $(uname -m)" ;;
 esac
 # Containers have no systemd: there the service, linger, and tailscaled steps are skipped and box/check says so.
@@ -103,11 +103,17 @@ apt_pin() { # <package> <version>: install exactly this version and hold it ther
 apt_source tailscale "https://pkgs.tailscale.com/stable/$ID/$codename.noarmor.gpg" \
   /usr/share/keyrings/tailscale-archive-keyring.gpg \
   "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/$ID $codename main"
-apt_source github-cli https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-  /etc/apt/keyrings/githubcli-archive-keyring.gpg \
-  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main"
 apt_pin tailscale "$TAILSCALE_VERSION"
-apt_pin gh "$GH_VERSION"
+
+# gh comes from its release, because GitHub's apt repository keeps only the newest version, so a pin there stops installing.
+if [ "$(installed_version gh)" != "$GH_VERSION" ]; then
+  sha=GH_SHA256_$deb_arch
+  fetch_verified "https://github.com/cli/cli/releases/download/v$GH_VERSION/gh_${GH_VERSION}_linux_$deb_arch.deb" "${!sha}" "$tmp/gh.deb"
+  apt_update
+  apt-get install -y -qq --no-install-recommends --allow-downgrades --allow-change-held-packages "$tmp/gh.deb" >/dev/null
+  apt-mark hold gh >/dev/null
+  changed "gh $GH_VERSION"
+fi
 
 # --- The box user and its checkout --------------------------------------------------------------------
 
