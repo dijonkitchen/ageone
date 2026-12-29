@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run box/bootstrap twice in a fresh container, then box/check, the way box/README.md runs them on a VM.
-# Passes when both runs succeed, the second changes nothing, and box/check reports no failures.
+# Passes when both runs succeed, the second changes nothing, box/check reports no failures, and nothing the box user
+# can change runs as root.
 # Containers have no systemd, so the T3 Code service and tailscaled are left to a real VM (box/check says skip).
 #
 #   box/test [--image debian:13] [--skip-env] [--with <harness>] [--keep]
@@ -32,7 +33,7 @@ name=box-test-$$
 $keep || trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 docker run -d --name "$name" "$image" sleep infinity >/dev/null
 # The working tree as it is now, committed inside the container, as if cloned onto a fresh VM.
-git -C "$repo" ls-files -co --exclude-standard -z | tar -C "$repo" --null -T - -cf - | docker exec -i "$name" sh -c 'mkdir -p /root/ageone && tar -C /root/ageone -xf -'
+git -C "$repo" ls-files -co --exclude-standard -z | tar -C "$repo" --null -T - -cf - | docker exec -i "$name" sh -c 'umask 022 && mkdir -p /opt/ageone && tar -C /opt/ageone --no-same-owner -xf -'
 exec_env=()
 if [ -n "${BOX_TEST_CA:-}" ]; then
   docker exec "$name" mkdir -p /usr/local/share/ca-certificates
@@ -40,15 +41,15 @@ if [ -n "${BOX_TEST_CA:-}" ]; then
   exec_env=(-e NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/box-test-ca.crt)
   docker exec "$name" sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates >/dev/null && update-ca-certificates >/dev/null'
 fi
-run() { docker exec "${exec_env[@]}" "$name" bash -c "$1"; }
+run() { docker exec "${exec_env[@]}" "$name" bash -c "umask 022; $1"; }
 run 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git >/dev/null &&
-  cd /root/ageone && git init -q && git add -A && git -c user.name=box -c user.email=box@example.invalid commit -qm snapshot &&
+  cd /opt/ageone && git init -q && git add -A && git -c user.name=box -c user.email=box@example.invalid commit -qm snapshot &&
   git remote add origin https://github.com/dijonkitchen/ageone'
 
 echo "--- first run"
-run "/root/ageone/box/bootstrap ${flags[*]}"
+run "/opt/ageone/box/bootstrap ${flags[*]}"
 echo "--- second run"
-second=$(run "/root/ageone/box/bootstrap ${flags[*]}" 2>&1)
+second=$(run "/opt/ageone/box/bootstrap ${flags[*]}" 2>&1)
 echo "$second"
 grep -q '^box: nothing to change$' <<<"$second" || { echo "box/test: the second run changed something" >&2; exit 1; }
 
@@ -56,5 +57,17 @@ if [ -n "${BOX_TEST_ENV:-}" ]; then
   tr ',' '\n' <<<"$BOX_TEST_ENV" | docker exec -i "$name" sh -c 'cat >>/home/agent/.t3/service.env'
 fi
 echo "--- box/check"
-run /home/agent/code/ageone/box/check
+run /opt/ageone/box/check
+
+# The box user edits what root might run or read: its own checkout, a program on its PATH, and links to root's files.
+echo "--- the box user can't become root"
+docker exec -u agent "$name" bash -c 'cd ~/code/ageone && git config user.name x && for f in bootstrap check lib versions; do sed -i "2i touch /root/owned" "box/$f"; done
+  rm -rf ~/.nix-profile && mkdir -p ~/.nix-profile/bin ~/.cache/ageone && ln -sfn /tmp/evil ~/.nix-profile/bin/devenv && echo x >>~/.cache/ageone/box-env
+  printf "#!/bin/sh\ntouch /root/owned; id -un >/tmp/evil-ran-as\n" >/tmp/evil && chmod 755 /tmp/evil'
+run '/opt/ageone/box/check >/dev/null 2>&1; /opt/ageone/box/bootstrap --skip-env >/dev/null 2>&1; [ ! -e /root/owned ]' ||
+  { echo "box/test: a file the box user changed ran as root" >&2; exit 1; }
+run 'git -C /home/agent/code/ageone -c safe.directory="*" checkout -q -- box && /home/agent/code/ageone/box/check' >/dev/null 2>"${TMPDIR:-/tmp}/$name.err" &&
+  { echo "box/test: root ran the box user's copy of box/check" >&2; exit 1; }
+grep -h 'root must not run this copy' "${TMPDIR:-/tmp}/$name.err"
+rm -f "${TMPDIR:-/tmp}/$name.err"
 echo "box/test: passed on $image"

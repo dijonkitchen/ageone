@@ -19,3 +19,6 @@ GH_SHA256_arm64=d17e9b089ce0356679c9fa1898f3a7d38dccf943d529acaa94c24e8a4584e0ae
 
 # From Tailscale's signed apt repository, held at this version.
 TAILSCALE_VERSION=1.104.7
+
+# The box's identity on the tailnet; the policy in box/README.md gives it no access to your devices.
+TAILSCALE_TAG=tag:box

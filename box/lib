@@ -1,0 +1,18 @@
+# shellcheck shell=bash
+# Shared by box/bootstrap and box/check, which root runs.
+
+# The box user runs agents that read text from strangers, so root must never run or source a file that user can change.
+# Stops unless this copy of the repository, and every folder above it, is out of the box user's reach.
+require_root_copy() { # <script name> <repository> <box user>
+  local path=$2 user=$3 found group
+  id "$user" >/dev/null 2>&1 || return 0 # no box user yet
+  group=$(id -g "$user")
+  found=$(find "$path" ! -type l \( -user "$user" -o -perm -o+w -o \( -gid "$group" -perm -g+w \) \) -print -quit)
+  while [ -z "$found" ] && [ "$path" != / ]; do
+    path=$(dirname "$path")
+    found=$(find "$path" -maxdepth 0 \( -user "$user" -o -perm -o+w -o \( -gid "$group" -perm -g+w \) \) -print)
+  done
+  [ -z "$found" ] && return 0
+  echo "$1: $user can change $found, so root must not run this copy. Use root's own: sudo /opt/ageone/$1 (see box/README.md)" >&2
+  return 1
+}
