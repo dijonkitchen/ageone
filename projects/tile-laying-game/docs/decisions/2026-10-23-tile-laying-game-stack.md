@@ -42,7 +42,6 @@ A game engine, a UI framework, or a server-side store.
 Started from the bun project template (see [Project template](../../../../docs/decisions/2026-10-04-project-template.md)).
 There is no old repo to restart.
 Following the [languages decision](../../../../docs/decisions/2026-10-08-languages-for-agentic-work.md), browser code stays TypeScript: modules tested and bundled by Bun into one script, with no runtime dependencies, drawn on a canvas.
-
 - **Tiles** (`src/tiles.ts`): a tile is a short code of four edge letters clockwise from the top (N, E, S, W), each `C` (city), `R` (road), or `F` (field), plus flags: `+M` monastery, `+S` shield, `+J` roads end at a junction, `+X` each city edge is its own city, `+D` two roads both end in the city.
   Without flags, all city edges form one city, two road edges are one road, and a single road ends in the city or monastery.
   For example `CRFR` is the start tile (city on top, road across) and `FRRR+J` a three-way junction.

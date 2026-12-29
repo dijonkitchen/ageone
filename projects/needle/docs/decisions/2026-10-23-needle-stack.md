@@ -47,7 +47,6 @@ The old repo planned TypeScript, Bun, Lit, Workbox, Playwright, and Biome.
 Still holding: TypeScript, Bun, Biome, and Playwright.
 Changed: no Lit and no Workbox.
 The page is one form, one list, and a settings panel, so plain DOM code written with `textContent` is smaller and needs no framework; the hand-written service worker is the same one-file pattern the fread project uses.
-
 - Code is in `src/`, with the browser-only parts (`app.ts`, the OPFS vault) kept thin and everything else testable under `bun test src`.
 - `bun build.ts` bundles `src/app.ts` and `public/` into `dist/`, stamping the service worker's cache version.
 - End-to-end tests (`e2e/`, `make e2e`) use `playwright-core` against `dist/` in Chromium.

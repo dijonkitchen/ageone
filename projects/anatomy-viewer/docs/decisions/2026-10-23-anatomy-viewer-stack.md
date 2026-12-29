@@ -43,7 +43,6 @@ A static page with no server, no account, and nothing fetched at run time; every
 
 Started from the bun project template (see [Project template](../../../../docs/decisions/2026-10-04-project-template.md)).
 There is no old repo to restart.
-
 - **Stack**: TypeScript on Bun, with no runtime dependencies.
   `bun run build` bundles `src/app.ts` and copies `public/` into `dist/`; `bun run serve` builds and serves it at `http://localhost:8080/` (`PORT` changes the port).
   The page's content security policy allows only its own files.

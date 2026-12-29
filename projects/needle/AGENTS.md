@@ -11,7 +11,6 @@ The root [`AGENTS.md`](../../AGENTS.md) applies here too; this file adds only wh
 ## Commands
 
 Run from this folder, inside the root `make shell` environment.
-
 - `make check`: lint, format check, typecheck, and unit tests; CI runs it whenever this folder changes.
 - `make fix`: apply lint and format fixes.
 - `make e2e`: build the PWA and run the end-to-end tests in Chromium (needs one installed, such as `bunx playwright-core install chromium`).
