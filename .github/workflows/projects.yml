@@ -17,7 +17,7 @@ jobs:
     outputs:
       projects: ${{ steps.list.outputs.projects }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: List the projects to check
@@ -38,7 +38,7 @@ jobs:
     name: check (${{ matrix.project }})
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Find Nix and devenv once installed
         run: |
           echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
@@ -48,6 +48,11 @@ jobs:
       - name: make check
         if: matrix.project != '_template'
         run: devenv shell -- make -C ${{ matrix.project }} check
+      - name: End-to-end tests (needle)
+        if: matrix.project == 'projects/needle'
+        run: |
+          devenv shell -- bash -c 'cd projects/needle && bun install --frozen-lockfile && bunx playwright-core install --with-deps chromium'
+          devenv shell -- make -C projects/needle e2e
       - name: New projects from the template pass make check
         if: matrix.project == '_template'
         run: |

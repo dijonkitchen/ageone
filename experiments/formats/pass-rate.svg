@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 386 704" width="386" height="704" role="img" aria-label="Pass rate by variant and model; lines show the range across repetitions">
+<style>
+text { font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #1d1d1f; }
+.c-model { font-weight: 600; } .c-value, .c-label { fill: #5f6368; }
+.c-bg { fill: #ffffff; } .c-track { fill: #ececea; } .c-bar { fill: #2f6fdf; } .c-range { stroke: #1d1d1f; stroke-width: 2; }
+@media (prefers-color-scheme: dark) {
+  text { fill: #e8e8e6; } .c-value, .c-label { fill: #a0a4ab; }
+  .c-bg { fill: #16171a; } .c-track { fill: #2a2c31; } .c-bar { fill: #7aa7ff; } .c-range { stroke: #e8e8e6; }
+}
+</style>
+<rect width="386" height="704" rx="6" class="c-bg"/>
+<text x="2" y="20" class="c-model">vercel:anthropic/claude-haiku-5.5</text>
+<text x="90" y="41" text-anchor="end" class="c-label">CSV</text>
+<rect x="96" y="28" width="240" height="18" class="c-track"/>
+<rect x="96" y="28" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="41" class="c-value">100%</text>
+<text x="90" y="65" text-anchor="end" class="c-label">TOON</text>
+<rect x="96" y="52" width="240" height="18" class="c-track"/>
+<rect x="96" y="52" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="65" class="c-value">100%</text>
+<text x="90" y="89" text-anchor="end" class="c-label">NDJSON</text>
+<rect x="96" y="76" width="240" height="18" class="c-track"/>
+<rect x="96" y="76" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="89" class="c-value">100%</text>
+<text x="90" y="113" text-anchor="end" class="c-label">Minified JSON</text>
+<rect x="96" y="100" width="240" height="18" class="c-track"/>
+<rect x="96" y="100" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="113" class="c-value">100%</text>
+<text x="90" y="137" text-anchor="end" class="c-label">Pretty JSON</text>
+<rect x="96" y="124" width="240" height="18" class="c-track"/>
+<rect x="96" y="124" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="137" class="c-value">100%</text>
+<text x="90" y="161" text-anchor="end" class="c-label">key: value</text>
+<rect x="96" y="148" width="240" height="18" class="c-track"/>
+<rect x="96" y="148" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="161" class="c-value">100%</text>
+<text x="2" y="192" class="c-model">vercel:deepseek/deepseek-v4.1-flash</text>
+<text x="90" y="213" text-anchor="end" class="c-label">CSV</text>
+<rect x="96" y="200" width="240" height="18" class="c-track"/>
+<rect x="96" y="200" width="140.0" height="18" class="c-bar"/>
+<line x1="216.0" x2="276.0" y1="209" y2="209" class="c-range"/>
+<text x="342" y="213" class="c-value">58%</text>
+<text x="90" y="237" text-anchor="end" class="c-label">TOON</text>
+<rect x="96" y="224" width="240" height="18" class="c-track"/>
+<rect x="96" y="224" width="100.0" height="18" class="c-bar"/>
+<line x1="156.0" x2="216.0" y1="233" y2="233" class="c-range"/>
+<text x="342" y="237" class="c-value">42%</text>
+<text x="90" y="261" text-anchor="end" class="c-label">NDJSON</text>
+<rect x="96" y="248" width="240" height="18" class="c-track"/>
+<rect x="96" y="248" width="180.0" height="18" class="c-bar"/>
+<text x="342" y="261" class="c-value">75%</text>
+<text x="90" y="285" text-anchor="end" class="c-label">Minified JSON</text>
+<rect x="96" y="272" width="240" height="18" class="c-track"/>
+<rect x="96" y="272" width="180.0" height="18" class="c-bar"/>
+<text x="342" y="285" class="c-value">75%</text>
+<text x="90" y="309" text-anchor="end" class="c-label">Pretty JSON</text>
+<rect x="96" y="296" width="240" height="18" class="c-track"/>
+<rect x="96" y="296" width="120.0" height="18" class="c-bar"/>
+<line x1="156.0" x2="276.0" y1="305" y2="305" class="c-range"/>
+<text x="342" y="309" class="c-value">50%</text>
+<text x="90" y="333" text-anchor="end" class="c-label">key: value</text>
+<rect x="96" y="320" width="240" height="18" class="c-track"/>
+<rect x="96" y="320" width="180.0" height="18" class="c-bar"/>
+<text x="342" y="333" class="c-value">75%</text>
+<text x="2" y="364" class="c-model">vercel:meta/muse-ember-1.1</text>
+<text x="90" y="385" text-anchor="end" class="c-label">CSV</text>
+<rect x="96" y="372" width="240" height="18" class="c-track"/>
+<rect x="96" y="372" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="385" class="c-value">100%</text>
+<text x="90" y="409" text-anchor="end" class="c-label">TOON</text>
+<rect x="96" y="396" width="240" height="18" class="c-track"/>
+<rect x="96" y="396" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="409" class="c-value">100%</text>
+<text x="90" y="433" text-anchor="end" class="c-label">NDJSON</text>
+<rect x="96" y="420" width="240" height="18" class="c-track"/>
+<rect x="96" y="420" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="433" class="c-value">100%</text>
+<text x="90" y="457" text-anchor="end" class="c-label">Minified JSON</text>
+<rect x="96" y="444" width="240" height="18" class="c-track"/>
+<rect x="96" y="444" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="457" class="c-value">100%</text>
+<text x="90" y="481" text-anchor="end" class="c-label">Pretty JSON</text>
+<rect x="96" y="468" width="240" height="18" class="c-track"/>
+<rect x="96" y="468" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="481" class="c-value">100%</text>
+<text x="90" y="505" text-anchor="end" class="c-label">key: value</text>
+<rect x="96" y="492" width="240" height="18" class="c-track"/>
+<rect x="96" y="492" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="505" class="c-value">100%</text>
+<text x="2" y="536" class="c-model">vercel:openai/gpt-6-luna</text>
+<text x="90" y="557" text-anchor="end" class="c-label">CSV</text>
+<rect x="96" y="544" width="240" height="18" class="c-track"/>
+<rect x="96" y="544" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="557" class="c-value">100%</text>
+<text x="90" y="581" text-anchor="end" class="c-label">TOON</text>
+<rect x="96" y="568" width="240" height="18" class="c-track"/>
+<rect x="96" y="568" width="200.0" height="18" class="c-bar"/>
+<line x1="276.0" x2="336.0" y1="577" y2="577" class="c-range"/>
+<text x="342" y="581" class="c-value">83%</text>
+<text x="90" y="605" text-anchor="end" class="c-label">NDJSON</text>
+<rect x="96" y="592" width="240" height="18" class="c-track"/>
+<rect x="96" y="592" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="605" class="c-value">100%</text>
+<text x="90" y="629" text-anchor="end" class="c-label">Minified JSON</text>
+<rect x="96" y="616" width="240" height="18" class="c-track"/>
+<rect x="96" y="616" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="629" class="c-value">100%</text>
+<text x="90" y="653" text-anchor="end" class="c-label">Pretty JSON</text>
+<rect x="96" y="640" width="240" height="18" class="c-track"/>
+<rect x="96" y="640" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="653" class="c-value">100%</text>
+<text x="90" y="677" text-anchor="end" class="c-label">key: value</text>
+<rect x="96" y="664" width="240" height="18" class="c-track"/>
+<rect x="96" y="664" width="240.0" height="18" class="c-bar"/>
+<text x="342" y="677" class="c-value">100%</text>
+</svg>
