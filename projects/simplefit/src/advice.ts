@@ -138,10 +138,7 @@ export function nextAction(data: Data, today: Day): Action {
 }
 
 export type Direction =
-	| "improving"
-	| "worsening"
-	| "steady"
-	| "not enough data";
+	"improving" | "worsening" | "steady" | "not enough data";
 
 export interface Trend {
 	kind: Kind;

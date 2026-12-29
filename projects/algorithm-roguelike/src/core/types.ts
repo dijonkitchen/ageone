@@ -4,11 +4,7 @@ import type { Floor, Point } from "./grid";
 import type { Rng } from "./rng";
 
 export type ItemKind =
-	| "healing potion"
-	| "dart"
-	| "haste potion"
-	| "vigor amulet"
-	| "page";
+	"healing potion" | "dart" | "haste potion" | "vigor amulet" | "page";
 
 export interface FloorItem {
 	x: number;

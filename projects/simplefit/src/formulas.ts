@@ -85,12 +85,7 @@ export const FRIEND: Record<Sex, readonly (readonly number[])[]> = {
 };
 
 export type Band =
-	| "low"
-	| "below average"
-	| "average"
-	| "above average"
-	| "high"
-	| "elite";
+	"low" | "below average" | "average" | "above average" | "high" | "elite";
 
 /** The approximate percentile of a VO2max for age and sex (under 10 is 0, over 90 is 100), by straight lines between table points. */
 export function vo2maxPercentile(

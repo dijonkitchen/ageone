@@ -2,12 +2,7 @@
 // All names and designs are original to this game.
 
 export type MoveId =
-	| "punch"
-	| "kick"
-	| "lowPunch"
-	| "lowKick"
-	| "airKick"
-	| "special";
+	"punch" | "kick" | "lowPunch" | "lowKick" | "airKick" | "special";
 
 /** Where an attack lands: lows must be blocked crouching, highs (jump-ins) standing, mids either way. */
 export type Height = "low" | "mid" | "high";

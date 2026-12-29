@@ -50,7 +50,7 @@
     "pi": { "package": "@earendil-works/pi-coding-agent", "version": "1.5.2", "bin": "pi" },
     "claude-code": { "package": "@anthropic-ai/claude-code", "version": "2.1.283", "bin": "claude" },
     "opencode": { "package": "opencode-ai", "version": "1.19.6", "bin": "opencode" },
-    "freehand": { "pypi": "freehand-ai", "version": "0.1.5", "agent": "freehand_agent:FreehandAgent" },
+    "freehand": { "pypi": "freehand-ai", "version": "0.1.6", "agent": "freehand_agent:FreehandAgent" },
     "t3code": { "version": "0.1.11", "bin": "t3" }
   }
 }
