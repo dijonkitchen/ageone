@@ -34,6 +34,10 @@ updates:
     groups:
       python-minor-and-patch:
         update-types: [minor, patch]
+      # Major security fixes stay on their own, so one breaking change doesn't hold back the rest.
+      python-security-minor-and-patch:
+        applies-to: security-updates
+        update-types: [minor, patch]
 
   # GitHub sends no security updates for Bun, so these weekly version updates are the only ones.
   - package-ecosystem: bun
