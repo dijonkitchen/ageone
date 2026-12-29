@@ -62,4 +62,6 @@ updates:
         patterns: ["@biomejs/*"]
         update-types: [minor, patch]
       bun-minor-and-patch:
+        # Without this, Dependabot puts Biome here: it ranks a group with no patterns above a wildcard match.
+        exclude-patterns: ["@biomejs/*"]
         update-types: [minor, patch]
