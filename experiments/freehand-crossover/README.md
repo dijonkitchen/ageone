@@ -236,3 +236,5 @@ Rerunning these 13 cases with nothing changed would only repeat the tie, so reru
 - A new model takes the `default` or `frontier` role: rerun its rung with the effort named, such as `experiments/run freehand-crossover --model <id>:medium`, since Freehand's own default is high (Terra medium at three repetitions cost $3.00 for both harnesses, Astra medium at two $9.31).
 - Longer cases exist, such as the 40 frontier code cases that [spec PR #93](https://github.com/dijonkitchen/ageone/pull/93) proposes: those are where transcript pruning could matter, so run them with both harnesses on the frontier role.
 - Freehand or pi ships a release that changes its prompt, tools, or context handling: bump the pin in [`harness/models.json`](../../harness/models.json) and rerun the `default` rung.
+  Freehand 0.1.6 is such a release: its bash tool no longer makes the model describe each command in runs with nobody watching, so its tokens and turns can't be compared with the 0.1.2 results here.
+  The rung hasn't been rerun on it yet.
