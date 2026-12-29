@@ -101,14 +101,20 @@ apt_pin() { # <package> <version>: install exactly this version and hold it ther
   [ "$(installed_version "$1")" = "$2" ] && return 0
   apt_update
   apt-get install -y -qq --no-install-recommends --allow-downgrades --allow-change-held-packages "$1=$2" >/dev/null
-  apt-mark hold "$1" >/dev/null
   changed "$1 $2"
+}
+
+apt_hold() { # <package>: keep upgrades from moving it, also when it was already installed
+  [ "$(apt-mark showhold "$1")" = "$1" ] && return 0
+  apt-mark hold "$1" >/dev/null
+  changed "$1 held at its version"
 }
 
 apt_source tailscale "https://pkgs.tailscale.com/stable/$ID/$codename.noarmor.gpg" \
   /usr/share/keyrings/tailscale-archive-keyring.gpg \
   "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/$ID $codename main"
 apt_pin tailscale "$TAILSCALE_VERSION"
+apt_hold tailscale
 
 # gh comes from its release, because GitHub's apt repository keeps only the newest version, so a pin there stops installing.
 if [ "$(installed_version gh)" != "$GH_VERSION" ]; then
@@ -116,9 +122,9 @@ if [ "$(installed_version gh)" != "$GH_VERSION" ]; then
   fetch_verified "https://github.com/cli/cli/releases/download/v$GH_VERSION/gh_${GH_VERSION}_linux_$deb_arch.deb" "${!sha}" "$tmp/gh.deb"
   apt_update
   apt-get install -y -qq --no-install-recommends --allow-downgrades --allow-change-held-packages "$tmp/gh.deb" >/dev/null
-  apt-mark hold gh >/dev/null
   changed "gh $GH_VERSION"
 fi
+apt_hold gh
 
 # --- The box user and its checkout --------------------------------------------------------------------
 
@@ -142,9 +148,8 @@ if ! as_user test -d "$checkout/.git"; then
   [ -z "$origin" ] || as_user git -C "$checkout" remote set-url origin "$origin"
   changed "checkout $checkout"
 fi
-if ! as_user cat "$checkout/harness/models.json" | cmp -s - "$repo/harness/models.json"; then
-  warn "$checkout has other harness pins than $repo; as $box_user run: git -C $checkout pull"
-fi
+# pi's version, settings, and extensions also come from this copy, so the box user has to be able to read it.
+as_user test -r "$repo/harness/config.mjs" || die "$box_user can't read $repo; clone it to /opt/ageone (see box/README.md)"
 
 # --- Node.js and fj -----------------------------------------------------------------------------------
 
@@ -175,7 +180,7 @@ harness() { # <name>: install the version pinned in harness/models.json and put 
   jq -e --arg n "$name" '.harnesses[$n].package' "$repo/harness/models.json" >/dev/null || die "harness/models.json pins no harness named $name"
   bin=$(as_user env HARNESS="$name" node --input-type=module -e "
     import { join } from 'node:path';
-    import { ensurePackage, loadConfig } from '$checkout/harness/config.mjs';
+    import { ensurePackage, loadConfig } from '$repo/harness/config.mjs';
     const tool = loadConfig().harnesses[process.env.HARNESS];
     console.log(join(ensurePackage(tool), 'node_modules', '.bin', tool.bin));
   " 2>"$tmp/$name.log") || { cat "$tmp/$name.log" >&2; die "could not install $name"; }
@@ -192,19 +197,20 @@ for name in "${extra[@]}"; do
 done
 
 # The gateway's options for every pi on the box, not only in this repository: the default role and the extension
-# that sends zero data retention and the host allowlist with each request (harness/gateway-options.ts).
-synced=("$home/.pi/agent/models.json" "$home/.pi/agent/web-search.json" "$checkout/.pi/settings.json")
+# that sends zero data retention and the host allowlist with each request (harness/gateway-options.ts), and the one that
+# blocks every other provider (box/gateway-only.ts). Both load from this copy, which agents can't change.
+synced=("$home/.pi/agent/models.json" "$home/.pi/agent/web-search.json")
 before=$(digest "${synced[@]}")
-sync_out=$(as_user "$checkout/harness/sync" --agent-dir "$home/.pi/agent" 2>&1) || { echo "$sync_out" >&2; die "harness/sync failed"; }
+sync_out=$(as_user "$repo/harness/sync" --agent-dir "$home/.pi/agent" --merge 2>&1) || { echo "$sync_out" >&2; die "harness/sync failed"; }
 [ "$(digest "${synced[@]}")" = "$before" ] || changed "pi agent settings from harness/models.json"
 settings=$home/.pi/agent/settings.json
 want=$(as_user node --input-type=module -e "
   import { existsSync, readFileSync } from 'node:fs';
-  import { loadConfig, piProjectSettings } from '$checkout/harness/config.mjs';
+  import { loadConfig, piProjectSettings } from '$repo/harness/config.mjs';
   const current = existsSync('$settings') ? JSON.parse(readFileSync('$settings', 'utf8')) : {};
   const out = piProjectSettings(loadConfig(), current);
-  // piProjectSettings names the extension relative to a project's .pi; here it needs the checkout's absolute path.
-  out.extensions = [...new Set([...(current.extensions ?? []), '$checkout/harness/gateway-options.ts'])];
+  // piProjectSettings names the extension relative to a project's .pi; here it needs an absolute path.
+  out.extensions = [...new Set([...(current.extensions ?? []), '$repo/harness/gateway-options.ts', '$repo/box/gateway-only.ts'])];
   console.log(JSON.stringify(out, null, 2));
 ")
 if [ "$(cat "$settings" 2>/dev/null)" != "$want" ]; then
@@ -222,8 +228,8 @@ if [ "$(jq -S . <<<"$trusted" 2>/dev/null)" != "$want" ]; then
 fi
 
 # The first mate's role prompt, as a user skill every project's pi threads can start from.
-if [ "$(readlink "$home/.agents/skills/first-mate" || true)" != "$checkout/skills/first-mate" ]; then
-  as_user ln -sfn "$checkout/skills/first-mate" "$home/.agents/skills/first-mate"
+if [ "$(readlink "$home/.agents/skills/first-mate" || true)" != "$repo/skills/first-mate" ]; then
+  as_user ln -sfn "$repo/skills/first-mate" "$home/.agents/skills/first-mate"
   changed "first mate skill"
 fi
 
@@ -251,14 +257,15 @@ if [ "$t3_have" != "t3 v$t3_version" ]; then
   changed "T3 Code $t3_version"
 fi
 
-# Loopback only, so the one way in is Tailscale HTTPS (`t3 pair --tailscale`); no product telemetry.
+# Loopback only, so the one way in is the Tailscale HTTPS route below; no product telemetry.
 service_env=$home/.t3/service.env
 if ! as_user test -e "$service_env"; then
   # shellcheck disable=SC2016 # $1 expands in the inner shell, as the box user
-  as_user sh -c 'umask 077 && cat >"$1"' sh "$service_env" <<'EOF'
-# T3 Code's service environment on the box: KEY=VALUE, values taken literally. Keep this file mode 600.
+  as_user sh -c 'umask 077 && cat >"$1"' sh "$service_env" <<EOF
+# T3 Code's service environment on the box: KEY=VALUE, with quotes around a value that has spaces or #. Keep this file mode 600.
 # After editing, run: t3 service restart
 T3CODE_HOST=127.0.0.1
+T3CODE_PORT=$T3_PORT
 T3CODE_TELEMETRY_ENABLED=false
 # AI_GATEWAY_API_KEY=
 # GH_TOKEN=
@@ -294,9 +301,20 @@ if $systemd; then
     fi
     changed "joined the tailnet as $TAILSCALE_TAG"
   fi
-  # T3 Code adds its Tailscale HTTPS route itself, which needs the box user as Tailscale's operator.
-  if [ "$(tailscale debug prefs 2>/dev/null | jq -r '.OperatorUser // ""')" != "$box_user" ]; then
-    if tailscale set --operator="$box_user"; then changed "Tailscale operator $box_user"; else warn "could not make $box_user Tailscale's operator; rerun after tailscale up"; fi
+  # Root adds T3 Code's HTTPS route. T3 Code would do it itself if the box user were Tailscale's operator, but an
+  # operator can also move the box to another tailnet and let its SSH server log in as root.
+  if [ -n "$(tailscale debug prefs 2>/dev/null | jq -r '.OperatorUser // ""')" ]; then
+    tailscale set --operator=
+    changed "Tailscale has no operator but root"
+  fi
+  ts_status=$(tailscale status --json 2>/dev/null || true)
+  if [ "$(jq -r .BackendState <<<"$ts_status")" != Running ]; then
+    warn "the box is not on the tailnet yet; join it (box/check says how), then rerun this to add the HTTPS route"
+  elif ! jq -e '.Self.CapMap // {} | has("https")' <<<"$ts_status" >/dev/null; then
+    warn "turn on HTTPS certificates in Tailscale's admin console (DNS), then rerun this to add the HTTPS route"
+  elif ! tailscale serve status --json 2>/dev/null | serves_t3 "$T3_PORT"; then
+    timeout 60 tailscale serve --bg --https=443 "http://127.0.0.1:$T3_PORT" >/dev/null
+    changed "Tailscale HTTPS route to T3 Code"
   fi
 else
   warn "no systemd here, so the T3 Code service and tailscaled were not started (fine in a container)"
@@ -319,10 +337,10 @@ if ! $skip_env; then
     nix_daemon_pid=$!
     for _ in $(seq 30); do [ -S /nix/var/nix/daemon-socket/socket ] && break; sleep 1; done
   fi
-  # `make` is safe to rerun but slow, so it runs again only when the environment's pins change.
+  # `make` is safe to rerun but slow, so it runs again only when the environment's pins change or devenv is gone.
   stamp=$home/.cache/ageone/box-env
   want=$(digest "$checkout/devenv.lock" "$checkout/devenv.nix" "$checkout/devenv.yaml")
-  if [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
+  if [ "$(cat "$stamp" 2>/dev/null)" != "$want" ] || ! as_user test -x "$home/.nix-profile/bin/devenv"; then
     as_user make -C "$checkout" >"$tmp/make.log" 2>&1 || { tail -n 40 "$tmp/make.log" >&2; die "make failed in $checkout"; }
     as_user mkdir -p "$(dirname "$stamp")"
     as_user tee "$stamp" >/dev/null <<<"$want"

@@ -100,6 +100,30 @@ for (const [name, gw] of Object.entries(base.gateways)) {
     vercel?.modelOverrides && "Vercel's routing moved into pi's models.json",
   ]);
 }
+// The box reruns harness/sync over its own earlier output, so a change to the settings has to reach files that exist.
+{
+  const dir = mkdtempSync(join(tmpdir(), "ageone-sync-test-"));
+  const sync = (...flags) => execFileSync(join(here, "..", "..", "harness", "sync"), ["--agent-dir", dir, ...flags], { encoding: "utf8", stdio: "pipe" });
+  const provider = base.gateways.vercel.piProvider;
+  const old = { providers: { [provider]: { compat: { forceAdaptiveThinking: false } }, mine: { baseUrl: "http://localhost" } } };
+  const read = () => JSON.parse(readFileSync(join(dir, "models.json"), "utf8"));
+  sync();
+  writeFileSync(join(dir, "models.json"), JSON.stringify(old));
+  let refused = false;
+  try { sync(); } catch { refused = true; }
+  const untouched = read();
+  sync("--merge");
+  const merged = read();
+  const again = sync("--merge");
+  report("harness/sync --merge updates pi settings that differ and keeps the rest", [
+    !refused && "without --merge it accepted a file that differs",
+    same(untouched, old, "models.json without --merge"),
+    same(merged.providers[provider].compat.forceAdaptiveThinking, true, "merged setting"),
+    same(merged.providers.mine, old.providers.mine, "a provider of the user's own"),
+    same(again, "", "second run's output"),
+  ]);
+  rmSync(dir, { recursive: true });
+}
 // Switching gateway changes only the pi provider and model name, and nothing about the roles.
 const [first, ...rest] = Object.keys(settingsBy);
 for (const name of rest) {

@@ -1,18 +1,25 @@
 # shellcheck shell=bash
 # Shared by box/bootstrap and box/check, which root runs.
 
-# The box user runs agents that read text from strangers, so root must never run or source a file that user can change.
-# Stops unless this copy of the repository, and every folder above it, is out of the box user's reach.
+# The box user runs agents that read text from strangers, so root must never run a file that user can change.
+# This catches the honest mistake of running the box user's checkout. It can't stop a changed script, which would skip
+# it, so what protects root is the path it runs: always /opt/ageone.
 require_root_copy() { # <script name> <repository> <box user>
-  local path=$2 user=$3 found group
+  local path=$2 user=$3 found
   id "$user" >/dev/null 2>&1 || return 0 # no box user yet
-  group=$(id -g "$user")
-  found=$(find "$path" ! -type l \( -user "$user" -o -perm -o+w -o \( -gid "$group" -perm -g+w \) \) -print -quit)
+  # Files the user owns, since it could make them writable, then whatever it can write by any group or access list.
+  found=$(find "$path" ! -type l -user "$user" -print -quit)
+  [ -n "$found" ] || found=$(runuser -u "$user" -- find "$path" ! -type l -writable -print -quit 2>/dev/null)
   while [ -z "$found" ] && [ "$path" != / ]; do
     path=$(dirname "$path")
-    found=$(find "$path" -maxdepth 0 \( -user "$user" -o -perm -o+w -o \( -gid "$group" -perm -g+w \) \) -print)
+    if [ "$(stat -c %U "$path")" = "$user" ] || runuser -u "$user" -- test -w "$path"; then found=$path; fi
   done
   [ -z "$found" ] && return 0
   echo "$1: $user can change $found, so root must not run this copy. Use root's own: sudo /opt/ageone/$1 (see box/README.md)" >&2
   return 1
+}
+
+# Whether `tailscale serve status --json`, on standard input, sends the tailnet's HTTPS port to T3 Code.
+serves_t3() { # <port>
+  jq -e --arg to "http://127.0.0.1:$1" '.Web // {} | to_entries | any((.key | endswith(":443")) and .value.Handlers["/"].Proxy == $to)' >/dev/null 2>&1
 }

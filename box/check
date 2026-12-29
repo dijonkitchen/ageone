@@ -31,13 +31,20 @@ report() { # <status> <item> <detail>
   printf '%-5s %s: %s\n' "$1" "$2" "$3"
   [ "$1" != fail ] || failed=1
 }
+# service.env as T3 Code reads it (quotes and comments included), read as the box user: a link planted there must not
+# show it a file only root can read.
+# shellcheck disable=SC2016 # JavaScript
+mapfile -d '' -t env_args < <(cd / && runuser -u "$box_user" -- /usr/local/bin/node -e '
+  const { readFileSync } = require("node:fs");
+  const env = require("node:util").parseEnv(readFileSync(process.argv[1], "utf8"));
+  for (const [k, v] of Object.entries(env)) if (/^[A-Za-z_]\w*$/.test(k) && !["HOME", "PATH", "USER"].includes(k)) process.stdout.write(`${k}=${v}\0`);
+' "$service_env" 2>/dev/null)
+service_value() { # <key>: its value in service.env, or nothing
+  local arg
+  for arg in "${env_args[@]}"; do [ "${arg%%=*}" != "$1" ] || printf '%s' "${arg#*=}"; done
+}
 # Runs as the box user, with the keys from service.env (as T3 Code's threads get them) but nothing else from root.
 as_user() {
-  local env_args=()
-  # Read as the box user too: a link planted there must not show it a file only root can read.
-  while IFS= read -r line; do
-    case $line in '' | '#'* | -*) ;; *=*) env_args+=("$line") ;; esac
-  done < <(runuser -u "$box_user" -- cat "$service_env" 2>/dev/null)
   (cd "$home" && runuser -u "$box_user" -- env -i HOME="$home" USER="$box_user" PATH="$home/.local/bin:/usr/local/bin:/usr/bin:/bin" \
     XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "${env_args[@]}" "$@")
 }
@@ -71,10 +78,11 @@ if [ "$(as_user cat "$trust" 2>/dev/null | jq -r --arg p "$checkout" '.[$p] // f
 else
   report fail "pi trust" "$checkout is not trusted in $trust; run sudo $here/bootstrap"
 fi
-if as_user cat "$home/.pi/agent/settings.json" 2>/dev/null | jq -e --arg e "$checkout/harness/gateway-options.ts" '.extensions | index($e)' >/dev/null 2>&1; then
-  report ok "pi gateway extension" "loaded for every project"
+if as_user cat "$home/.pi/agent/settings.json" 2>/dev/null |
+  jq -e --arg a "$repo/harness/gateway-options.ts" --arg b "$repo/box/gateway-only.ts" '.extensions | index($a) and index($b)' >/dev/null 2>&1; then
+  report ok "pi gateway extensions" "loaded for every project"
 else
-  report fail "pi gateway extension" "missing from $home/.pi/agent/settings.json; run sudo $here/bootstrap"
+  report fail "pi gateway extensions" "missing from $home/.pi/agent/settings.json; run sudo $here/bootstrap"
 fi
 if [ -f "$home/.agents/skills/first-mate/SKILL.md" ]; then
   report ok "first mate skill" "$(readlink "$home/.agents/skills/first-mate")"
@@ -98,8 +106,14 @@ if [ -z "$status" ]; then
 else
   if [ "$(jq -r .connect.enabled <<<"$status")" = false ]; then report ok "T3 Connect" off
   else report fail "T3 Connect" "on; turn it off with: t3 up --no-connect"; fi
+  # The setting, then the running service, which keeps its old address until it restarts.
+  live=$(ss -Htln "sport = :$T3_PORT" 2>/dev/null | awk '{print $4}' | grep -vE '^(127\.0\.0\.1|\[::1\]):' | tr '\n' ' ')
   case $host in
-    127.0.0.1 | localhost | ::1) report ok "T3 listens on" "$host only" ;;
+    127.0.0.1 | localhost | ::1)
+      if [ -n "$live" ]; then report fail "T3 listens on" "${live% }, not loopback; run as $box_user: t3 service restart"
+      elif [ "$(service_value T3CODE_PORT)" != "$T3_PORT" ]; then report fail "T3 listens on" "not port $T3_PORT, where the HTTPS route points; set T3CODE_PORT=$T3_PORT in $service_env"
+      elif ! $systemd || [ -n "$(ss -Htln "sport = :$T3_PORT" 2>/dev/null)" ]; then report ok "T3 listens on" "$host port $T3_PORT only"
+      else report fail "T3 listens on" "nothing on port $T3_PORT; see: t3 service status"; fi ;;
     *) report fail "T3 listens on" "${host:-its default}, not loopback; set T3CODE_HOST=127.0.0.1 in $service_env" ;;
   esac
 fi
@@ -119,11 +133,14 @@ if ! $systemd && [ -z "$state" ]; then
   report skip tailscale "no tailscaled here"
 elif [ "$state" = Running ]; then
   report ok tailscale "$(jq -r '.Self.DNSName | rtrimstr(".")' <<<"$ts") $(tailscale ip -4 2>/dev/null | head -n 1)"
-  if tailscale serve status --json 2>/dev/null | jq -e '.TCP["443"] // .Web // empty' >/dev/null; then
-    report ok "Tailscale HTTPS" "serving; pair a phone with: t3 pair --tailscale"
+  if tailscale serve status --json 2>/dev/null | serves_t3 "$T3_PORT"; then
+    report ok "Tailscale HTTPS" "sends to T3 Code; pair a phone as $box_user with: t3 pair --tailscale"
   else
-    report todo "Tailscale HTTPS" "run as $box_user: t3 pair --tailscale (needs MagicDNS and HTTPS certificates on the tailnet)"
+    report todo "Tailscale HTTPS" "turn on MagicDNS and HTTPS certificates on the tailnet, then rerun sudo $here/bootstrap"
   fi
+  operator=$(tailscale debug prefs 2>/dev/null | jq -r '.OperatorUser // ""')
+  if [ -z "$operator" ]; then report ok "Tailscale operator" "root only"
+  else report fail "Tailscale operator" "$operator can move the box to another tailnet and become root; run: sudo tailscale set --operator="; fi
   if jq -e --arg t "$TAILSCALE_TAG" '.Self.Tags // [] | index($t)' <<<"$ts" >/dev/null; then
     report ok "Tailscale identity" "$TAILSCALE_TAG"
   else
@@ -142,16 +159,19 @@ elif [ "$state" = Running ]; then
   elif [ "$peers" = 0 ]; then
     report todo "reach on the tailnet" "no other device is connected; open Tailscale on your phone or computer and rerun"
   else
-    report ok "reach on the tailnet" "the policy keeps the box from all $peers connected devices"
+    # A device whose own firewall drops pings looks the same, so the policy's test is what proves this.
+    report ok "reach on the tailnet" "none of the $peers connected devices answers the box"
   fi
 else
   report todo tailscale "${state:-not running}; run: sudo tailscale up --advertise-tags=$TAILSCALE_TAG"
 fi
 
 # Anything listening beyond loopback and the tailnet. The cloud firewall can still block it, which this can't see.
+own=" $(tailscale ip 2>/dev/null | tr '\n' ' ')"
 public=$(ss -Htlnp 2>/dev/null | awk '{print $4, $6}' | while read -r addr proc; do
   ip=${addr%:*}; ip=${ip#[}; ip=${ip%]}; ip=${ip%%%*}
-  case $ip in 127.* | ::1 | 100.* | fd7a:115c:a1e0:*) continue ;; esac
+  case $ip in 127.* | ::1) continue ;; esac
+  case $own in *" $ip "*) continue ;; esac
   name=$(sed -n 's/.*(("\([^"]*\)".*/\1/p' <<<"$proc")
   printf '%s(%s) ' "$addr" "${name:-?}"
 done)
@@ -163,7 +183,7 @@ else report warn "public ports" "${public% }; block them in the cloud firewall, 
 key=$(jq -r '.gateways[.gateway].keyEnv' "$models")
 cheap=$(jq -r '.roles.cheap' "$models")
 provider=$(jq -r '.gateways[.gateway].piProvider' "$models")
-if ! grep -q "^$key=." "$service_env" 2>/dev/null; then
+if [ -z "$(service_value "$key")" ]; then
   report todo gateway "add $key=... to $service_env, then: t3 service restart"
 elif reply=$(cd "$home" && as_user timeout 120 pi --print --no-session --provider "$provider" --model "$cheap" "Reply with the single word ok." 2>&1) &&
   grep -qi '\bok\b' <<<"$reply"; then
@@ -171,7 +191,7 @@ elif reply=$(cd "$home" && as_user timeout 120 pi --print --no-session --provide
 else
   report fail gateway "pi could not reach $cheap: $(tail -n 1 <<<"$reply")"
 fi
-if ! grep -q '^GH_TOKEN=.' "$service_env" 2>/dev/null; then
+if [ -z "$(service_value GH_TOKEN)" ]; then
   report todo github "add GH_TOKEN=... (a fine-grained token, see box/README.md) to $service_env, then: t3 service restart"
 elif as_user gh auth status >/dev/null 2>&1; then
   report ok github "gh is signed in with GH_TOKEN"
@@ -181,14 +201,18 @@ fi
 # Anyone can comment on a public repository's open pull requests, and T3 Code passes each comment on one it watches to
 # the first mate. Locking a pull request's conversation leaves comments to accounts with write access.
 if as_user gh auth status >/dev/null 2>&1; then
-  unlocked=
+  unlocked=''
+  unread=''
   while IFS= read -r repo_name; do
-    [ "$(as_user gh api "repos/$repo_name" --jq .private 2>/dev/null)" = false ] || continue
-    unlocked+=$(as_user gh api "repos/$repo_name/pulls?state=open&per_page=100" --jq ".[] | select(.locked | not) | \"$repo_name#\\(.number) \"" 2>/dev/null | tr -d '\n')
+    private=$(as_user gh api "repos/$repo_name" --jq .private 2>/dev/null) || { unread+="$repo_name "; continue; }
+    [ "$private" = false ] || continue
+    found=$(as_user gh api --paginate "repos/$repo_name/pulls?state=open&per_page=100" --jq ".[] | select(.locked | not) | \"$repo_name#\\(.number)\"" 2>/dev/null) || unread+="$repo_name "
+    [ -z "$found" ] || unlocked+=$(tr '\n' ' ' <<<"$found")
   done < <(as_user sh -c 'for d in "$HOME"/code/*/; do git -C "$d" remote get-url origin 2>/dev/null; done' |
     sed -nE 's#^(https://|git@)github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\2#p' | sed 's/\.git$//' | sort -u)
-  if [ -z "$unlocked" ]; then report ok "strangers' comments" "none can reach an open pull request"
-  else report warn "strangers' comments" "anyone can comment on ${unlocked% }; the first mate must lock each one it watches"; fi
+  [ -z "$unread" ] || report warn "strangers' comments" "could not read ${unread% }, so its pull requests are unchecked; does the token cover it?"
+  [ -z "$unlocked" ] || report warn "strangers' comments" "anyone can comment on ${unlocked% }; the first mate must lock each one it watches"
+  [ -n "$unread$unlocked" ] || report ok "strangers' comments" "none can reach an open GitHub pull request"
 fi
 if [ -n "$(as_user git -C "$home/memory" remote get-url origin 2>/dev/null)" ]; then
   report ok memory "$home/memory"

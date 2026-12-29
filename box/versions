@@ -3,9 +3,9 @@
 # To move a pin, change it here (with the new checksums), run box/test, then rerun box/bootstrap on the box.
 
 # Node.js for pi: https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt
-NODE_VERSION=24.22.3
-NODE_SHA256_x64=4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
-NODE_SHA256_arm64=6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c
+NODE_VERSION=24.24.0
+NODE_SHA256_x64=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
+NODE_SHA256_arm64=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
 
 # Forgejo's CLI, fj: https://codeberg.org/forgejo-contrib/forgejo-cli/releases (no published checksums; these are of the release files)
 FJ_VERSION=0.7.0
@@ -22,3 +22,6 @@ TAILSCALE_VERSION=1.104.7
 
 # The box's identity on the tailnet; the policy in box/README.md gives it no access to your devices.
 TAILSCALE_TAG=tag:box
+
+# Where T3 Code listens on loopback, and where the tailnet's HTTPS route points.
+T3_PORT=3773

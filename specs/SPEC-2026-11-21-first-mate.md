@@ -15,6 +15,7 @@ So this spec adds no service: it is a bootstrap script for the box, a role promp
 - T3 Code and every agent run as one unprivileged user that owns nothing of JC's beyond the box's own tokens.
   The box is the sandbox: worker threads run in full-access mode inside it, each in its own git worktree.
 - Root runs the box's scripts only from its own clone (`/opt/ageone`), and runs nothing that the agent user can change; the scripts refuse a copy it can change.
+  pi's version, settings, and extensions and the first mate skill come from that clone too, and Tailscale has no operator but root, since an operator could move the box to another tailnet and log in as root.
 - The phone reaches the box only over Tailscale HTTPS (`t3 serve --tailscale-serve` or `t3 up` with Tailscale).
   No public port, and T3 Connect stays off.
 - The box joins the tailnet as `tag:box`, under a policy that lets JC's devices reach its SSH and HTTPS ports and gives it no access to them.
@@ -23,7 +24,7 @@ So this spec adds no service: it is a bootstrap script for the box, a role promp
 
 ### Models and harnesses
 
-- pi on the box uses this repository's harness settings (`harness/sync --agent-dir` for the agent user), and the agent user's pi settings load the gateway extension for every project, so every request goes through the active gateway with zero data retention.
+- pi on the box uses this repository's harness settings (`harness/sync --agent-dir` for the agent user), and the agent user's pi settings load two extensions for every project: one adds zero data retention, and one (`box/gateway-only.ts`) blocks a request to any provider but the active gateway.
   The repository's checkout and T3 Code's worktrees of it are trusted in pi, so its project settings load too.
 - The first mate runs on the `cheap` role at low effort; worker threads default to the `default` role, and use `frontier` when JC or the first mate asks for it.
 - Other harnesses pinned in `harness/models.json` (Claude Code today; OpenCode and Codex once pinned) can be installed by the same script behind a flag (`--with <name>`) and picked per thread; none is required.
@@ -37,13 +38,13 @@ So this spec adds no service: it is a bootstrap script for the box, a role promp
   A child thread sees only its task prompt, so the first mate writes each prompt with the goal, the relevant project memory, the branch and pull request conventions, and what needs JC's go-ahead.
 - The first mate watches each pull request its workers open (`watch_pull_request`; child threads can't watch), routes failed checks, review comments, and conflicts back to the worker, and tells JC when a pull request is ready or needs a person.
 - Only JC's own messages direct it.
-  It locks a public pull request's conversation before watching it, and passes on review comments only from JC or a reviewer JC named; anyone else's go to JC as information.
+  It locks a public pull request's conversation before watching it (GitHub only; elsewhere it watches only private repositories), and passes on review comments only from JC or a reviewer JC named; anyone else's go to JC as information.
 - Recurring work JC asks for becomes a T3 scheduled task (`schedule_task`) that posts into the first mate's thread.
 - It asks before steps that can't be undone (merging, deleting, anything sent outside the project) and otherwise proceeds and reports.
 
 ### Memory
 
-- Project memory lives in a private git repository on the box's git host, one folder per project, each with a `MEMORY.md` index and one Markdown file per subject.
+- Project memory lives in a private git repository on the box's git host, one folder per project named for its host, owner, and repository, each with a `MEMORY.md` index and one Markdown file per subject.
   It never goes into a public repository.
 - The first mate reads the index at the start of each turn it needs it, writes what a later thread would otherwise have to ask JC, and commits and pushes each change.
 

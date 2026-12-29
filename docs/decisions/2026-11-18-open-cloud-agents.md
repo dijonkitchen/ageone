@@ -14,7 +14,7 @@ GitHub access starts with a fine-grained token per box; GitHub App tokens wait u
 T3 Code ignores pull request comments from the box's own GitHub account, so with JC's token JC's review comments don't wake the first mate (failed checks and conflicts still do); a machine account or GitHub App fixes that when it matters.
 
 2026-12-29: Amended by Claude, after a security review of the box and with JC's go-ahead to fix what it found.
-Agents there have full access and read text from strangers, so the box is built as if one will be talked into misbehaving: root runs only its own clone of the scripts, the box joins the tailnet as `tag:box` with no access to JC's devices, and the first mate locks a public pull request's conversation before watching it and acts on no comment but JC's or a reviewer's JC names.
+Agents there have full access and read text from strangers, so the box is built as if one will be talked into misbehaving: root runs only its own clone of the scripts and alone controls Tailscale, the box joins the tailnet as `tag:box` with no access to JC's devices, and the first mate locks a public pull request's conversation before watching it and acts on no comment but JC's or a reviewer's JC names.
 What remains is the token: it acts as JC, so it can still merge until a machine account replaces it.
 
 ## Objective Context
