@@ -1,6 +1,13 @@
-// Build the PWA into dist/: bundle src/app.ts, copy public/, and stamp the service worker's cache version.
+// Build the PWA into dist/: bundle src/app.ts, copy public/, and stamp the page, its files, and its service worker with
+// their version.
 import { createHash } from "node:crypto";
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	cpSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 const out = process.argv[2] ?? join(import.meta.dir, "dist");
@@ -23,14 +30,17 @@ for (const file of [
 	"styles.css",
 	"manifest.webmanifest",
 	"icon.svg",
+	"sw.js", // or a new worker alone would write over the cache in use
 ])
 	hash.update(readFileSync(join(out, file)));
-const sw = join(out, "sw.js");
-writeFileSync(
-	sw,
-	readFileSync(sw, "utf8").replace(
-		"__VERSION__",
-		hash.digest("hex").slice(0, 12),
-	),
-);
+const version = hash.digest("hex").slice(0, 12);
+appendFileSync(join(out, "app.js"), "\n// __VERSION__\n");
+appendFileSync(join(out, "styles.css"), "\n/* __VERSION__ */\n");
+for (const file of ["index.html", "app.js", "styles.css", "sw.js"]) {
+	const path = join(out, file);
+	writeFileSync(
+		path,
+		readFileSync(path, "utf8").replaceAll("__VERSION__", version),
+	);
+}
 console.log(`built ${out}`);

@@ -12,6 +12,8 @@
 
 2026-12-28: Amended by Claude, after JC's back swipe did nothing on a phone: an open article, the menu, and settings are browser history entries.
 
+2026-12-28: Amended by Claude, at JC's request: each build has its own offline cache, and the app reloads itself into a new version when that loses nothing.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -58,6 +60,13 @@ The old repo, [dijonkitchen/fread](https://github.com/dijonkitchen/fread), was p
 - **Storage**: the whole state (subscriptions, items, read flags, settings) as one JSON record in IndexedDB; every change is a pure function in `src/store.ts`.
   Each feed keeps its newest 500 items plus every unread one.
 - **Offline and install**: a web app manifest and a service worker that caches the app shell with a version hash from the build; articles are read offline from IndexedDB.
+  The cached version answers first, so a new one is downloaded behind it; when its worker takes over, the page reloads if it is showing the top of a list.
+  The page carries its version in its HTML and asks the worker for the worker's, so it also notices one that took over before its own script ran.
+  It reloads at most once per version in a tab, so it can't reload for ever.
+  The build writes the version in the script and styles too, and a worker that finds an older one among its files, from a release only half published, doesn't install, and the browser tries it again later.
+  An open article, menu, or settings is left alone, as is a page with a summary or an import on its way or a change it could not save, and the update shows on the next visit or when the app next comes back into view.
+  The version that brings this in is the exception: the page before it can't reload itself, so it shows on the second visit.
+  An app left open checks for a new version each time it comes back into view, which asks only fread's own site.
   A Content Security Policy in the page allows scripts and styles only from itself.
 - **Fetching**: straight from each feed's site, with no cookies or referrer; a CORS proxy is an opt-in setting with a `{url}` template, since many sites don't send CORS headers.
   Browsers report a missing CORS header and a dead site as the same error, so a failed request is repeated to the same address in `no-cors` mode, whose answer can't be read but proves the site is up.

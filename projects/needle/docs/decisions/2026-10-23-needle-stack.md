@@ -6,6 +6,8 @@
 
 2026-11-21: Amended by Claude: models are reached through the active gateway in `harness/models.json`, not OpenRouter only.
 
+2026-12-28: Amended by Claude, at JC's request: Needle asks the browser to keep its notes when the device runs short on space.
+
 2026-12-28: Amended by Claude, from review: mirroring never overwrites a note edited in the chosen folder, a model key is saved for one gateway, and nothing from the web or the model can load something when a note is opened.
 
 ## Objective Context
@@ -58,6 +60,9 @@ The page is one form, one list, and a settings panel, so plain DOM code written 
   That skill's library is Python and not yet on `main`, so the browser port is a small local copy of the policy; replace it with a shared port if one appears.
 - A saved note is opened in Obsidian, which loads images and renders HTML, so `src/note.ts` escapes all Markdown in source titles and snippets, and images, embeds, HTML, and footnote definitions in the model's answer.
   The cost: a tag in an answer's code sample shows a backslash in Obsidian.
+- A browser may clear a site's storage when the device runs short on space, unless it agreed to keep it, so Needle asks (`navigator.storage.persist()`) with the first question of each visit.
+  Firefox asks the user; Chrome and Safari decide by themselves, and favor an installed app.
+  Without a yes, the library says that the notes may be cleared and how to keep a copy.
 - The vault is the database.
   The search index lives in `.needle/index.json` as a cache, is rebuilt from the notes when missing or damaged, and is serialized with sorted keys so a rebuild is byte-identical.
   A Web Lock lets one tab rebuild it at a time.

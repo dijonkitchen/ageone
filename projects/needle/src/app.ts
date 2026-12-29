@@ -102,10 +102,37 @@ async function main() {
 	};
 	await renderList();
 
+	// A device short on space may clear this page's storage, notes included, unless the browser agreed to keep it.
+	// A browser that can't say counts as one that didn't agree, and neither check may get in the way of a question.
+	let latestRisk = 0; // as in renderList, only the latest check may answer
+	const showRisk = async () => {
+		const check = ++latestRisk;
+		let kept = false;
+		try {
+			kept = await navigator.storage.persisted();
+		} catch {}
+		try {
+			const saved = (await vault.list()).some((p) => p.startsWith("research/"));
+			if (check === latestRisk) $("at-risk").hidden = kept || !saved;
+		} catch {}
+	};
+	showRisk();
+	// Asked once a visit, with the first question: Firefox shows a prompt, which the answer doesn't wait for.
+	let asked = false;
+	const keepStorage = async () => {
+		if (asked) return;
+		asked = true;
+		try {
+			await navigator.storage.persist();
+		} catch {}
+		await showRisk();
+	};
+
 	$("ask-form").addEventListener("submit", async (e) => {
 		e.preventDefault();
 		const question = $<HTMLInputElement>("question").value.trim();
 		if (!question) return;
+		keepStorage();
 		const button = $<HTMLButtonElement>("ask");
 		button.disabled = true; // one question at a time
 		status("Searching and answering…");
@@ -116,6 +143,7 @@ async function main() {
 			const path = `research/${note.id}.md`;
 			showNote((await vault.read(path)) ?? "");
 			await renderList();
+			await showRisk();
 			status(`Saved ${path}`);
 		} catch (err) {
 			status(`Failed: ${err instanceof Error ? err.message : String(err)}`);

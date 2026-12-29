@@ -1,7 +1,9 @@
 // Test the built site in Chrome at the path GitHub Pages serves it from: it installs, reads a feed, and with
 // the servers stopped still lists and opens the saved articles. At phone size the menu stays folded away, and a
-// feed that failed says why without hovering. CI runs it before publishing.
+// feed that failed says why without hovering. An update shows on the first visit after it. CI runs it before
+// publishing.
 // Usage: bun run test:site [<site folder holding fread/>]; CHROME names the browser (default google-chrome).
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -15,6 +17,45 @@ function check(ok: unknown, what: string): void {
 	console.log(`ok: ${what}`);
 }
 
+// A later release, served over the built one: the page's title tells them apart, and the worker is what the build
+// makes for any change, itself with another version in it. A page made to wait asks for held.js before the app's own
+// script, which the test can keep back. It comes from the feeds' origin: a request through the old worker would keep that
+// worker in place for as long.
+const released = new Map<string, { body: string; type: string }>();
+let hold: Promise<void> | undefined;
+function release(
+	title: string,
+	{ waits = false, old = [] as string[] } = {},
+): void {
+	const built = (file: string) =>
+		readFileSync(join(site, "fread", file), "utf8");
+	let html = built("index.html").replace(/<title>.*<\/title>/, () => {
+		return `<title>${title}</title>`;
+	});
+	const other = `http://localhost:${feeds.port}`;
+	if (waits)
+		html = html
+			.replace("script-src 'self'", `script-src 'self' ${other}`)
+			.replace('name="version"', 'name="not-yet"') // as before pages told their version
+			.replace("</title>", `</title><script src="${other}/held.js"></script>`);
+	const before = /VERSION = "([0-9a-f]{12})"/.exec(built("sw.js"))?.[1];
+	if (!before) throw new Error("no version in sw.js");
+	const version = createHash("sha256").update(html).digest("hex").slice(0, 12);
+	const files: [path: string, body: string, type: string][] = [
+		["", html, "text/html"],
+		["index.html", html, "text/html"],
+		["app.js", built("app.js"), "text/javascript"],
+		["styles.css", built("styles.css"), "text/css"],
+		["sw.js", built("sw.js"), "text/javascript"],
+	];
+	for (const [path, body, type] of files)
+		if (!old.includes(path))
+			released.set(`${PREFIX}fread/${path}`, {
+				body: body.replaceAll(before, version),
+				type,
+			});
+}
+
 // The site under its real path, and a feed on another origin that allows browser readers.
 const app = Bun.serve({
 	port: 0,
@@ -22,6 +63,11 @@ const app = Bun.serve({
 		const path = decodeURIComponent(new URL(request.url).pathname);
 		if (!path.startsWith(PREFIX) || path.includes(".."))
 			return new Response("not found", { status: 404 });
+		const next = released.get(path);
+		if (next)
+			return new Response(next.body, {
+				headers: { "content-type": next.type, "cache-control": "max-age=600" },
+			});
 		let file = join(site, path.slice(PREFIX.length));
 		if (existsSync(file) && statSync(file).isDirectory())
 			file = join(file, "index.html");
@@ -34,8 +80,19 @@ const app = Bun.serve({
 });
 const feeds = Bun.serve({
 	port: 0,
-	fetch: (request) =>
-		new URL(request.url).pathname === "/blog"
+	idleTimeout: 60,
+	async fetch(request) {
+		const { pathname } = new URL(request.url);
+		if (pathname === "/held.js") {
+			await hold;
+			return new Response("", {
+				headers: {
+					"content-type": "text/javascript",
+					"cache-control": "no-store",
+				},
+			});
+		}
+		return pathname === "/blog"
 			? new Response(
 					'<!doctype html><link rel="alternate" type="application/atom+xml" href="/blog.xml">',
 					{ headers: { "access-control-allow-origin": "*" } },
@@ -45,7 +102,8 @@ const feeds = Bun.serve({
 						"content-type": "application/atom+xml",
 						"access-control-allow-origin": "*",
 					},
-				}),
+				});
+	},
 });
 // A site that is up but gives no permission to browser readers, as many are.
 const blocked = Bun.serve({
@@ -167,7 +225,8 @@ async function run(): Promise<void> {
 	await send("Page.navigate", { url: page });
 	const scope = await until("the service worker takes over", () =>
 		evaluate(
-			`location.href === ${JSON.stringify(page)} && navigator.serviceWorker.controller
+			`location.href === ${JSON.stringify(page)} && navigator.serviceWorker.controller &&
+				document.querySelector("#items").childElementCount
 				? navigator.serviceWorker.ready.then((r) => r.scope) : null`,
 		),
 	);
@@ -369,6 +428,285 @@ async function run(): Promise<void> {
 	const spot = await evaluate("document.querySelector('#articles').scrollTop");
 	check(spot === 100, `after a reload, the list is where it was: ${spot}`);
 	await phone(844);
+
+	// An update: opening the app once is enough to get it.
+	const title = () => evaluate("document.title").catch(() => ""); // "" while the page is being replaced
+	const ready = async () => (await listed().catch(() => [])).length;
+	await evaluate("document.querySelector('#articles').scrollTop = 0");
+	release("fread, second release");
+	await send("Page.reload");
+	await until(
+		"one visit after an update shows it",
+		async () => (await title()) === "fread, second release",
+	);
+	await until("its articles show", ready);
+	check(
+		(await evaluate("caches.keys().then((keys) => keys.length)")) === 1,
+		"the old version's files are gone",
+	);
+	// Left open, as an installed app is: it looks for an update when it comes back into view, and doesn't take away
+	// an article being read to show it.
+	const comeBack = () =>
+		evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+	await openFirst();
+	const before = await evaluate("caches.keys().then(String)");
+	release("fread, third release");
+	await comeBack();
+	await until(
+		"an app left open gets the next update",
+		async () =>
+			(await evaluate("caches.keys().then(String)").catch(() => before)) !==
+			before,
+	);
+	await Bun.sleep(1000);
+	check(
+		(await title()) === "fread, second release" && (await visible("#reader")),
+		"an update leaves an open article alone",
+	);
+	await goBack();
+	await until("the list is back", () => visible("#articles"));
+	await comeBack();
+	await until(
+		"the update shows once the list does",
+		async () => (await title()) === "fread, third release",
+	);
+	await until("its articles show", ready);
+
+	// Nothing is lost to an update: not a summary still on its way, here from a stand-in for the model,
+	const summaries = (on: boolean) =>
+		evaluate(
+			`document.querySelector('#open-settings').click();
+			document.querySelector('#summaries').checked = ${on};
+			document.querySelector('#api-key').value = ${on ? "'test-key'" : "''"};
+			document.querySelector('#settings button[value=save]').click()`,
+		).then(() =>
+			until("settings close", () => evaluate("history.state.depth === 0")),
+		);
+	const second = "document.querySelectorAll('#items button.item')[1].click()";
+	const updated = async (name: string, how = {}) => {
+		const old = await evaluate("caches.keys().then(String)");
+		release(name, how);
+		await comeBack();
+		await until(
+			`${name} arrives`,
+			async () =>
+				(await evaluate("caches.keys().then(String)").catch(() => old)) !== old,
+		);
+		await Bun.sleep(1000);
+	};
+	await summaries(true);
+	await evaluate(
+		`const network = window.fetch;
+		window.fetch = (url, init) => String(url).includes("openrouter")
+			? new Promise((done) => { window.answer = () => done(Response.json({ choices: [{ message: { content: "In short." } }] })); })
+			: network(url, init);
+		${second};
+		[...document.querySelectorAll('#reader button')].find((b) => b.textContent === "Summarize").click()`,
+	);
+	await goBack();
+	await until("the list is back", () => visible("#articles"));
+	await updated("fread, fourth release");
+	check(
+		(await title()) === "fread, third release",
+		"an update waits for a summary on its way",
+	);
+	await evaluate("window.answer()");
+	await until("the summary is in", () =>
+		evaluate("document.querySelector('#status').textContent === ''"),
+	);
+	await comeBack();
+	await until(
+		"the update shows after the summary",
+		async () => (await title()) === "fread, fourth release",
+	);
+	await until("its articles show", ready);
+	await evaluate(second);
+	check(
+		(await evaluate("document.querySelector('#reader').textContent")).includes(
+			"In short.",
+		),
+		"the summary was kept",
+	);
+	await goBack();
+	await until("the list is back", () => visible("#articles"));
+	await summaries(false);
+
+	// nor a change made while an earlier one is still being saved, here to a slow database,
+	const slow = (until: string) =>
+		`{ const open = IDBFactory.prototype.open;
+		const ready = ${until};
+		IDBFactory.prototype.open = function (...args) {
+			const request = {};
+			ready.then(() => setTimeout(() => {
+				const real = open.apply(this, args);
+				real.onupgradeneeded = () => { request.result = real.result; request.onupgradeneeded?.(); };
+				real.onsuccess = () => { request.result = real.result; request.onsuccess(); };
+			}, 200));
+			return request;
+		}; }`;
+	await Bun.sleep(1000); // let the writes so far reach IndexedDB
+	await evaluate(
+		`${slow("new Promise((done) => { window.letGo = done; })")}
+		document.querySelector('#unread-only').click()`,
+	);
+	await updated("fread, fifth release");
+	await evaluate("document.querySelector('#unread-only').click(), letGo()");
+	await until(
+		"the update shows after the changes",
+		async () => (await title()) === "fread, fifth release",
+	);
+	await until("its articles show", ready);
+	check(
+		!(await evaluate("document.querySelector('#unread-only').checked")),
+		"the last change was kept",
+	);
+
+	// nor a change that couldn't be saved, here because the disk is full,
+	await evaluate(
+		`window.put = IDBObjectStore.prototype.put;
+		IDBObjectStore.prototype.put = () => { throw new DOMException("full", "QuotaExceededError"); };
+		document.querySelector('#unread-only').click()`,
+	);
+	await updated("fread, full disk release");
+	check(
+		(await title()) === "fread, fifth release",
+		"an update waits for a change that couldn't be saved",
+	);
+	await evaluate(
+		`IDBObjectStore.prototype.put = window.put;
+		document.querySelector('#unread-only').click()`,
+	);
+	await comeBack();
+	await until(
+		"the update shows once it could",
+		async () => (await title()) === "fread, full disk release",
+	);
+	await until("its articles show", ready);
+
+	// nor a file still being imported,
+	const subscriptions = () =>
+		evaluate("document.querySelectorAll('#feeds .feed').length");
+	const count = await subscriptions();
+	await evaluate(
+		`{ const file = new File(['<opml><body><outline text="Imported" xmlUrl="${feed}?imported"/></body></opml>'], "feeds.opml");
+		file.text = () => new Promise((done) => { window.readFile = async () => done(await Blob.prototype.text.call(file)); });
+		const input = document.querySelector('#import');
+		Object.defineProperty(input, "files", { value: [file] });
+		input.dispatchEvent(new Event("change")); }`,
+	);
+	await updated("fread, import release");
+	check(
+		(await title()) === "fread, full disk release",
+		"an update waits for an import",
+	);
+	await evaluate("window.readFile()");
+	await until(
+		"the import finishes",
+		async () => (await subscriptions()) === count + 1,
+	);
+	await Bun.sleep(1000); // its articles
+	await comeBack();
+	await until(
+		"the update shows after the import",
+		async () => (await title()) === "fread, import release",
+	);
+	await until("its articles show", ready);
+	check((await subscriptions()) === count + 1, "the import was kept");
+
+	// and an update that takes over while the app is still opening isn't missed.
+	const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", {
+		source: slow(`new Promise((done) => {
+			navigator.serviceWorker.addEventListener("controllerchange", done);
+			setTimeout(done, 5000);
+		})`),
+	});
+	release("fread, sixth release");
+	await send("Page.reload");
+	await until(
+		"an update during startup shows",
+		async () => (await title()) === "fread, sixth release",
+	);
+	await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+	await until("its articles show", ready);
+
+	// Not even one that takes over after the page has loaded but before the app has started.
+	await updated("fread, seventh release", { waits: true });
+	await comeBack().catch(() => {}); // the page may be on its way already
+	await until(
+		"the seventh release shows",
+		async () => (await title()) === "fread, seventh release",
+	);
+	await until("its articles show", ready);
+	await Bun.sleep(1000); // without a version, it reloads once more
+	const { promise, resolve: letGo } = Promise.withResolvers<void>();
+	hold = promise;
+	const seventh = await evaluate("caches.keys().then(String)");
+	release("fread, eighth release");
+	await evaluate("window.beforeReload = true");
+	await send("Page.reload");
+	await until("the page waits for its script", () =>
+		evaluate(
+			"!window.beforeReload && document.readyState === 'loading' && document.title",
+		).catch(() => false),
+	);
+	await evaluate(
+		"navigator.serviceWorker.getRegistration().then((r) => r.update()).then(() => {})",
+	);
+	await until("the update takes over", () =>
+		evaluate(
+			`navigator.serviceWorker.controller?.state === "activated" &&
+				caches.keys().then((keys) => keys.length === 1 && String(keys) !== ${JSON.stringify(seventh)})`,
+		),
+	);
+	check(
+		(await title()) === "fread, seventh release",
+		"the page is still the old one when the app starts",
+	);
+	letGo();
+	await until(
+		"an update from before the app started shows",
+		async () => (await title()) === "fread, eighth release",
+	);
+	await until("its articles show", ready);
+
+	// A release caught half published, with a file still from the last one, waits until it is whole.
+	const eighth = await evaluate(
+		"document.querySelector('meta[name=version]').content",
+	);
+	for (const old of ["", "index.html", "app.js", "styles.css"]) {
+		// Its own title, and so its own version, or a worker refused before would not be new.
+		const name = `fread, release with an old "${old || "./"}"`;
+		const keys = await evaluate("caches.keys().then(String)");
+		release(name, { old: [old] });
+		const end = await evaluate(
+			`navigator.serviceWorker.getRegistration().then((r) => new Promise((done) => {
+				r.addEventListener("updatefound", () => {
+					const worker = r.installing;
+					worker.addEventListener("statechange", () => {
+						if (["redundant", "activated"].includes(worker.state)) done(worker.state);
+					});
+				}, { once: true });
+				r.update().catch((error) => done(String(error)));
+				setTimeout(() => done("no answer"), 15_000);
+			}))`,
+		);
+		check(
+			end === "redundant" &&
+				(await evaluate("caches.keys().then(String)")) === keys &&
+				(await evaluate(
+					"document.querySelector('meta[name=version]').content",
+				)) === eighth,
+			`${name} changes nothing and leaves nothing behind: ${end}`,
+		);
+	}
+	release("fread, ninth release");
+	await comeBack();
+	await until(
+		"the whole release shows",
+		async () => (await title()) === "fread, ninth release",
+	);
+	await until("its articles show", ready);
+
 	const saved = await evaluate(
 		"document.querySelector('#feeds button').click(), [...document.querySelectorAll('#items .item-title')].map((n) => n.textContent)",
 	);
