@@ -100,6 +100,8 @@ async function main() {
 		}
 		if (render === latestRender) $("notes").replaceChildren(...items);
 	};
+	// Before the first fill, which can take a while: text typed during it counts too.
+	$("library-search").addEventListener("input", renderList);
 	await renderList();
 
 	$("ask-form").addEventListener("submit", async (e) => {
@@ -123,8 +125,6 @@ async function main() {
 			button.disabled = false;
 		}
 	});
-
-	$("library-search").addEventListener("input", renderList);
 
 	$("save").addEventListener("click", () => {
 		const next: Settings = {
