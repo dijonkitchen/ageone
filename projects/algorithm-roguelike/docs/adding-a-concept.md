@@ -2,6 +2,7 @@
 
 A concept is one folder under `src/concepts/` and one line in `src/concepts/index.ts`.
 The engine (`src/core/`) never changes: a test fails if it names a concept or imports one.
+
 1. Make `src/concepts/<id>/reference.ts`: the algorithm, as plain functions.
    If it gets a code-mode trial, make each function self-contained (no imports, no outside helpers), because its source also runs in the sandbox.
 2. Make `src/concepts/<id>/reference.test.ts`: unit tests of the reference.

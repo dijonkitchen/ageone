@@ -45,6 +45,7 @@ Started from the bun project template (see [Project template](../../../../docs/d
 The old repo, [dijonkitchen/simplefit](https://github.com/dijonkitchen/simplefit), was a vanilla JavaScript PWA with no build or dependencies, tested with the Node test runner.
 The rebuild keeps plain HTML, CSS, and no runtime dependencies, but writes the code in TypeScript, so it needs a build step: Bun bundles it, runs the tests, and stamps the service worker.
 The spec allows a build step if justified: typechecked formulas and data validation, the template, and the [languages decision](../../../../docs/decisions/2026-10-08-languages-for-agentic-work.md) (TypeScript for browser code) justify one small build that also fingerprints each release.
+
 - **Formulas** (`src/formulas.ts`): pure functions, each with its citation in the code and a test using the source's numbers. DOIs were checked against Crossref.
   - Max heart rate is 208 − 0.7 × age (Tanaka 2001), unless a measured max is set.
   - Zones are percentages of heart rate reserve (Karvonen 1957), using the usual 10-point bands. Zone 2 is 60–70% and Zone 4 is 80–90%.

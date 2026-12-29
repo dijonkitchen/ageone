@@ -52,6 +52,7 @@ A UI framework or a CSS build for a page with three panes and a dialog.
 
 Started from the bun project template (see [Project template](../../../../docs/decisions/2026-10-04-project-template.md)).
 The old repo, [dijonkitchen/fread](https://github.com/dijonkitchen/fread), was plain HTML, CSS, and ES modules tested with the Node test runner; the rebuild keeps plain HTML and CSS and no framework, but writes the modules in TypeScript, tested and bundled by Bun, since the template, typechecking, and the [languages decision](../../../../docs/decisions/2026-10-08-languages-for-agentic-work.md) (TypeScript stays for browser code) all point there.
+
 - **Feed and OPML parsing**: a small lenient XML parser of our own (`src/xml.ts`), not the browser's `DOMParser`, so parsing is pure and runs the same in tests and the page, and recovers from what real feeds get wrong (HTML entities, stray end tags).
   RSS 2.0, RSS 1.0 (RDF), and Atom map to one item shape in `src/feed.ts`.
 - **Sanitizing**: [DOMPurify](https://github.com/cure53/DOMPurify) (audited, widely used), with a stricter policy on top in `src/sanitize.ts`: HTML profile only (no SVG or MathML), no styles, forms, frames, media, or data attributes; links only http, https, or mailto, opening in a new tab without a referrer.

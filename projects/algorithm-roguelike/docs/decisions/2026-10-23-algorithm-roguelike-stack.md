@@ -46,6 +46,7 @@ A stack for [the spec](../../specs/SPEC-2026-09-30-algorithm-roguelike.md): a tu
 
 Started from the bun project template (see [Project template](../../../../docs/decisions/2026-10-04-project-template.md)).
 There is no old repo to restart.
+
 - **Language**: TypeScript on Bun for the engine, concepts, and page, with strict types and no UI framework.
   The engine core (`src/core/`) is plain functions over a JSON-able `State`, so tests run it without a browser.
 - **Rendering**: ASCII in a `<pre>`, one `<span>` per lit cell, colored from the Okabe-Ito palette.

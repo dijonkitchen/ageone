@@ -36,8 +36,8 @@ With an LLM player it first prints the estimated cost from the gateway's price l
 [`results/2026-12-23-llm-cheap.ndjson`](results/2026-12-23-llm-cheap.ndjson): the LLM player on the `cheap` role (GPT-6 Luna) in 10 games against each other player, 5 as each colour, for $0.18 billed.
 Every game finished; the 3 it forfeited, after three tries in a turn without a legal move (a failed model call counts as a try), count as losses.
 
-| Opponent | LLM wins | LLM forfeits | Average stones | Cost per game |
-|---|---|---|---|---|
-| random | 9 of 10 | 1 | 7 | $0.002 |
-| heuristic | 0 of 10 | 2 | 16 | $0.008 |
-| mcts | 0 of 10 | 0 | 15 | $0.008 |
+| Opponent  | LLM wins | LLM forfeits | Average stones | Cost per game |
+| --------- | -------- | ------------ | -------------- | ------------- |
+| random    | 9 of 10  | 1            | 7              | $0.002        |
+| heuristic | 0 of 10  | 2            | 16             | $0.008        |
+| mcts      | 0 of 10  | 0            | 15             | $0.008        |

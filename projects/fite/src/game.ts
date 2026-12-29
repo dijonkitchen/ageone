@@ -22,13 +22,7 @@ import {
 
 export type Mode = "tournament" | "versus";
 export type Screen =
-	| "title"
-	| "select"
-	| "vs"
-	| "fight"
-	| "result"
-	| "continue"
-	| "champion";
+	"title" | "select" | "vs" | "fight" | "result" | "continue" | "champion";
 
 export const MENU = ["1P TOURNAMENT", "2P VERSUS", "CPU"] as const;
 export const VS_FRAMES = 150;

@@ -18,6 +18,7 @@ A concept needs its prerequisites unlocked first (union-find before Kruskal, for
 ### Trials
 
 Each trial has two modes; passing either one unlocks the concept.
+
 - **Puzzle mode** (default, no coding): the player plays the algorithm by hand inside the game.
   For example, they pick which node BFS visits next, place cuts for a BSP split, or pop the right heap entry.
   The game checks each step against a reference implementation and shows where the player went wrong.

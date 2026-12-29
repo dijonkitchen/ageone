@@ -11,6 +11,7 @@ The root [`AGENTS.md`](../../AGENTS.md) applies here too; this file adds only wh
 ## Commands
 
 Run from this folder, inside the root `make shell` environment.
+
 - `make check`: lint, format check, typecheck, and tests; CI runs it whenever this folder changes.
 - `make fix`: apply lint and format fixes.
 - `bun run build`: build the game into `dist/`; serve `dist/` with any static server to play.
