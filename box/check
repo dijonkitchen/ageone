@@ -84,10 +84,10 @@ if as_user cat "$home/.pi/agent/settings.json" 2>/dev/null |
 else
   report fail "pi gateway extensions" "missing from $home/.pi/agent/settings.json; run sudo $here/bootstrap"
 fi
-if [ -f "$home/.agents/skills/first-mate/SKILL.md" ]; then
-  report ok "first mate skill" "$(readlink "$home/.agents/skills/first-mate")"
+if [ "$(readlink "$home/.agents/skills/first-mate")" = "$repo/skills/first-mate" ]; then
+  report ok "first mate skill" "$repo/skills/first-mate"
 else
-  report fail "first mate skill" "$home/.agents/skills/first-mate/SKILL.md is missing; run sudo $here/bootstrap"
+  report fail "first mate skill" "$home/.agents/skills/first-mate doesn't link to $repo/skills/first-mate; run sudo $here/bootstrap"
 fi
 
 # --- T3 Code -------------------------------------------------------------------------------------------
@@ -133,7 +133,10 @@ if ! $systemd && [ -z "$state" ]; then
   report skip tailscale "no tailscaled here"
 elif [ "$state" = Running ]; then
   report ok tailscale "$(jq -r '.Self.DNSName | rtrimstr(".")' <<<"$ts") $(tailscale ip -4 2>/dev/null | head -n 1)"
-  if tailscale serve status --json 2>/dev/null | serves_t3 "$T3_PORT"; then
+  serve=$(tailscale serve status --json 2>/dev/null)
+  if jq -e '[.AllowFunnel // {} | .[]] | any' <<<"$serve" >/dev/null 2>&1; then
+    report fail "Tailscale HTTPS" "Funnel opens the box to the internet; run: sudo tailscale funnel reset, then sudo $here/bootstrap"
+  elif serves_t3 "$T3_PORT" <<<"$serve"; then
     report ok "Tailscale HTTPS" "sends to T3 Code; pair a phone as $box_user with: t3 pair --tailscale"
   else
     report todo "Tailscale HTTPS" "turn on MagicDNS and HTTPS certificates on the tailnet, then rerun sudo $here/bootstrap"

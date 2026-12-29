@@ -5,7 +5,8 @@
 # This catches the honest mistake of running the box user's checkout. It can't stop a changed script, which would skip
 # it, so what protects root is the path it runs: always /opt/ageone.
 require_root_copy() { # <script name> <repository> <box user>
-  local path=$2 user=$3 found
+  local path user=$3 found
+  path=$(realpath "$2") # a link would otherwise hide whose folder it is
   id "$user" >/dev/null 2>&1 || return 0 # no box user yet
   # Files the user owns, since it could make them writable, then whatever it can write by any group or access list.
   found=$(find "$path" ! -type l -user "$user" -print -quit)
@@ -19,7 +20,10 @@ require_root_copy() { # <script name> <repository> <box user>
   return 1
 }
 
-# Whether `tailscale serve status --json`, on standard input, sends the tailnet's HTTPS port to T3 Code.
+# Whether `tailscale serve status --json`, on standard input, sends the tailnet's HTTPS port to T3 Code, and only the
+# tailnet's: Funnel would open it to the internet.
 serves_t3() { # <port>
-  jq -e --arg to "http://127.0.0.1:$1" '.Web // {} | to_entries | any((.key | endswith(":443")) and .value.Handlers["/"].Proxy == $to)' >/dev/null 2>&1
+  jq -e --arg to "http://127.0.0.1:$1" '
+    .TCP["443"].HTTPS == true and ([.AllowFunnel // {} | .[]] | any | not) and
+    (.Web // {} | to_entries | any((.key | endswith(":443")) and .value.Handlers["/"].Proxy == $to))' >/dev/null 2>&1
 }

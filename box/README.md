@@ -87,6 +87,7 @@ About 30 minutes of your time, most of it waiting on step 4.
    Quote a value that contains spaces or `#`.
    T3 Code's secret cards in Settings work too; keys never go in this repository or in `bootstrap`.
 6. **Phone.** Still as `agent`, run `t3 pair --tailscale`: it prints a QR code and a `https://<box>.<tailnet>.ts.net` link.
+   If it asks you to make `agent` Tailscale's operator, don't, because an operator can become root: run `t3 pair` instead, and open its link on the phone with `http://127.0.0.1:3773` replaced by that `https://` address.
    On the phone, install Tailscale and the T3 Code app ([App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824), [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code)), join the tailnet, and scan the code.
    In the app's Settings, Providers, turn on Pi for the box and refresh it.
    Optionally turn off Send crash reports in Settings, About, Diagnostics.
@@ -130,6 +131,7 @@ Read what changed before root runs it, since the box's own token can change `mai
 sudo git -C /opt/ageone fetch
 sudo git -C /opt/ageone diff HEAD origin/main -- box harness skills/first-mate Makefile
 sudo git -C /opt/ageone merge --ff-only origin/main
+sudo -iu agent git -C code/ageone pull --ff-only   # the environment that make builds for agents
 sudo /opt/ageone/box/bootstrap
 ```
 
@@ -151,6 +153,7 @@ To move a pin, edit `box/versions` (with the new checksums) or `harnesses` in `h
 - T3 Code ignores pull request comments from the box's own GitHub account, so with your own token your review comments don't wake the first mate; failed checks and conflicts still do.
   A machine account or a GitHub App would fix that later.
 - `gateway-only.ts` stops a project from picking another provider by mistake. An agent set on it could still call one with `curl`, so put no other provider's key on the box.
+- Only pi is set up for the gateway. A harness added with `--with`, such as Claude Code, talks to its own vendor with its own sign-in and none of the gateway's zero data retention.
 - The first mate watches public pull requests only on GitHub, because it has no way to lock a conversation on Forgejo or Codeberg.
 - Locking keeps strangers out of a pull request, not other text: check logs, bot reviews, web pages, and dependencies can still carry instructions, which only the first mate's and workers' prompts guard against.
 - `box/test` has no systemd, so the service, linger, and tailscaled run only on a real VM.

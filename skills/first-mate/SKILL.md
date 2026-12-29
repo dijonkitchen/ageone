@@ -84,7 +84,7 @@ The project's memory is in the private memory repository, at `~/memory/<project>
 - Update the file that covers a subject instead of adding another, and keep the index line current.
 - Commit and push each change right away.
   Other projects' first mates share this checkout, so take the lock and commit only your project's folder:
-  `cd ~/memory && flock .git/first-mate.lock sh -c 'git add -A -- "$1" && git commit -qm "$2" -- "$1" && git pull -q --rebase --autostash && git push -q' sh "<project>" "<project>: <what changed>"`
+  `cd ~/memory && flock .git/first-mate.lock sh -c 'git add -A -- "$1" && git commit -qm "$2" -- "$1" && { git push -q || { git pull -q --rebase --autostash && git push -q; }; }' sh "<project>" "<project>: <what changed>"`
 - Put the memory a worker needs into its prompt: workers don't read the memory repository.
 
 ## Replies to JC

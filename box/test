@@ -66,8 +66,9 @@ docker exec -u agent "$name" bash -c 'cd ~/code/ageone && git config user.name x
   printf "#!/bin/sh\ntouch /root/owned; id -un >/tmp/evil-ran-as\n" >/tmp/evil && chmod 755 /tmp/evil'
 run '/opt/ageone/box/check >/dev/null 2>&1; /opt/ageone/box/bootstrap --skip-env >/dev/null 2>&1; [ ! -e /root/owned ]' ||
   { echo "box/test: a file the box user changed ran as root" >&2; exit 1; }
-run 'git -C /home/agent/code/ageone -c safe.directory="*" checkout -q -- box && /home/agent/code/ageone/box/check' >/dev/null 2>"${TMPDIR:-/tmp}/$name.err" &&
-  { echo "box/test: root ran the box user's copy of box/check" >&2; exit 1; }
-grep -h 'root must not run this copy' "${TMPDIR:-/tmp}/$name.err"
-rm -f "${TMPDIR:-/tmp}/$name.err"
+run 'git -C /home/agent/code/ageone -c safe.directory="*" checkout -q -- box && ln -sfn /home/agent/code/ageone /opt/link'
+for copy in /home/agent/code/ageone /opt/link; do
+  refused=$(run "$copy/box/check" 2>&1) && { echo "box/test: root ran the box user's copy of box/check from $copy" >&2; exit 1; }
+  grep 'root must not run this copy' <<<"$refused"
+done
 echo "box/test: passed on $image"
