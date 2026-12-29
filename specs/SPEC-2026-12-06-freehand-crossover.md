@@ -35,7 +35,7 @@ Freehand didn't get `AGENTS.md` in its first message in these runs (most runs op
 ### Cost
 
 - `cost_usd` is Freehand's own estimate with `pricing_per_token` set from the gateway's list price for the model (input, cache read, cache write, output; prompt-length tiers above 272,000 tokens don't arise in our cases), plus Vercel's team-wide zero data retention fee per model call ($0.10 per 1,000 requests), with `cost_source` `list+zdr`.
-  Without it the adapter uses Freehand's own price table and records no cost for a model missing there (before 0.1.6 it priced every model at $10 / $1 / $50 per million tokens, GPT-6-astra's old list price).
+  Without it the adapter prices every model at $10 / $1 / $50 per million tokens, GPT-6-astra's old list price.
 - Every Freehand job's recorded total is checked against the drop in Vercel's `/v1/credits` balance while nothing else runs, and must match within 2%.
   In the scratch run of 2026-12-06 it matched within 0.2% ($0.0722 recorded, $0.0721 dropped, two runs on Terra).
 - A billed lookup by generation ID replaces this once Freehand records response IDs; its journal and call trace keep none today.
