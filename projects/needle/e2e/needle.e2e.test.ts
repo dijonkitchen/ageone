@@ -77,6 +77,85 @@ test("M1: the app shell installs offline", async () => {
 	expect(manifest.display).toBe("standalone");
 });
 
+// Chrome and Safari decide by themselves whether to keep a site's storage, and Firefox asks, so each answer is played here.
+for (const keeps of [true, false])
+	test(`saving a note asks the browser to keep it, and ${keeps ? "it does" : "warns when it won't"}`, async () => {
+		await fresh();
+		await context.addInitScript((keeps) => {
+			let kept = false;
+			StorageManager.prototype.persisted = async () => kept;
+			StorageManager.prototype.persist = async () => {
+				kept = keeps;
+				return kept;
+			};
+		}, keeps);
+		await page.reload();
+		await page.waitForSelector("#notes", { state: "attached" });
+		const risk = page.locator("#at-risk");
+		expect(await risk.isVisible()).toBe(false); // nothing to lose yet
+		await askQuestion("Will this note stay?");
+		await risk.waitFor({ state: keeps ? "hidden" : "visible" });
+		expect(await page.evaluate(() => navigator.storage.persisted())).toBe(
+			keeps,
+		);
+	});
+
+test("a slow check from before the browser agreed doesn't bring the warning back", async () => {
+	await fresh();
+	await askQuestion("A first note");
+	await context.addInitScript(() => {
+		const tab = window as unknown as { release: () => void };
+		const slow = new Promise<void>((resolve) => {
+			tab.release = resolve;
+		});
+		let kept = false;
+		let checks = 0;
+		StorageManager.prototype.persisted = async () => {
+			const answer = kept;
+			if (!checks++) await slow;
+			return answer;
+		};
+		StorageManager.prototype.persist = async () => {
+			kept = true;
+			return true;
+		};
+	});
+	await page.reload();
+	await page.waitForSelector("#notes li");
+	await askQuestion("A second note");
+	await page.evaluate(() =>
+		(window as unknown as { release: () => void }).release(),
+	);
+	await page.waitForTimeout(500);
+	expect(await page.locator("#at-risk").isVisible()).toBe(false);
+});
+
+test("a browser that can't say whether it keeps notes still answers, and warns", async () => {
+	await fresh();
+	await context.addInitScript(() => {
+		const storage = StorageManager.prototype as Partial<StorageManager>;
+		delete storage.persisted;
+		delete storage.persist;
+	});
+	await page.reload();
+	await page.waitForSelector("#notes", { state: "attached" });
+	await askQuestion("Does this still work?");
+	await page.waitForSelector("#at-risk:visible");
+	expect(await page.locator("#notes li").count()).toBe(1);
+});
+
+test("notes the browser may clear are pointed out when the app opens", async () => {
+	await fresh();
+	await context.addInitScript(() => {
+		StorageManager.prototype.persisted = async () => false;
+		StorageManager.prototype.persist = async () => false;
+	});
+	await askQuestion("Still here?");
+	await page.reload();
+	await page.waitForSelector("#at-risk:visible");
+	expect(await page.textContent("#at-risk")).toContain("Export");
+});
+
 test("M2: the model is picked by role and gets fenced, untrusted sources", async () => {
 	await fresh();
 	let request:

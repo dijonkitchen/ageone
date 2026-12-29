@@ -8,6 +8,7 @@ import * as store from "./store";
 import { ROLES, summarize } from "./summarize";
 
 const DB = "fread";
+const RELOADED = "fread.reloaded"; // the version this tab last reloaded for
 let state = store.emptyState();
 /** What is on screen: a feed's articles (or all), and at most an open article, the phone menu, and settings on top. */
 interface View {
@@ -42,20 +43,34 @@ async function load(): Promise<store.State> {
 	});
 }
 
+async function write(json: string): Promise<void> {
+	const db = await idb();
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction("kv", "readwrite");
+		tx.objectStore("kv").put(json, "state");
+		tx.oncomplete = () => resolve();
+		tx.onabort = () => reject(tx.error); // any failure ends here, such as a full disk
+	});
+}
+
+/** Work whose result isn't in the state yet: a summary on its way, which is paid for, or a file being imported. */
+let working = 0;
+
 let saving: Promise<void> = Promise.resolve();
+/** Whether the last write worked. Each one holds the whole state, so a later one makes up for a failure. */
+let saved = true;
 function save(): void {
 	const json = store.serialize(state);
-	saving = saving.then(
-		async () =>
-			new Promise<void>((resolve) => {
-				idb().then((db) => {
-					const tx = db.transaction("kv", "readwrite");
-					tx.objectStore("kv").put(json, "state");
-					tx.oncomplete = () => resolve();
-					tx.onerror = () => resolve();
-				});
-			}),
-	);
+	saving = saving
+		.then(() => write(json))
+		.then(
+			() => {
+				saved = true;
+			},
+			() => {
+				saved = false;
+			},
+		);
 }
 
 function update(next: store.State): void {
@@ -67,7 +82,7 @@ function update(next: store.State): void {
 
 // DOM helpers
 
-const $ = <T extends HTMLElement>(selector: string) =>
+const $ = <T extends HTMLElement | null = HTMLElement>(selector: string) =>
 	document.querySelector(selector) as T;
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -465,6 +480,7 @@ async function summarizeItem(
 	}
 	button.disabled = true;
 	status("Summarizing…");
+	working++;
 	try {
 		const text = await summarize(item, role, apiKey);
 		update(
@@ -478,6 +494,8 @@ async function summarizeItem(
 	} catch (error) {
 		status(`Summary failed: ${(error as Error).message}`);
 		button.disabled = false;
+	} finally {
+		working--;
 	}
 }
 
@@ -575,6 +593,7 @@ function wire(): void {
 	$("#import").addEventListener("change", async (event) => {
 		const file = (event.target as HTMLInputElement).files?.[0];
 		if (!file) return;
+		working++;
 		try {
 			const subs = parseOpml(await file.text());
 			update(store.addFeeds(state, subs));
@@ -583,6 +602,8 @@ function wire(): void {
 			await refresh(subs.map((s) => s.url));
 		} catch (error) {
 			status(`Import failed: ${(error as Error).message}`);
+		} finally {
+			working--;
 		}
 	});
 	$("#export").addEventListener("click", () => {
@@ -654,15 +675,61 @@ function readSettings(): void {
 	});
 }
 
+/**
+ * Show a new version as soon as its worker takes over, even if that was before this script ran: the worker says which
+ * version it is, and the page has its own in its HTML. An app left open looks for one whenever it comes back into view.
+ * Only a list at its top is reloaded, where nothing is lost: an article being read stays, and the update waits.
+ */
+function followUpdates(): void {
+	if (!("serviceWorker" in navigator)) return;
+	const worker = navigator.serviceWorker;
+	// None on a page from before there was one, which this script can meet when its worker takes over mid-load.
+	const own = $<HTMLMetaElement | null>('meta[name="version"]')?.content;
+	let newer: string | null = null;
+	const askVersion = () => worker.controller?.postMessage("version");
+	const reload = async () => {
+		// Until nothing more was queued while waiting.
+		let last: Promise<void>;
+		do {
+			last = saving;
+			await last;
+		} while (last !== saving);
+		const busy =
+			!saved ||
+			current.item ||
+			current.menu ||
+			current.settings ||
+			working ||
+			$("#articles").scrollTop > 0 ||
+			($("#add-url") as HTMLInputElement).value;
+		// Once for each version, so a page that still differs, such as one read past a lost cache, can't reload for ever.
+		if (!newer || busy || sessionStorage.getItem(RELOADED) === newer) return;
+		sessionStorage.setItem(RELOADED, newer);
+		location.reload();
+	};
+	worker.addEventListener("message", (event) => {
+		const { version } = event.data;
+		newer = version === own ? null : version;
+		reload();
+	});
+	worker.addEventListener("controllerchange", askVersion);
+	askVersion();
+	const registering = worker.register("sw.js").catch(() => undefined);
+	document.addEventListener("visibilitychange", async () => {
+		if (document.visibilityState !== "visible") return;
+		askVersion();
+		(await registering)?.update().catch(() => {}); // offline, for one
+	});
+}
+
 async function main(): Promise<void> {
-	wire();
+	followUpdates(); // before the first wait, so no takeover is missed
 	state = await load();
+	wire(); // after it, or loading would undo a change made meanwhile
 	// A reload keeps the browser's history, so come back to what was open.
 	place = entry()?.place ?? null;
 	replace(entry() ?? LIST);
 	render();
-	if ("serviceWorker" in navigator)
-		navigator.serviceWorker.register("sw.js").catch(() => {});
 	await refresh();
 }
 
