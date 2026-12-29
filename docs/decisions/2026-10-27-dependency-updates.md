@@ -10,6 +10,8 @@
 
 2026-12-29: Amended by Claude: group minor and patch security fixes for Python.
 
+2026-12-29: Amended by Claude: Freehand gets its own pull request.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -53,6 +55,8 @@ Use Dependabot, configured in [`.github/dependabot.yml`](../../.github/dependabo
 - Python security fixes that are minor or patch updates are grouped too; without that, each package in each folder gets its own pull request (18 opened from 2026-12-22 to 2026-12-27).
   A major version that fixes a security problem still gets its own, because it waits for a look at its release notes.
   The cost: one grouped fix that fails the checks holds back the others in its group.
+- Freehand, an eval harness, is left out of the Python groups, so it gets its own pull request.
+  `harness/models.json` pins it too, which Dependabot can't change, and a new version can change what the model sees, so each one needs a look ([when to rerun](../../experiments/freehand-crossover/README.md#when-to-rerun)).
 - The config lists each folder by name, so a new project's or skill's pull request adds its own.
 - The project template (`projects/_template/`) is left out: it has no lock files and its `package.json` name is a placeholder.
 - Nix and devenv inputs are left out: Dependabot updates `flake.lock` ([since April 2026](https://github.blog/changelog/2026-04-07-dependabot-version-updates-now-support-the-nix-ecosystem/)), but not the `devenv.lock` this repo uses.
