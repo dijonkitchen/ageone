@@ -281,6 +281,41 @@ test("the library keeps to the search field after a note is saved", async () => 
 	]);
 });
 
+for (const reading of ["index.json", ".md"])
+	test(`text typed in the search field while the app opens and reads ${reading} filters the list`, async () => {
+		await fresh();
+		await askQuestion("tardigrade survival");
+		await askQuestion("rust ownership");
+		// Hold that read, so the app is still opening when the search is typed.
+		await context.addInitScript((reading) => {
+			const tab = window as unknown as { release: () => void; held: boolean };
+			const release = new Promise<void>((resolve) => {
+				tab.release = resolve;
+			});
+			const files = FileSystemFileHandle.prototype;
+			const getFile = files.getFile;
+			files.getFile = async function () {
+				if (this.name.endsWith(reading)) {
+					tab.held = true;
+					await release;
+				}
+				return getFile.call(this);
+			};
+		}, reading);
+		await page.reload();
+		await page.waitForFunction(
+			() => (window as unknown as { held: boolean }).held,
+		);
+		await page.fill("#library-search", "rust");
+		await page.evaluate(() =>
+			(window as unknown as { release: () => void }).release(),
+		);
+		await page.waitForFunction(() => {
+			const notes = document.querySelectorAll("#notes li");
+			return notes.length === 1 && notes[0]?.textContent === "rust ownership";
+		});
+	});
+
 test("a slow search never adds to the results of a newer one", async () => {
 	await fresh();
 	await askQuestion("tardigrade survival");

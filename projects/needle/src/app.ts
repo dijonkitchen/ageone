@@ -100,6 +100,8 @@ async function main() {
 		}
 		if (render === latestRender) $("notes").replaceChildren(...items);
 	};
+	// Before the first fill, which can take a while: text typed during it counts too.
+	$("library-search").addEventListener("input", renderList);
 	await renderList();
 
 	// A device short on space may clear this page's storage, notes included, unless the browser agreed to keep it.
@@ -151,8 +153,6 @@ async function main() {
 			button.disabled = false;
 		}
 	});
-
-	$("library-search").addEventListener("input", renderList);
 
 	$("save").addEventListener("click", () => {
 		const next: Settings = {
