@@ -19,8 +19,12 @@ updates:
     directories:
       - /evals/harbor
       - /evals/mlflow
+      - /projects/llm-from-scratch
       - /projects/mle-lab
+      - /projects/og-trail
+      - /projects/place-outcomes
       - /projects/stock-screener
+      - /skills/prompt-injection-prevention
     schedule:
       interval: weekly
       day: monday
@@ -29,4 +33,25 @@ updates:
       include: scope
     groups:
       python-minor-and-patch:
+        update-types: [minor, patch]
+
+  # GitHub sends no security updates for Bun, so these weekly version updates are the only ones.
+  - package-ecosystem: bun
+    directories:
+      - /projects/algorithm-roguelike
+      - /projects/anatomy-viewer
+      - /projects/connect6
+      - /projects/fite
+      - /projects/fread
+      - /projects/needle
+      - /projects/simplefit
+      - /projects/tile-laying-game
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      bun-minor-and-patch:
         update-types: [minor, patch]
