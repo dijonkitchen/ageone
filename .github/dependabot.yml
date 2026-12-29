@@ -32,11 +32,14 @@ updates:
       prefix: chore
       include: scope
     groups:
+      # Freehand gets its own pull request: harness/models.json pins it too, so its checks fail until that is changed.
       python-minor-and-patch:
+        exclude-patterns: [freehand-ai]
         update-types: [minor, patch]
       # Major security fixes stay on their own, so one breaking change doesn't hold back the rest.
       python-security-minor-and-patch:
         applies-to: security-updates
+        exclude-patterns: [freehand-ai]
         update-types: [minor, patch]
 
   # GitHub sends no security updates for Bun, so these weekly version updates are the only ones.

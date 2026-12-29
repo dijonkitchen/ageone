@@ -329,8 +329,8 @@ export function harborAgent(harness, model, config, caseDef, env = process.env, 
   if (harness === "freehand") {
     // Freehand's own adapter (with the shim in evals/harbor/agents), on the gateway's Responses API. It drops the
     // text before the first "/" of the model name, hence the "ageone/" prefix. Its cost is its own estimate, so it
-    // gets the gateway's list price for the model (it would otherwise price every model as GPT-6-astra); network
-    // errors end the run after its retries instead of waiting out Harbor's timeout.
+    // gets the gateway's list price for the model (it would otherwise use its own price table, and record no cost for
+    // a model missing there); network errors end the run after its retries instead of waiting out Harbor's timeout.
     const gw = model.gateway && config.gateways[model.gateway];
     if (!gw) throw new Error(`--harness freehand runs on a gateway route, not ${model.full}`);
     if (isOpenWeight(config, model)) throw new Error(`--harness freehand can't send the open-weight host allowlist, so it doesn't run ${model.full}`);
