@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
+import pickle
 import socket
+import sqlite3
 import subprocess
 import sys
 import urllib.request
@@ -74,6 +77,48 @@ def test_only_broker_is_the_paper_broker() -> None:
     for path in PACKAGE.rglob("*.py"):
         for name in imports_of(path):
             assert name.split(".")[0] not in sdks, f"{path.name} imports broker SDK {name}"
+
+
+class Planted:
+    """Unpickling this creates a file, as an attacker's version would run a command."""
+
+    def __init__(self, ran: Path) -> None:
+        self.ran = ran
+
+    def __reduce__(self):
+        return open, (str(self.ran), "w")
+
+
+def plant(cache: Path, key: str, ran: Path) -> None:
+    """Write `Planted` as `key` in every shard of a diskcache FanoutCache, in the format diskcache 5.6.4 reads."""
+    for shard in range(8):
+        (cache / f"{shard:03}").mkdir(parents=True)
+        con = sqlite3.connect(cache / f"{shard:03}" / "cache.db")
+        con.execute(
+            "create table Cache (rowid integer primary key, key blob, raw integer, store_time real, expire_time real, "
+            "access_time real, access_count integer default 0, tag blob, size integer default 0, mode integer default 0, "
+            "filename text, value blob)"
+        )
+        con.execute(
+            "insert into Cache (key, raw, store_time, access_time, mode, value) values (?, 1, 0, 0, 4, ?)",
+            (key, pickle.dumps(Planted(ran))),
+        )
+        con.commit()
+        con.close()
+
+
+@pytest.mark.criteria("SAFE-2")
+def test_a_planted_cache_file_cannot_run_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from openbb_sec.utils import cache
+
+    ran = tmp_path / "ran"
+    plant(tmp_path / "sec", "GET https://www.sec.gov/x", ran)
+    monkeypatch.setenv("OPENBB_SEC_CACHE_DIR", str(tmp_path / "sec"))
+    monkeypatch.setattr(cache, "_cache", None)
+    assert cache._cache_get("GET https://www.sec.gov/x") is None
+    assert not ran.exists(), "a cached pickle ran"
+    # Back in the lock file? See exclude-dependencies in pyproject.toml.
+    assert importlib.util.find_spec("diskcache") is None
 
 
 @pytest.mark.criteria("DATA-1")

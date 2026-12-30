@@ -13,6 +13,7 @@ Each has an ID; every test that checks one says so with `@pytest.mark.criteria("
 ## Safety
 
 - **SAFE-1**: no code path can place a live order: the only `Broker` in the package is `PaperBroker`, and nothing imports a broker SDK.
+- **SAFE-2**: code hidden in a cache file can't run: `diskcache`, which runs it on read, is not installed, and OpenBB's SEC cache reads nothing without it.
 
 ## Screening
 
