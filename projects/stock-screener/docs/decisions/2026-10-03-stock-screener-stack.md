@@ -14,6 +14,8 @@
 
 2026-12-26: Amended by Claude, at JC's request: roi's backtests, valuation, options, and research join this project ([decision](2026-12-26-combine-roi.md)); the price history keeps open, high, low, and volume; two gap fixes for revenue and current debt.
 
+2026-12-30: Amended by Claude, at JC's request: leave diskcache out of the install, because it runs code hidden in its cache files.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -68,6 +70,9 @@ A distributed or hosted data stack (warehouses, queues, cloud databases) for dat
 - **OpenBB**: `openbb-sec==2.0.0` and `openbb-core==2.0.1`, pinned in `pyproject.toml`.
   We call its `resolve_company_facts` on Company Facts responses we fetch ourselves, so the SEC client (User-Agent, rate limit, backoff) and the change check stay ours.
   A test compares its output on a recorded real filer with a recording, so an upgrade that changes numbers fails until reviewed.
+- **No diskcache**: `exclude-dependencies` in `pyproject.toml` keeps out the library behind openbb-sec's download cache, which runs any code hidden in its cache files ([CVE-2025-69872](https://github.com/advisories/GHSA-w8v5-vhqr-4h9v), with no fixed version; 5.6.4 changes only the version number).
+  We never use that cache, and openbb-sec's cached functions download each time without it.
+  Remove the exclusion if diskcache stops using pickle and the screener needs those functions.
 - **Storage format**: one DuckDB file (`screener.duckdb`, git-ignored) with tables `companies`, `line_items` (OpenBB's standardized annual line items plus gap fills, each with its source), `filings` (the filing behind each fiscal year), `split_facts`, `splits`, `metric_values` (one row per company, year, and metric), `stats` (per window, metric, and stat), and `gaps`.
   When a total revenue contradicts its own income statement, the contract revenue that fits replaces it, and `line_items` says so in its source.
   Raw Company Facts responses are not kept; `rebuild` recomputes metrics from `line_items`.
