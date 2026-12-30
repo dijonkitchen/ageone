@@ -3,14 +3,14 @@ name = "place-outcomes"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "duckdb>=1.5",
-    "mlflow>=3.18.0",
-    "pandas>=3.1.0",
-    "scikit-learn>=1.9",
+    "duckdb>=2.0.1",
+    "mlflow>=3.19.0",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.10.0",
 ]
 
 [dependency-groups]
-dev = ["mypy>=2.4", "pandas-stubs>=3.1.0.261029", "pytest>=9.1", "ruff>=0.16"]
+dev = ["mypy>=2.5.0", "pandas-stubs>=3.1.2.261202", "pytest>=9.1", "ruff>=0.17.8"]
 
 [project.scripts]
 places = "place_outcomes.cli:main"
