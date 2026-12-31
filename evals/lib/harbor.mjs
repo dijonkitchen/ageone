@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { ROOT, claudeCodeEnv, isOpenWeight } from "../../harness/config.mjs";
+import { ROOT, claudeCodeEnv, isOpenWeight, splitEffort } from "../../harness/config.mjs";
 import { billedCost, claudeCodeOutcome, listPrices, piAgentFiles, piEvents, piOutcome } from "./adapters.mjs";
 import { git, sandboxFiles } from "./sandbox.mjs";
 
@@ -94,7 +94,7 @@ function baseImage(config, net) {
   const dir = join(HARBOR_DIR, "image");
   const dockerfile = readFileSync(join(dir, "Dockerfile"), "utf8");
   const packages = Object.values(config.harnesses).filter((h) => h.package).map((h) => `${h.package}@${h.version}`).sort();
-  const args = { NODE_IMAGE, HARNESS_PACKAGES: packages.join(" ") };
+  const args = { NODE_IMAGE, HARNESS_PACKAGES: packages.join(" "), NPM_BEFORE: config.npmBefore };
   const tag = `ageone-evals-base:${digest(dockerfile, JSON.stringify(args))}`;
   const ctx = freshDir(join(BUILD_DIR, "context", "base"));
   writeFileSync(join(ctx, "Dockerfile"), dockerfile);
@@ -188,6 +188,15 @@ RUN --mount=type=bind,source=case,target=/tmp/ageone/case --mount=type=bind,sour
   return buildImage(tag, ctx, { args: { SNAPSHOT: snapshot, EVAL_TODAY: today }, net });
 }
 
+// The commit the agent starts from, read from the image before any agent runs, so grading never asks the agent's own
+// history where it began (evals/lib/check.sh).
+export function startCommit(image) {
+  const r = docker(["run", "--rm", "--network", "none", "--entrypoint", "git", image, "-C", "/app", "rev-parse", "HEAD"]);
+  const sha = r.stdout?.trim();
+  if (r.status !== 0 || !/^[0-9a-f]{40}$/.test(sha)) throw new Error(`can't read the starting commit of ${image}: ${r.stderr || r.stdout}`);
+  return sha;
+}
+
 // ---- Tasks ----
 
 const toml = (v) => (typeof v === "string" ? JSON.stringify(v) : String(v));
@@ -203,11 +212,12 @@ cd /app
 `;
 }
 
-const TEST_SH = (today) => `#!/bin/bash
+const TEST_SH = (today, start) => `#!/bin/bash
 # Written by evals/run (evals/lib/harbor.mjs): grades the agent's work in /app with the case's check.sh and writes
 # Harbor's reward, 1 for a pass (exit 0) and 0 for a failure, keeping the grader's output for the results line.
 set -u
-${scriptPrelude("/tests", today)}export EVAL_OUTPUT="$(mktemp)"
+${scriptPrelude("/tests", today)}export EVAL_START=${start}
+export EVAL_OUTPUT="$(mktemp)"
 node /tests/lib/final-message.mjs /logs/agent/trajectory.json > "$EVAL_OUTPUT" 2>/dev/null || true
 if timeout ${GRADER_TIMEOUT_SEC} bash "$CASE_DIR/check.sh" > /logs/verifier/grader.txt 2>&1; then echo 1; else echo 0; fi > /logs/verifier/reward.txt
 `;
@@ -233,7 +243,7 @@ function link(from, to) {
   }
 }
 
-export function writeTask(dir, { caseDef, image, today, repoTar, solution, env }) {
+export function writeTask(dir, { caseDef, image, start, today, repoTar, solution, env }) {
   mkdirSync(join(dir, "tests", "lib"), { recursive: true });
   const envLines = Object.entries(env).map(([k, v]) => `${k} = ${toml(v)}`).join("\n");
   writeFileSync(join(dir, "task.toml"), `# Written by evals/run from ${relative(ROOT, caseDef.dir)}; see evals/lib/harbor.mjs.
@@ -254,7 +264,7 @@ workdir = "/app"
 ${envLines}
 `);
   writeFileSync(join(dir, "instruction.md"), caseDef.prompt);
-  writeFileSync(join(dir, "tests", "test.sh"), TEST_SH(today), { mode: 0o755 });
+  writeFileSync(join(dir, "tests", "test.sh"), TEST_SH(today, start), { mode: 0o755 });
   cpSync(caseDef.dir, join(dir, "tests", "case"), { recursive: true });
   cpSync(join(ROOT, "evals", "lib", "check.sh"), join(dir, "tests", "lib", "check.sh"));
   writeFileSync(join(dir, "tests", "lib", "final-message.mjs"), FINAL_MESSAGE);
@@ -276,13 +286,6 @@ const SEARCH_KEYS = ["EXA_API_KEY", "PARALLEL_API_KEY", "BRAVE_API_KEY", "TAVILY
 
 // Python Harbor agents (a pin with `pypi` and `agent`) are imported from here, beside the ones the uv project installs.
 export const AGENTS_DIR = join(HARBOR_DIR, "agents");
-
-// A model ID can carry its effort as pi takes it, "openai/gpt-6-luna:high"; other harnesses get the two apart.
-// A role's own effort (harness/models.json `effort`) wins.
-export function splitEffort(model) {
-  const m = model.id.match(/^(.+):(off|none|minimal|low|medium|high|xhigh|max)$/);
-  return { id: m ? m[1] : model.id, effort: model.effort ?? m?.[2] ?? null };
-}
 
 // Runs whose agents differ (Claude Code takes its turn limit as an option) go in separate Harbor jobs.
 // `prices` is the gateway's list price for the model ({ input, output, cacheRead, cacheWrite } per token), which
@@ -311,21 +314,23 @@ export function harborAgent(harness, model, config, caseDef, env = process.env, 
     // key go through Harbor's own --base-url and --api-key-name: Harbor sets Claude Code's credentials itself, and an
     // ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN passed as an agent variable is replaced by what it resolved (a run
     // through a gateway then says "Not logged in"). The key, named ANTHROPIC_AUTH_TOKEN, goes as a bearer token.
-    const pins = Object.fromEntries(["CLAUDE_CODE_SUBAGENT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"].map((k) => [k, model.id]));
+    // Claude Code takes effort as its own setting, so a ":xhigh" suffix comes off the model name.
+    const { id, effort } = splitEffort(model);
+    const pins = Object.fromEntries(["CLAUDE_CODE_SUBAGENT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"].map((k) => [k, id]));
     const { ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_AUTH_TOKEN: _token, ANTHROPIC_API_KEY: _apiKey, ...routeEnv } = route;
     const viaGateway = baseUrl && model.keyEnv;
     const auth = viaGateway ? { ANTHROPIC_AUTH_TOKEN: `\${${model.keyEnv}}` } : {};
     const kwargs = { version: pin.version, skip_install: true, max_turns: caseDef.maxTurns };
-    if (model.effort) kwargs.reasoning_effort = model.effort;
+    if (effort) kwargs.reasoning_effort = effort;
     const routeFlags = viaGateway ? ["--base-url", baseUrl, "--api-key-name", "ANTHROPIC_AUTH_TOKEN"] : [];
     const { [model.keyEnv]: _gatewayKey, ...otherRefs } = viaGateway ? refs : {};
-    return { agent: "claude-code", model: model.id, flags: [...flags, ...routeFlags], kwargs, env: { ...(viaGateway ? otherRefs : refs), ...auth, ...routeEnv, ...pins } };
+    return { agent: "claude-code", model: id, flags: [...flags, ...routeFlags], kwargs, env: { ...(viaGateway ? otherRefs : refs), ...auth, ...routeEnv, ...pins } };
   }
   if (harness === "freehand") {
     // Freehand's own adapter (with the shim in evals/harbor/agents), on the gateway's Responses API. It drops the
     // text before the first "/" of the model name, hence the "ageone/" prefix. Its cost is its own estimate, so it
-    // gets the gateway's list price for the model (it would otherwise price every model as GPT-6-astra); network
-    // errors end the run after its retries instead of waiting out Harbor's timeout.
+    // gets the gateway's list price for the model (it would otherwise use its own price table, and record no cost for
+    // a model missing there); network errors end the run after its retries instead of waiting out Harbor's timeout.
     const gw = model.gateway && config.gateways[model.gateway];
     if (!gw) throw new Error(`--harness freehand runs on a gateway route, not ${model.full}`);
     if (isOpenWeight(config, model)) throw new Error(`--harness freehand can't send the open-weight host allowlist, so it doesn't run ${model.full}`);
@@ -380,10 +385,14 @@ export function prepare({ config, runs, solution, today, net, runId, extraEnv = 
   const images = new Map();
   for (const run of runs) {
     const { caseDef, rep } = run;
-    if (!images.has(caseDef.id)) images.set(caseDef.id, caseImage(snap.tag, caseDef, today, net));
+    if (!images.has(caseDef.id)) {
+      const tag = caseImage(snap.tag, caseDef, today, net);
+      images.set(caseDef.id, { tag, start: startCommit(tag) });
+    }
+    const { tag: image, start } = images.get(caseDef.id);
     run.task = `${caseDef.id}-r${rep}`;
     writeTask(join(tasksDir, run.task), {
-      caseDef, image: images.get(caseDef.id), today, repoTar: snap.tar, solution,
+      caseDef, image, start, today, repoTar: snap.tar, solution,
       env: { EVALS_MAX_TURNS: String(caseDef.maxTurns), ...extraEnv(run) },
     });
   }

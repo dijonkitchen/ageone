@@ -1,0 +1,15 @@
+{
+	"name": "needle",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.12",
+		"@types/bun": "^1.5.0",
+		"playwright-core": "^1.66.1",
+		"typescript": "^7.1.2"
+	},
+	"scripts": {
+		"build": "bun build.ts",
+		"e2e": "bun build.ts && bun test e2e"
+	}
+}

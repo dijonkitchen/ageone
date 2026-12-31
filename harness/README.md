@@ -10,7 +10,7 @@ How agentic work in this repo reaches a model, as decided in [Vendor-Neutral AI 
     On Vercel, pi's provider is set to adaptive thinking so it sends that effort by name; otherwise it sends models outside its own list (every GPT model) a thinking budget, which Vercel runs at medium effort on OpenAI models whatever the budget. `xhigh` and `max` still reach those models as `high`.
   - `openWeightModels` lists the models that may run only on the US and EU host allowlist.
   - `gateways` holds everything specific to each gateway: pi's provider name, the key's environment variable, its OpenAI-compatible and Claude Code URLs, its price list, its privacy settings and their fee per request (`zdrRequestFee`, Vercel's $0.10 per 1,000 requests for team-wide zero data retention), its names for the allowlisted hosts, and `modelIds` where it names a model differently.
-  - `harnesses` pins each harness's version.
+  - `harnesses` pins each harness's version, and `npmBefore` pins everything the npm ones depend on: npm resolves them as of that date.
 - [`gateway-options.ts`](gateway-options.ts): a pi extension that adds the gateway's privacy and host options to each request pi can't route itself.
   pi's built-in Vercel provider speaks the Anthropic Messages API and sends no Vercel options, so this is what sends zero data retention and the host allowlist on Vercel; OpenRouter's routing goes through pi's `models.json` instead.
 - [`pi-otel.ts`](pi-otel.ts): a pi extension that sends OpenTelemetry spans for each session, turn, model request, and tool call, on the GenAI conventions, through the dependency-free OTLP/HTTP JSON exporter in [`otel.mjs`](otel.mjs).
@@ -61,6 +61,17 @@ The span tree, metrics, and privacy rules are in [evals/README.md](../evals/READ
 An open-weight model gets the host allowlist only when its ID is in `openWeightModels`.
 The allowlist is a hard filter on both gateways: if no listed host can serve the model, the request fails instead of falling back.
 
+## Update a harness
+
+A pinned version fixes only the package itself; npm would take the newest release of everything it depends on, on the day it installs.
+So `npmBefore` is passed to npm as `--before`, here and in the evals image, and nothing published after that date gets in.
+
+1. Set the version under `harnesses`, and `npmBefore` to a date after that version came out and at least three days ago, so a bad release has time to be caught.
+   npm refuses a version newer than `npmBefore` with `No matching version found`.
+2. Run `evals/test/run`, which rebuilds the image, then the evals the change could affect.
+
+pi installs the web search extension itself, from the pin in `.pi/settings.json`, so `npmBefore` doesn't cover what that depends on.
+
 ## Add a harness
 
 Any agent [Harbor](https://github.com/harbor-framework/harbor) runs (such as `opencode`, `codex`, or `gemini-cli`; `harbor run --help` lists them) runs the agent cases as `evals/run --harness <name>`, once `models.json` pins it:
@@ -81,7 +92,7 @@ A Python agent is pinned by its PyPI package and the class Harbor imports instea
 
 ```json
 "harnesses": {
-  "freehand": { "pypi": "freehand-ai", "version": "0.1.5", "agent": "freehand_agent:FreehandAgent" }
+  "freehand": { "pypi": "freehand-ai", "version": "0.1.6", "agent": "freehand_agent:FreehandAgent" }
 }
 ```
 

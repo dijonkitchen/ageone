@@ -1,0 +1,15 @@
+{
+	"name": "simplefit",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.12",
+		"@types/bun": "^1.5.0",
+		"typescript": "^7.1.2"
+	},
+	"scripts": {
+		"build": "bun build.ts",
+		"serve": "bun build.ts && bunx serve dist",
+		"test:site": "bun test/site.ts"
+	}
+}

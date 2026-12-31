@@ -1,9 +1,8 @@
 """Freehand's own Harbor adapter, as evals/run runs it (specs/SPEC-2026-12-06-freehand-crossover.md).
 
 Two changes, nothing else:
-- It declares the reasoning_effort capability, which Harbor (0.27 and 0.28) checks before a run and Freehand's adapter
-  (written for Harbor 0.22, unchanged from 0.1.2 to 0.1.5) doesn't declare, so `--ak reasoning_effort=...` would be
-  refused.
+- It declares the reasoning_effort capability, which Harbor checks before a run (since 0.27, and still in 0.31) and
+  Freehand's adapter doesn't declare as of 0.1.6, so `--ak reasoning_effort=...` would be refused.
 - It puts the workspace's AGENTS.md (or CLAUDE.md) in the first message, in the block Freehand's command-line tool
   uses in a trusted folder, since its Harbor runtime leaves it out and pi loads it itself.
 """
