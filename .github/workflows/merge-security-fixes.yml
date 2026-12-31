@@ -35,7 +35,7 @@ jobs:
       vulnerability-alerts: read
     steps:
       # Always main's copy of the script, never a pull request's.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
@@ -53,7 +53,7 @@ jobs:
       pull-requests: read
       vulnerability-alerts: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: node --test '.github/scripts/*.test.mjs'
       - run: node .github/scripts/merge-security-fixes.mjs --dry-run
         env:
