@@ -1,5 +1,5 @@
 # Merge Dependabot security pull requests rated critical or high, one at a time, once every check passes.
-# Moderate and low fixes, and anything this leaves, wait for the weekly sweep.
+# Major and otherwise breaking versions, moderate and low fixes, and anything else this leaves wait for the weekly sweep.
 # See docs/decisions/2026-12-22-auto-merge-security-fixes.md.
 name: Merge security fixes
 

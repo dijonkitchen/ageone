@@ -6,6 +6,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # started on main by merge-security-fixes.yml after it merges
 
 permissions:
   contents: read
