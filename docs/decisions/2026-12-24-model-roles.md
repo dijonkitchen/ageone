@@ -50,10 +50,11 @@ The [delegate skill](../../skills/delegate/SKILL.md) holds the rule.
 
 - **Models misjudge difficulty.**
   On 100 SWE-bench Pro tasks, [three models predicted 64% to 99% success before starting and got 22% to 35%](https://arxiv.org/html/2602.06948).
+  They were little better than chance at telling which tasks they would solve (AUROC, the chance of ranking a solved task above a failed one, was 0.53 to 0.64).
   Judging their own finished patches they still claimed 61% to 77%, so the agent that hands off runs the check itself.
 - **Starting small costs less.**
   In a [replay of recorded runs on 500 SWE-bench Verified tasks](https://arxiv.org/html/2611.24324v1), trying a small model first and starting over on a large one after a failure cut GPU-hours by 16.4% at a similar pass rate, and knowing each task's difficulty in advance would have cut 17.9%.
-  It took longer: 65.5 to 84.5 minutes per task on average, against 41.6.
+  It also took twice as long: 84.5 minutes per task on average, against 41.6.
 - **Our own cases agree on cost.**
   On the 15 harder cases, `frontier` alone costs 4.7 times as much per passed task as `default` and passes no more.
   Replaying those runs (variant `calibration-2`) as if each retry were independent and each check perfect:
@@ -68,7 +69,7 @@ The [delegate skill](../../skills/delegate/SKILL.md) holds the rule.
 
   The last two rows are why a worker moves up one role, not straight to `frontier`.
 
-Limits: both replays assume a check that is always right, `frontier` ran only once per case, and nothing here tests an agent following the skill.
+Limits: the first study asked models about their own success, not a worker's, both replays assume a check that is always right, `frontier` ran only once per case, and nothing here tests an agent following the skill.
 Two failures is a convention, not a measured number.
 Starting on `frontier` when a mistake can't be undone is caution: our cases don't show it is more reliable.
 The last row also suggests starting everything on `cheap`; that waits for a live run, because it needs a trustworthy check on every task and takes longer.
