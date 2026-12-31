@@ -40,7 +40,7 @@ Minor and patch updates are grouped per ecosystem, so a week is a few pull reque
 
 #### Functional
 
-Auto-merging major versions.
+Auto-merging major versions, except when one is the fix for a critical or high security alert ([Auto-merge critical and high security fixes](2026-12-22-auto-merge-security-fixes.md)).
 A major bump is merged only after its release notes show nothing in this repo breaks; otherwise it waits for JC.
 
 #### Non-functional
@@ -55,7 +55,7 @@ Use Dependabot, configured in [`.github/dependabot.yml`](../../.github/dependabo
   GitHub [supports version updates for Bun but not security updates](https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories) (checked 2026-12-29), and version updates move only the dependencies a `package.json` names, so a fix deeper in a `bun.lock` still needs a person or agent to notice it.
   Biome gets its own group, because a new release can reformat files and would hold back the other updates until someone runs `make fix`.
 - Python security fixes that are minor or patch updates are grouped too; without that, each package in each folder gets its own pull request (18 opened from 2026-12-22 to 2026-12-27).
-  A major version that fixes a security problem still gets its own, because it waits for a look at its release notes.
+  A major version that fixes a security problem still gets its own, because it waits for a look at its release notes unless it's rated critical or high.
   The cost: one grouped fix that fails the checks holds back the others in its group.
 - Freehand, an eval harness, is left out of the Python groups, so it gets its own pull request.
   `harness/models.json` pins it too, which Dependabot can't change, and a new version can change what the model sees, so each one needs a look ([when to rerun](../../experiments/freehand-crossover/README.md#when-to-rerun)).

@@ -4,6 +4,8 @@
 
 2026-12-22: Proposed by Claude, at JC's request
 
+2026-12-31: Amended by Claude: the repository is public again, and Python security fixes come in groups.
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -49,13 +51,14 @@ So each fix lands on a `main` known to work, and a bad combination stops the mer
 ### Choices and Tradeoffs/Risks
 
 GitHub's own auto-merge isn't used.
-On a private repo it needs GitHub Pro, and so do the required checks it would wait for; without required checks there is nothing for it to wait on.
-It also can't choose by severity.
+It can't choose by severity, and it waits only for required checks, which `main` doesn't have (checked 2026-12-31).
+Both are free [while the repository is public](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-auto-merge-for-pull-requests-in-your-repository); on a private one they need GitHub Pro.
 
 A pull request often fixes several alerts with different ratings.
 It counts as its highest rating, because leaving it would leave the critical alert open too.
+So when Dependabot groups minor and patch Python fixes, moderate and low ones merge along with a high one.
 
-Major versions merge too when they are the fix, which the 2026-10-27 record held back for a look at the release notes.
+Major versions merge too when they are the fix, though the 2026-10-27 record holds other major versions back for a look at the release notes.
 JC's rule for critical and high fixes is that passing checks are enough, so a break the checks don't cover can reach `main`.
 Reverting the squash commit undoes it.
 
@@ -63,8 +66,12 @@ A newly published version merges without anyone reading it.
 Socket Security's check is the guard against a malicious release.
 
 Merges are one at a time, so a batch lands about ten minutes apart.
-Each merge runs `main`'s checks, about 19 billed GitHub Actions minutes, and about 13 more for every other pull request Dependabot then has to rebase.
-If the account runs out of minutes, checks can't start, so nothing merges.
+Each merge runs `main`'s checks, about 19 GitHub Actions minutes, and about 13 more for every other pull request Dependabot then has to rebase.
+Those minutes are [free while the repository is public](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and billed if it turns private.
+If checks can't start, as when a private repository runs out of minutes, nothing merges.
+
+Anyone can read a public repository's workflow logs, so the counts of open alerts and each pull request's rating are public.
+The lock files they come from are public too.
 
 Fixes to GitHub Actions themselves wait for the weekly sweep, because the workflow's token can't merge changes to workflows.
 
