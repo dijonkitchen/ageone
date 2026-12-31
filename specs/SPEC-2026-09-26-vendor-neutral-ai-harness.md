@@ -15,6 +15,7 @@ Run agentic work in this repo through a harness that is not tied to one model ve
 - Open-weight models (including Chinese-lab models such as DeepSeek, Qwen, Kimi, GLM) run only on hosts that neither train on nor retain prompts: US or EU inference providers, reached through the gateway with zero data retention and an allowlist of hosts.
   China-based hosts, including the labs' own APIs, are not used for this repo's work.
 - Prompts, skills, and instructions live in the repo as plain files (`AGENTS.md`, `specs/`, `docs/decisions/`), not inside any vendor's product, so any harness can read them.
+- An agent that hands work to another agent picks its model by role, starting low and moving up when a check fails, by one short shared skill that works in any harness ([delegate](../skills/delegate/SKILL.md)).
 - An eval suite built from this repo's own tasks runs on demand and on every model, prompt, or harness change.
   It reports pass rate, cost per completed task, tokens, turns, and wall-clock time per model, with more than one repetition per case.
 - The eval runner takes the harness as a setting, so the same cases and metrics compare harnesses: pi first, then others (Claude Code, OpenCode) through their print or JSON modes, each behind a small adapter.

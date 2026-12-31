@@ -4,6 +4,8 @@
 
 2026-12-24: Proposed by Claude, at JC's request, to record choices already made: the roles set in November 2026 ([Model Gateway](2026-11-12-model-gateway.md#roles-chosen)) and JC's choice on 2026-12-24 to keep GPT-6 Luna as `cheap`
 
+2026-12-31: Amended by Claude, at JC's request: [Which role a worker gets](#which-role-a-worker-gets), the rule in the [delegate skill](../../skills/delegate/SKILL.md)
+
 ## Objective Context
 
 ### Simple, lovable, complete must haves
@@ -40,6 +42,39 @@ No role changes since 2026-11-18.
 | `cheap` | GPT-6 Luna | The lowest cost per passed task on the short single calls this role mostly makes | The role moves to longer agent work, or Luna starts missing real tasks |
 | `frontier` | GPT-6.2 Astra | JC's choice, on outside benchmarks: our cases can't separate the top models | Cases that separate the top models, or a model that beats it on outside benchmarks under zero data retention |
 | `judge` | GPT-6.2 Sol | The strongest mid-tier model on outside benchmarks | A case that uses the judge on an OpenAI model, which needs a judge from another vendor |
+
+### Which role a worker gets
+
+An agent that hands off work decides what to hand off and what done means, but not how hard it looks: a worker starts on `default` (or `cheap` for lookups and small edits) and moves up one role after its check fails twice.
+The [delegate skill](../../skills/delegate/SKILL.md) holds the rule.
+
+- **Models misjudge difficulty.**
+  On 100 SWE-bench Pro tasks, [three models predicted 64% to 99% success before starting and got 22% to 35%](https://arxiv.org/html/2602.06948).
+  Judging their own finished patches they still claimed 61% to 77%, so the agent that hands off runs the check itself.
+- **Starting small costs less.**
+  In a [replay of recorded runs on 500 SWE-bench Verified tasks](https://arxiv.org/html/2611.24324v1), trying a small model first and starting over on a large one after a failure cut GPU-hours by 16.4% at a similar pass rate, and knowing each task's difficulty in advance would have cut 17.9%.
+  It took longer: 65.5 to 84.5 minutes per task on average, against 41.6.
+- **Our own cases agree on cost.**
+  On the 15 harder cases, `frontier` alone costs 4.7 times as much per passed task as `default` and passes no more.
+  Replaying those runs (variant `calibration-2`) as if each retry were independent and each check perfect:
+
+  | Start, then move up | Pass rate | Cost per passed task |
+  |---|---|---|
+  | `default` once | 93% | $0.039 |
+  | `frontier` once | 87% | $0.183 |
+  | `default` twice, then `frontier` | 99% | $0.041 |
+  | `cheap` twice, then `frontier` | 93% | $0.059 |
+  | `cheap` twice, then `default` | 98% | $0.018 |
+
+  The last two rows are why a worker moves up one role, not straight to `frontier`.
+
+Limits: both replays assume a check that is always right, `frontier` ran only once per case, and nothing here tests an agent following the skill.
+Two failures is a convention, not a measured number.
+Starting on `frontier` when a mistake can't be undone is caution: our cases don't show it is more reliable.
+The last row also suggests starting everything on `cheap`; that waits for a live run, because it needs a trustworthy check on every task and takes longer.
+
+Delete the skill when either holds in a paired run of agents with and without it: agents without it cost no more per passed task at the same pass rate, or a parent's own pick of model beats the rule.
+Delete it too if agents seldom load it.
 
 ### High-level C4(context/container/component/code) diagram
 
