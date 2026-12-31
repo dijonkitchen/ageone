@@ -1,0 +1,21 @@
+{
+  "wordListCorrect": 9,
+  "labels": {
+    "l1": "positive",
+    "l2": "negative",
+    "l3": "neutral",
+    "l4": "negative",
+    "l5": "positive",
+    "l6": "positive",
+    "l7": "neutral",
+    "l8": "positive",
+    "l9": "negative",
+    "l10": "neutral",
+    "l11": "positive",
+    "l12": "negative",
+    "l13": "neutral",
+    "l14": "positive",
+    "l15": "neutral",
+    "l16": "negative"
+  }
+}
