@@ -31,9 +31,11 @@ export function runsState(runs, required) {
   return "pass";
 }
 
-/** The checks on main: every workflow that a push or this script started there, and all of `required` must have run. */
-export function mainState(runs, required = Object.keys(MAIN_WORKFLOWS)) {
-  return runsState(runs.filter((r) => ["push", "workflow_dispatch"].includes(r.event) && r.name !== SELF), required);
+/** The checks on main: every workflow that a push or this script started there, and other apps' checks. All of MAIN_WORKFLOWS must have run. */
+export function mainState(runs, otherChecks) {
+  const started = runs.filter((r) => ["push", "workflow_dispatch"].includes(r.event) && r.name !== SELF);
+  const states = [runsState(started, Object.keys(MAIN_WORKFLOWS)), runsState(otherChecks, [])];
+  return states.find((s) => s === "fail") ?? states.find((s) => s === "wait") ?? "pass";
 }
 
 /** Every version of each package in a uv.lock file, or null if the file can't be read. */
@@ -57,7 +59,8 @@ export function lockedVersions(text) {
  * a plain step up between final releases: an older version, a pre-release, or a version this can't read.
  */
 export function isBreaking(from, to) {
-  const numbers = (v) => (/^\d+(\.\d+)*(\.post\d+)?$/.test(v) ? v.replace(/\.post\d+$/, "").split(".").map(Number) : null);
+  const parts = (v) => v.match(/^(\d+(?:\.\d+)*)(?:\.post(\d+))?$/);
+  const numbers = (v) => parts(v)?.[1].split(".").map(Number);
   const [a, b] = [numbers(from), numbers(to)];
   if (!a || !b) return true;
   const length = Math.max(a.length, b.length);
@@ -66,7 +69,9 @@ export function isBreaking(from, to) {
     if (at(a, i) !== at(b, i)) return at(b, i) < at(a, i) || zeros;
     if (at(a, i) !== 0) zeros = false;
   }
-  return false; // the same release, such as 1.0 and 1.0.post1
+  // The same release: 1.0 to 1.0.post1 is a step up, and the reverse is a step back.
+  const post = (v) => Number(parts(v)[2] ?? -1);
+  return post(to) < post(from);
 }
 
 /**
@@ -87,8 +92,9 @@ export function versionHold(files) {
       const added = [...versions].filter((v) => !had.has(v));
       const removed = [...had].filter((v) => !versions.has(v));
       if (added.length || removed.length) changed = true;
-      // A lock file can hold several versions of a package, one per Python version or platform.
-      for (const to of added)
+      // A lock file can hold several versions of a package, one per Python version or platform. When one goes and
+      // none comes, whoever had it moves to one that stays. Without reading who had which, any breaking pair holds.
+      for (const to of added.length || !removed.length ? added : versions)
         for (const from of removed.length ? removed : had)
           if (isBreaking(from, to)) return `${pkg} ${from} to ${to} can be a breaking change`;
     }
@@ -181,6 +187,18 @@ async function openAlerts(repo) {
   }
 }
 
+/** A commit's checks from apps other than GitHub Actions, and its commit statuses, the older kind of check. */
+async function readOtherChecks(repo, sha) {
+  const checks = await list(`repos/${repo}/commits/${sha}/check-runs`, "check_runs");
+  const statuses = await list(`repos/${repo}/commits/${sha}/statuses`);
+  return [
+    ...checks
+      .filter((c) => c.app.slug !== "github-actions") // the workflow runs cover these
+      .map((c) => ({ id: c.id, status: c.status, conclusion: c.conclusion, name: `${c.app.slug}: ${c.name}` })),
+    ...statuses.map((s) => ({ id: s.id, status: s.state === "pending" ? "in_progress" : "completed", conclusion: s.state, name: `status: ${s.context}` })),
+  ];
+}
+
 /** What decide() needs to know about a pull request. Only one rated high enough to merge is read in full. */
 export async function readPullRequest(repo, { number, title }, alerts) {
   const severity = severityOf(number, alerts);
@@ -190,7 +208,6 @@ export async function readPullRequest(repo, { number, title }, alerts) {
   const commits = await list(`repos/${repo}/pulls/${number}/commits`);
   const changed = await list(`repos/${repo}/pulls/${number}/files`);
   const runs = await list(`repos/${repo}/actions/runs?head_sha=${sha}&event=pull_request`, "workflow_runs");
-  const checks = await list(`repos/${repo}/commits/${sha}/check-runs`, "check_runs");
 
   // The pull request's own changes: from where its branch left main, not from main's newest commit.
   const base = (await api(`repos/${repo}/compare/${pr.base.sha}...${sha}`)).merge_base_commit.sha;
@@ -213,10 +230,7 @@ export async function readPullRequest(repo, { number, title }, alerts) {
     commits: commits.map((c) => ({ author: c.author?.login, committer: c.committer?.login, verified: c.commit.verification.verified })),
     files,
     runs,
-    // Checks from apps other than GitHub Actions, whose own jobs the workflow runs above already cover.
-    otherChecks: checks
-      .filter((c) => c.app.slug !== "github-actions")
-      .map((c) => ({ id: c.id, status: c.status, conclusion: c.conclusion, name: `${c.app.slug}: ${c.name}` })),
+    otherChecks: await readOtherChecks(repo, sha),
   };
 }
 
@@ -252,13 +266,15 @@ async function main() {
 
   const mainSha = (await api(`repos/${repo}/commits/main`)).sha;
   const mainRuns = await list(`repos/${repo}/actions/runs?head_sha=${mainSha}&branch=main`, "workflow_runs");
-  const state = mainState(mainRuns);
+  const state = mainState(mainRuns, await readOtherChecks(repo, mainSha));
   const pick = next(prs);
   if (!pick) say("\nNothing to merge.");
   else if (state !== "pass") {
     say(`\nNot merging #${pick.number} yet: the checks on main ${state === "fail" ? "failed" : "haven't all finished"}.`);
     if (!dryRun) await start(Object.keys(MAIN_WORKFLOWS).filter((name) => !mainRuns.some((r) => r.name === name)));
   } else if (dryRun) say(`\nWould merge #${pick.number}.`);
+  // Someone else may have merged while this read the checks. GitHub has no way to merge only onto a given main.
+  else if ((await api(`repos/${repo}/commits/main`)).sha !== mainSha) say(`\nNot merging #${pick.number} yet: main has moved.`);
   else {
     // `sha` makes GitHub refuse the merge if the branch moved since its checks were read.
     await api(`repos/${repo}/pulls/${pick.number}/merge`, {

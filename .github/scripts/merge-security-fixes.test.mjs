@@ -98,14 +98,14 @@ test("leaves a pull request whose commits or files GitHub didn't list in full", 
 });
 
 test("a breaking version changes the first number that isn't zero", () => {
-  for (const [from, to] of [["1.8.0", "1.9.1"], ["1.8", "1.8.1"], ["0.6.4", "0.6.5"], ["2026.7.22", "2026.10.18"], ["1.0", "1.0.post1"]])
+  for (const [from, to] of [["1.8.0", "1.9.1"], ["1.8", "1.8.1"], ["0.6.4", "0.6.5"], ["2026.7.22", "2026.10.18"], ["1.0", "1.0.post1"], ["2.9.0.post0", "2.9.1"]])
     assert.equal(isBreaking(from, to), false, `${from} to ${to}`);
   for (const [from, to] of [["12.3.0", "13.0.0"], ["2.10", "4.0"], ["0.6.4", "0.7.0"], ["0.0.3", "0.0.4"], ["0.9", "1.0"], ["2026.12.1", "2027.1.1"]])
     assert.equal(isBreaking(from, to), true, `${from} to ${to}`);
 });
 
 test("treats a step back, a pre-release, or an unreadable version as breaking", () => {
-  for (const [from, to] of [["1.9.1", "1.8.0"], ["1.8.0", "1.9.0rc1"], ["1.8.0", "1!1.9.0"], ["1.8.0", "main"], ["none", "1.0"], ["1.8.0", "1.9.0+local"]])
+  for (const [from, to] of [["1.9.1", "1.8.0"], ["2.9.0.post0", "2.9.0"], ["1.0.post2", "1.0.post1"], ["1.8.0", "1.9.0rc1"], ["1.8.0", "1!1.9.0"], ["1.8.0", "main"], ["none", "1.0"], ["1.8.0", "1.9.0+local"]])
     assert.equal(isBreaking(from, to), true, `${from} to ${to}`);
 });
 
@@ -120,6 +120,11 @@ test("compares every version a lock file holds of one package", () => {
   assert.equal(versionHold([change([["numpy", "1.26.4"], ["numpy", "2.5.4"]], [["numpy", "1.26.4"], ["numpy", "2.5.5"]])]), null);
   assert.match(versionHold([change([["numpy", "1.26.4"], ["numpy", "2.5.4"]], [["numpy", "2.5.5"]])]), /1\.26\.4 to 2\.5\.5/);
   assert.match(versionHold([change([["numpy", "2.5.4"]], [["numpy", "2.5.4"], ["numpy", "3.0.0"]])]), /2\.5\.4 to 3\.0\.0/);
+  // One of two versions goes, and nothing new comes.
+  const both = [["numpy", "1.26.4"], ["numpy", "2.5.4"]];
+  assert.match(versionHold([minor, change(both, [["numpy", "2.5.4"]])]), /1\.26\.4 to 2\.5\.4/);
+  assert.match(versionHold([minor, change(both, [["numpy", "1.26.4"]])]), /2\.5\.4 to 1\.26\.4/);
+  assert.equal(versionHold([change([["numpy", "2.5.4"], ["numpy", "2.5.5"]], [["numpy", "2.5.5"]])]), null);
 });
 
 test("lets packages come and go with a minor fix", () => {
@@ -139,11 +144,14 @@ test("holds a pull request whose version changes it can't read", () => {
 
 test("waits for every check on main, except this workflow's own runs", () => {
   const pushed = ["Evals", "Projects", "Site", "Spec check"].map((name) => ({ ...run(name), event: "push" }));
-  assert.equal(mainState(pushed), "pass");
-  assert.equal(mainState(pushed.slice(1)), "wait");
-  assert.equal(mainState([...pushed.slice(0, 3), { ...run("Spec check", "failure"), event: "push" }]), "fail");
-  assert.equal(mainState([...pushed, { ...run("Pages", null), event: "push" }]), "wait");
-  assert.equal(mainState(pushed.map((r) => ({ ...r, event: "workflow_dispatch" }))), "pass");
-  const own = { ...run("Merge security fixes", null) };
-  assert.equal(mainState([...pushed, { ...own, event: "workflow_run" }, { ...own, event: "workflow_dispatch" }]), "pass");
+  const state = (runs, other = [run("socket-security: Socket Security: Project Report")]) => mainState(runs, other);
+  assert.equal(state(pushed), "pass");
+  assert.equal(state(pushed.slice(1)), "wait");
+  assert.equal(state([...pushed.slice(0, 3), { ...run("Spec check", "failure"), event: "push" }]), "fail");
+  assert.equal(state([...pushed, { ...run("Pages", null), event: "push" }]), "wait");
+  assert.equal(state(pushed.map((r) => ({ ...r, event: "workflow_dispatch" }))), "pass");
+  const own = run("Merge security fixes", null);
+  assert.equal(state([...pushed, { ...own, event: "workflow_run" }, { ...own, event: "workflow_dispatch" }]), "pass");
+  assert.equal(state(pushed, [run("another app: scan", "failure")]), "fail");
+  assert.equal(state(pushed, [run("status: deploy", null)]), "wait");
 });

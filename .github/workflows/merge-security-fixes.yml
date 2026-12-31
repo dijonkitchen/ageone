@@ -12,7 +12,7 @@ on:
   schedule:
     - cron: "17 13 * * *"
   workflow_dispatch:
-  # Changes to this workflow get its tests and a dry run, with a read-only token.
+  # Changes to this workflow get its tests, and a dry run with a read-only token.
   pull_request:
     paths: [.github/workflows/merge-security-fixes.yml, .github/scripts/**]
 
@@ -32,6 +32,7 @@ jobs:
       checks: read
       contents: write # merge
       pull-requests: read
+      statuses: read
       vulnerability-alerts: read
     steps:
       # Always main's copy of the script, never a pull request's.
@@ -43,18 +44,28 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-  dry-run:
+  test:
     if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node --test '.github/scripts/*.test.mjs'
+
+  # Not for forks: it can read this repo's security alerts, and a fork's pull request runs the fork's own code.
+  dry-run:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       actions: read
       checks: read
       contents: read
       pull-requests: read
+      statuses: read
       vulnerability-alerts: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: node --test '.github/scripts/*.test.mjs'
       - run: node .github/scripts/merge-security-fixes.mjs --dry-run
         env:
           GITHUB_TOKEN: ${{ github.token }}
