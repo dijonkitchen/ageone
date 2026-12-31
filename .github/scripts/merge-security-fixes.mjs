@@ -89,14 +89,12 @@ export function versionHold(files) {
     for (const [pkg, versions] of now) {
       const had = old.get(pkg);
       if (!had) continue; // a new package breaks nothing that already uses it
-      const added = [...versions].filter((v) => !had.has(v));
-      const removed = [...had].filter((v) => !versions.has(v));
-      if (added.length || removed.length) changed = true;
-      // A lock file can hold several versions of a package, one per Python version or platform. When one goes and
-      // none comes, whoever had it moves to one that stays. Without reading who had which, any breaking pair holds.
-      for (const to of added.length || !removed.length ? added : versions)
-        for (const from of removed.length ? removed : had)
-          if (isBreaking(from, to)) return `${pkg} ${from} to ${to} can be a breaking change`;
+      if (versions.size === had.size && [...versions].every((v) => had.has(v))) continue;
+      changed = true;
+      // One per Python version or platform. Which of them moves to which isn't worth working out: only torch is locked so here.
+      if (had.size > 1 || versions.size > 1) return `${pkg} is locked at several versions in ${name}`;
+      const [[from], [to]] = [had, versions];
+      if (isBreaking(from, to)) return `${pkg} ${from} to ${to} can be a breaking change`;
     }
   }
   return changed ? null : "no version change found in its lock files";
@@ -105,8 +103,8 @@ export function versionHold(files) {
 /** The highest severity among the open alerts that name this pull request as their fix, or null if there are none. */
 export function severityOf(number, alerts) {
   const ranks = alerts.filter((a) => a.pullRequest === number).map((a) => SEVERITIES.indexOf(a.severity));
-  // An unknown severity ranks -1; it never raises the maximum, so an unreadable rating is never merged.
-  return ranks.length ? (SEVERITIES[Math.max(...ranks)] ?? "UNKNOWN") : null;
+  if (ranks.includes(-1)) return "UNKNOWN"; // never merged, whatever its other alerts are rated
+  return ranks.length ? SEVERITIES[Math.max(...ranks)] : null;
 }
 
 /** Whether to merge, wait for, or leave one pull request, and why. */
@@ -234,9 +232,7 @@ export async function readPullRequest(repo, { number, title }, alerts) {
   };
 }
 
-async function main() {
-  const dryRun = process.argv.includes("--dry-run");
-  const repo = process.env.GITHUB_REPOSITORY;
+export async function main(repo, dryRun) {
   const lines = [];
   const say = (line) => (console.log(line), lines.push(line));
 
@@ -288,4 +284,5 @@ async function main() {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+if (import.meta.url === pathToFileURL(process.argv[1]).href)
+  await main(process.env.GITHUB_REPOSITORY, process.argv.includes("--dry-run"));

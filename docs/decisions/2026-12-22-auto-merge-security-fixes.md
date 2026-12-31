@@ -52,7 +52,10 @@ Each run merges at most one pull request, the most severe first, and only if:
 
 After a merge the workflow starts the checks on `main`, and the next fix waits for them.
 So each fix lands on a `main` known to work, and a bad combination stops the merging instead of piling up.
-The script looks at `main` again just before it merges, but a merge by someone else in that last second isn't caught; the checks on `main` still run after it.
+The script looks at `main` again just before it merges, but a merge by someone else in that last second isn't caught.
+A pull request's checks also ran against `main` as it was then, and GitHub doesn't rerun them when `main` moves.
+Requiring an up-to-date branch could leave fixes stuck, because what Dependabot rebases for is [conflicts](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/managing-pull-requests-for-dependency-updates).
+So a bad combination shows up in the checks on `main` after the merge instead, and stops the next one.
 
 ### Choices and Tradeoffs/Risks
 
@@ -68,7 +71,7 @@ A version counts as breaking when the first number that isn't zero changes: 1.9 
 Below 1.0, projects usually put breaking changes in a minor version.
 Anything else that isn't a plain step up between final releases also waits: an older version, a pre-release, or one the script can't read.
 The cost: a serious fix that comes only as a major version stays open until the weekly sweep reads its release notes, calendar versions such as certifi's wait once a year, and OpenTelemetry's fixes wait when they bring its beta packages along.
-PyTorch's wait too, in a lock file that holds builds such as `2.14.1+cpu`, and so does a package locked at several versions when any pair of old and new ones would break.
+So does any change to a package that a lock file holds at several versions, as `llm-from-scratch` does PyTorch.
 
 The versions come from the lock files, before and after.
 Dependabot's titles and commit messages leave out packages that moved along with the fix, and its security fixes for indirect packages have no update type (checked 2026-12-31).

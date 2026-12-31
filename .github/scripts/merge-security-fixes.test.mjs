@@ -1,7 +1,7 @@
 // Run with: node --test '.github/scripts/*.test.mjs'
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decide, isBreaking, lockedVersions, mainState, next, runsState, severityOf, versionHold } from "./merge-security-fixes.mjs";
+import { decide, isBreaking, lockedVersions, main, mainState, next, runsState, severityOf, versionHold } from "./merge-security-fixes.mjs";
 
 const run = (name, conclusion = "success", id = 1) => ({ id, name, status: conclusion ? "completed" : "in_progress", conclusion });
 const passing = ["Evals", "PR title", "Projects", "Site", "Spec check"].map((name) => run(name));
@@ -44,10 +44,13 @@ test("rates a pull request by the most severe alert it fixes", () => {
     { pullRequest: 2, severity: "CRITICAL" },
     { pullRequest: null, severity: "CRITICAL" },
     { pullRequest: 4, severity: "SOMETHING_NEW" },
+    { pullRequest: 5, severity: "SOMETHING_NEW" },
+    { pullRequest: 5, severity: "HIGH" },
   ];
   assert.equal(severityOf(1, alerts), "HIGH");
   assert.equal(severityOf(3, alerts), null);
   assert.equal(severityOf(4, alerts), "UNKNOWN");
+  assert.equal(severityOf(5, alerts), "UNKNOWN");
 });
 
 test("never merges with a failed, cancelled, running, or missing check", () => {
@@ -116,15 +119,13 @@ test("holds a major version, alone, in a group, or moved along in a lock file", 
   assert.equal(versionHold([minor, grouped]), "soupsieve 2.10 to 4.0 can be a breaking change");
 });
 
-test("compares every version a lock file holds of one package", () => {
-  assert.equal(versionHold([change([["numpy", "1.26.4"], ["numpy", "2.5.4"]], [["numpy", "1.26.4"], ["numpy", "2.5.5"]])]), null);
-  assert.match(versionHold([change([["numpy", "1.26.4"], ["numpy", "2.5.4"]], [["numpy", "2.5.5"]])]), /1\.26\.4 to 2\.5\.5/);
-  assert.match(versionHold([change([["numpy", "2.5.4"]], [["numpy", "2.5.4"], ["numpy", "3.0.0"]])]), /2\.5\.4 to 3\.0\.0/);
-  // One of two versions goes, and nothing new comes.
-  const both = [["numpy", "1.26.4"], ["numpy", "2.5.4"]];
-  assert.match(versionHold([minor, change(both, [["numpy", "2.5.4"]])]), /1\.26\.4 to 2\.5\.4/);
-  assert.match(versionHold([minor, change(both, [["numpy", "1.26.4"]])]), /2\.5\.4 to 1\.26\.4/);
-  assert.equal(versionHold([change([["numpy", "2.5.4"], ["numpy", "2.5.5"]], [["numpy", "2.5.5"]])]), null);
+test("holds any change to a package that a lock file holds at several versions", () => {
+  const both = [["torch", "2.14.1"], ["torch", "2.14.1+cpu"]];
+  for (const after of [[["torch", "2.14.1"], ["torch", "2.14.2+cpu"]], [["torch", "2.14.1"]], [["torch", "2.14.2"], ["torch", "2.14.2+cpu"]]]) {
+    assert.match(versionHold([minor, change(both, after)]), /torch is locked at several versions/);
+    assert.match(versionHold([minor, change(after, both)]), /torch is locked at several versions/);
+  }
+  assert.equal(versionHold([change([...both, ["a", "1.0"]], [...both, ["a", "1.1"]])]), null); // it didn't change
 });
 
 test("lets packages come and go with a minor fix", () => {
@@ -155,3 +156,62 @@ test("waits for every check on main, except this workflow's own runs", () => {
   assert.equal(state(pushed, [run("another app: scan", "failure")]), "fail");
   assert.equal(state(pushed, [run("status: deploy", null)]), "wait");
 });
+
+/** Run the whole script against a pretend GitHub that has one Dependabot pull request, and return what it wrote there. */
+async function writesOf(t, { to = "1.0.1", commits = 1, statuses = [], mainRuns = Object.keys(files), moved = false, down, dryRun = false }) {
+  const writes = [];
+  let mainReads = 0;
+  const commit = (n) => ({ author: { login: n < 100 ? "dependabot[bot]" : "someone" }, committer: { login: "web-flow" }, commit: { verification: { verified: true } } });
+  const routes = [
+    [/^graphql$/, () => ({ data: { repository: { vulnerabilityAlerts: { pageInfo: {}, nodes: [{ securityVulnerability: { severity: "HIGH", package: { name: "a" } }, dependabotUpdate: { pullRequest: { number: 7 } } }] } } } })],
+    [/pulls\?/, () => [{ number: 7, title: "bump a", user: { login: "dependabot[bot]" } }, { number: 8, title: "by a person", user: { login: "someone" } }]],
+    [/pulls\/7$/, () => ({ head: { sha: "head", repo: { full_name: "o/r" } }, base: { sha: "base" }, draft: false, mergeable: true, commits, changed_files: 1 })],
+    [/pulls\/7\/commits.*page=(\d+)$/, (page) => Array.from({ length: commits }, (_, n) => commit(n)).slice((page - 1) * 100, page * 100)],
+    [/pulls\/7\/files/, () => [{ filename: "projects/x/uv.lock", status: "modified" }]],
+    [/compare\/base\.\.\.head$/, () => ({ merge_base_commit: { sha: "fork" } })],
+    [/contents\/projects\/x\/uv\.lock\?ref=(\w+)$/, (ref) => lock(["a", { fork: "1.0.0", head: to }[ref]])],
+    [/runs\?head_sha=head/, () => ({ workflow_runs: passing.map((r) => ({ ...r, event: "pull_request" })) })],
+    [/runs\?head_sha=main1/, () => ({ workflow_runs: [...mainRuns.map((name) => ({ ...run(name), event: "push" })), { ...run("Merge security fixes", null), event: "workflow_run" }] })],
+    [/commits\/(head|main1)\/check-runs/, () => ({ check_runs: [{ ...run("Socket Security: Pull Request Alerts"), app: { slug: "socket-security" } }, { ...run("offline", "failure"), app: { slug: "github-actions" } }] })],
+    [/commits\/(head|main1)\/statuses/, (ref) => (ref === "head" ? statuses : [])],
+    [/commits\/main$/, () => ({ sha: moved && ++mainReads > 1 ? "main2" : "main1" })],
+    [/pulls\/7\/merge$/, () => ({ merged: true })],
+    [/dispatches$/, () => ""],
+  ];
+  t.mock.method(console, "log", () => {});
+  t.mock.method(globalThis, "fetch", async (url, { method, body }) => {
+    const path = url.replace("https://api.github.com/", "").replace("repos/o/r/", "");
+    if (method !== "GET" && path !== "graphql") writes.push(`${method} ${path} ${body}`);
+    if (down && path.includes(down)) return { ok: false, status: 500, text: async () => "down" };
+    const [route, answer] = routes.find(([pattern]) => pattern.test(path)) ?? assert.fail(`unexpected request: ${path}`);
+    const reply = answer(path.match(route)[1]);
+    return { ok: true, status: 200, text: async () => (typeof reply === "string" ? reply : JSON.stringify(reply)) };
+  });
+  const before = process.exitCode;
+  await main("o/r", dryRun);
+  process.exitCode = before; // a failed dispatch sets it
+  return writes;
+}
+const files = { Evals: "evals.yml", Projects: "projects.yml", Site: "site.yml", "Spec check": "spec-check.yml" };
+const starts = (...names) => names.map((name) => `POST actions/workflows/${files[name]}/dispatches {"ref":"main"}`);
+const merge = 'PUT pulls/7/merge {"merge_method":"squash","sha":"head","commit_title":"bump a (#7)"}';
+
+test("merges one pull request at the commit it checked, then starts main's checks", async (t) => {
+  assert.deepEqual(await writesOf(t, {}), [merge, ...starts(...Object.keys(files))]);
+});
+
+test("starts the rest of main's checks when one can't start, and starts a missing one on the next run", async (t) => {
+  assert.deepEqual(await writesOf(t, { down: "projects.yml" }), [merge, ...starts(...Object.keys(files))]);
+  t.mock.restoreAll();
+  assert.deepEqual(await writesOf(t, { mainRuns: ["Evals", "Site", "Spec check"] }), starts("Projects"));
+});
+
+for (const [name, options] of Object.entries({
+  "in a dry run": { dryRun: true },
+  "in a dry run with a check missing on main": { dryRun: true, mainRuns: [] },
+  "for a major version": { to: "2.0.0" },
+  "when a commit past the first hundred isn't Dependabot's": { commits: 101 },
+  "while a commit status is pending": { statuses: [{ id: 1, context: "ci", state: "pending" }] },
+  "when someone else merged meanwhile": { moved: true },
+}))
+  test(`writes nothing ${name}`, async (t) => assert.deepEqual(await writesOf(t, options), []));
