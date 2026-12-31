@@ -34,7 +34,7 @@ report() { # <status> <item> <detail>
 # service.env as T3 Code reads it (quotes and comments included), read as the box user: a link planted there must not
 # show it a file only root can read.
 # shellcheck disable=SC2016 # JavaScript
-mapfile -d '' -t env_args < <(cd / && runuser -u "$box_user" -- /usr/local/bin/node -e '
+mapfile -d '' -t env_args < <(cd / && run_as "$box_user" /usr/local/bin/node -e '
   const { readFileSync } = require("node:fs");
   const env = require("node:util").parseEnv(readFileSync(process.argv[1], "utf8"));
   for (const [k, v] of Object.entries(env)) if (/^[A-Za-z_]\w*$/.test(k) && !["HOME", "PATH", "USER"].includes(k)) process.stdout.write(`${k}=${v}\0`);
@@ -45,7 +45,7 @@ service_value() { # <key>: its value in service.env, or nothing
 }
 # Runs as the box user, with the keys from service.env (as T3 Code's threads get them) but nothing else from root.
 as_user() {
-  (cd "$home" && runuser -u "$box_user" -- env -i HOME="$home" USER="$box_user" PATH="$home/.local/bin:/usr/local/bin:/usr/bin:/bin" \
+  (cd "$home" && run_as "$box_user" env -i HOME="$home" USER="$box_user" PATH="$home/.local/bin:/usr/local/bin:/usr/bin:/bin" \
     XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "${env_args[@]}" "$@")
 }
 version_item() { # <name> <want> <have>
@@ -58,7 +58,11 @@ systemd=false
 
 # --- Versions ------------------------------------------------------------------------------------------
 
-version_item node "v$NODE_VERSION" "$(/usr/local/bin/node --version 2>/dev/null)"
+node_bin=$(readlink /usr/local/bin/node) # root's link, into the folder that box/bootstrap unpacked
+found=
+[ -z "$node_bin" ] || found=$(user_can_change "$(dirname "$(dirname "$node_bin")")" "$box_user")
+if [ -n "$found" ]; then report fail node "$box_user can change $found; run sudo $here/bootstrap to reinstall it"
+else version_item node "v$NODE_VERSION" "$(/usr/local/bin/node --version 2>/dev/null)"; fi
 version_item fj "fj v$FJ_VERSION" "$(/usr/local/bin/fj version 2>/dev/null | head -n 1)"
 version_item gh "$GH_VERSION" "$(dpkg-query -W -f='${Version}' gh 2>/dev/null)"
 version_item tailscale "$TAILSCALE_VERSION" "$(dpkg-query -W -f='${Version}' tailscale 2>/dev/null)"

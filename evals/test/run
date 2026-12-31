@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Offline test of the gateway settings and the eval runner. No API keys needed.
 // 1. For each gateway in harness/models.json: the generated pi settings and models.json, the key evals/run
-//    requires, a direct request's URL and privacy fields, and the Claude Code environment; and the response IDs
-//    and result read from Claude Code's output.
+//    requires, a direct request's URL and privacy fields, and the Claude Code environment; the response IDs
+//    and result read from Claude Code's output; and the box's block on every other provider.
 // 2. The pi and direct adapters against a local mock model, on a vendor route and on each gateway's route
 //    (the mock stands in for the gateway), checking each run is graded, records its metrics, billed cost, and
 //    split, and saves a transcript; that the gateway's privacy and host fields reach the request; that a gateway
@@ -31,6 +31,7 @@ import { bestVariant, signFlipP } from "../lib/compare.mjs";
 import { MOCK_BILLED, MOCK_HOST, startMock } from "./mock-provider.mjs";
 import { attrs as attrsOf, startReceiver } from "../lib/otlp-receiver.mjs";
 import { SEMCONV_VERSION, createTelemetry } from "../../harness/otel.mjs";
+import gatewayOnly from "../../box/gateway-only.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let failed = 0;
@@ -123,6 +124,34 @@ for (const [name, gw] of Object.entries(base.gateways)) {
     same(again, "", "second run's output"),
   ]);
   rmSync(dir, { recursive: true });
+}
+// On the box, only a request to the active gateway, by name and by address, may leave with its contents.
+{
+  let handler;
+  gatewayOnly({ on: (event, fn) => { if (event === "before_provider_request") handler = fn; } });
+  const gw = base.gateways[base.gateway];
+  const secret = "private-prompt";
+  const event = { payload: { model: "m", messages: [{ role: "user", content: secret }], tools: [{ name: secret }] } };
+  const send = (model) => handler(event, { model });
+  report("box/gateway-only.ts lets the active gateway's requests through unchanged", [
+    same(send({ provider: gw.piProvider, baseUrl: gw.openaiBaseUrl }), undefined, "the gateway"),
+    same(send({ provider: gw.piProvider, baseUrl: new URL("/another/path", gw.openaiBaseUrl).href }), undefined, "another path on its host"),
+  ]);
+  const host = new URL(gw.openaiBaseUrl).host;
+  const blocked = {
+    "another provider": { provider: "openai", baseUrl: "https://api.openai.com/v1" },
+    "another provider at the gateway's address": { provider: "openai", baseUrl: gw.openaiBaseUrl },
+    "the gateway's name at another address": { provider: gw.piProvider, baseUrl: "https://example.com/v1" },
+    "an address that starts like the gateway's": { provider: gw.piProvider, baseUrl: `https://${host}.example.com/v1` },
+    "the gateway without TLS": { provider: gw.piProvider, baseUrl: `http://${host}/v1` },
+    "an address that isn't one": { provider: gw.piProvider, baseUrl: "not a URL" },
+    "no address": { provider: gw.piProvider },
+    "no model": undefined,
+  };
+  report("box/gateway-only.ts empties a request to anywhere else", Object.entries(blocked).flatMap(([what, model]) => {
+    const sent = send(model);
+    return [same(Object.keys(sent ?? {}), ["model"], `${what}: fields sent`), JSON.stringify(sent ?? event).includes(secret) && `${what}: the prompt was sent`];
+  }));
 }
 // Switching gateway changes only the pi provider and model name, and nothing about the roles.
 const [first, ...rest] = Object.keys(settingsBy);

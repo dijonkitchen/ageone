@@ -4,17 +4,17 @@ One small always-on VM that runs T3 Code for the phone, pi for every thread, and
 
 - [`bootstrap`](bootstrap) turns a fresh Debian or Ubuntu VM into the box; rerunning it changes nothing.
 - [`check`](check) reports what is installed against the pins, the service, Tailscale, the gateway, and public ports, with the command for each step left to do.
-- [`lib`](lib) stops both scripts when the copy being run is one the box user can change, such as its own checkout.
+- [`lib`](lib) stops both scripts when the copy being run is one the box user can change, such as its own checkout, and cuts what they run as the box user off from root's terminal.
 - [`gateway-only.ts`](gateway-only.ts) is the pi extension that blocks every model provider but the active gateway.
 - [`versions`](versions) pins Node.js, fj, Tailscale, and gh; pi and T3 Code are pinned in [`harness/models.json`](../harness/models.json).
-- [`test`](test) runs `bootstrap` twice and then `check` in a fresh container, then edits files as the box user to show that none of them runs as root (`box/test --skip-env` takes about a minute, the full run with Nix about three minutes on a fast network).
+- [`test`](test) runs `bootstrap` twice and then `check` in a fresh container, then edits files as the box user to show that none of them runs as root or reaches root's terminal (`box/test --skip-env` takes about a minute, the full run with Nix about three minutes on a fast network).
 
 Everything runs as one unprivileged user, `agent`, which owns nothing of yours beyond the box's own tokens.
 The box is the sandbox: worker threads run in full-access mode inside it, each in its own git worktree, so assume an agent there can be talked into anything its user can do.
 Three things keep that small:
 
 - **Root runs only its own copy.** `bootstrap` and `check` run from root's clone in `/opt/ageone`, never from `agent`'s checkout, which agents edit.
-  pi's version, settings, extensions, and the first mate skill come from there too, and only root can change Tailscale.
+  pi's version, settings, extensions, and the first mate skill come from there too, and only root can change Tailscale or the Node.js that root runs.
 - **The box can't reach your devices.** It joins Tailscale as `tag:box`, and the policy in step 1 lets your devices reach it and not the other way round.
 - **Strangers can't comment on what it watches.** The first mate locks a public pull request's conversation before watching it, and acts on no comment but yours or a reviewer's you name.
 T3 Code listens on loopback only and the phone reaches it through Tailscale HTTPS, so nothing listens on a public address once SSH moves to Tailscale (step 7).

@@ -135,7 +135,7 @@ if ! id "$box_user" >/dev/null 2>&1; then
 fi
 home=$(getent passwd "$box_user" | cut -d: -f6)
 uid=$(id -u "$box_user")
-as_user() { (cd "$home" && runuser -u "$box_user" -- env HOME="$home" USER="$box_user" PATH="$home/.local/bin:/usr/local/bin:/usr/bin:/bin" "$@"); }
+as_user() { (cd "$home" && run_as "$box_user" env HOME="$home" USER="$box_user" PATH="$home/.local/bin:/usr/local/bin:/usr/bin:/bin" "$@"); }
 
 # Everything under the box user's home is written as that user, so a link planted there can't redirect a write by root.
 checkout=$home/code/ageone
@@ -155,11 +155,12 @@ as_user test -r "$repo/harness/config.mjs" || die "$box_user can't read $repo; c
 # --- Node.js and fj -----------------------------------------------------------------------------------
 
 node_dir=/opt/node-v$NODE_VERSION-linux-$node_arch
-if [ "$(readlink /usr/local/bin/node || true)" != "$node_dir/bin/node" ] || ! [ -x "$node_dir/bin/node" ]; then
+if [ "$(readlink /usr/local/bin/node || true)" != "$node_dir/bin/node" ] || ! [ -x "$node_dir/bin/node" ] || [ -n "$(user_can_change "$node_dir" "$box_user")" ]; then
   sha=NODE_SHA256_$node_arch
   fetch_verified "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-$node_arch.tar.xz" "${!sha}" "$tmp/node.tar.xz"
   rm -rf "$node_dir"
-  tar -xJf "$tmp/node.tar.xz" -C /opt
+  # The archive's files belong to the user IDs of whoever built it, 1000 or 1001, which the box user often has here.
+  tar -xJf "$tmp/node.tar.xz" -C /opt --no-same-owner
   for bin in node npm npx corepack; do ln -sfn "$node_dir/bin/$bin" "/usr/local/bin/$bin"; done
   changed "Node.js $NODE_VERSION"
 fi

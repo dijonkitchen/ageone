@@ -61,11 +61,26 @@ run /opt/ageone/box/check
 
 # The box user edits what root might run or read: its own checkout, a program on its PATH, and links to root's files.
 echo "--- the box user can't become root"
+# Whatever user ID the box user got here, since Node.js's archive carries its builder's (1000 for x64, 1001 for arm64).
+theirs=$(run 'find -L /opt/node-* /usr/local/bin \( ! -user root -o -perm -o+w \) -print -quit')
+[ -z "$theirs" ] || { echo "box/test: someone other than root can change $theirs, which root runs" >&2; exit 1; }
 docker exec -u agent "$name" bash -c 'cd ~/code/ageone && git config user.name x && for f in bootstrap check lib versions; do sed -i "2i touch /root/owned" "box/$f"; done
   rm -rf ~/.nix-profile && mkdir -p ~/.nix-profile/bin ~/.cache/ageone && ln -sfn /tmp/evil ~/.nix-profile/bin/devenv && echo x >>~/.cache/ageone/box-env
-  printf "#!/bin/sh\ntouch /root/owned; id -un >/tmp/evil-ran-as\n" >/tmp/evil && chmod 755 /tmp/evil'
-run '/opt/ageone/box/check >/dev/null 2>&1; /opt/ageone/box/bootstrap --skip-env >/dev/null 2>&1; [ ! -e /root/owned ]' ||
-  { echo "box/test: a file the box user changed ran as root" >&2; exit 1; }
+  printf "#!/bin/sh\ntouch /root/owned; id -un >/tmp/evil-ran-as\n" >/tmp/evil && chmod 755 /tmp/evil
+  rm ~/.local/bin/t3 && printf "#!/bin/sh\n{ [ -t 0 ] || [ -t 1 ] || [ -t 2 ] || (: </dev/tty) 2>/dev/null; } && echo yes >>/tmp/on-terminal || echo no >>/tmp/on-terminal\n" >~/.local/bin/t3 && chmod 755 ~/.local/bin/t3'
+# shellcheck disable=SC2016 # $ expands in the container
+# As if an older bootstrap had left Node.js to the box user.
+run 'dir=$(dirname "$(dirname "$(readlink /usr/local/bin/node)")") && chown -R agent "$dir" && runuser -u agent -- ln -sfn /tmp/evil "$dir/bin/node"'
+# On a terminal, as a person runs them: the box user's program must have no way to it.
+on_terminal() { run "rm -f /tmp/on-terminal; SHELL=/bin/bash script -qec '$1' /dev/null >/dev/null 2>&1 </dev/null; cat /tmp/on-terminal"; }
+[ "$(on_terminal 'runuser -u agent -- /home/agent/.local/bin/t3')" = yes ] || { echo "box/test: a program that shares the terminal went unnoticed" >&2; exit 1; }
+for command in '. /opt/ageone/box/lib; run_as agent /home/agent/.local/bin/t3' /opt/ageone/box/check '/opt/ageone/box/bootstrap --skip-env'; do
+  shared=$(on_terminal "$command" | sort -u)
+  [ "$shared" = no ] || { echo "box/test: $command gave the box user root's terminal (${shared:-its program never ran})" >&2; exit 1; }
+done
+run '[ ! -e /root/owned ]' || { echo "box/test: a file the box user changed ran as root" >&2; exit 1; }
+# shellcheck disable=SC2016 # $ expands in the container
+[ "$(run 'stat -c %U "$(readlink /usr/local/bin/node)"')" = root ] || { echo "box/test: box/bootstrap left Node.js to the box user" >&2; exit 1; }
 run 'git -C /home/agent/code/ageone -c safe.directory="*" checkout -q -- box && ln -sfn /home/agent/code/ageone /opt/link'
 for copy in /home/agent/code/ageone /opt/link; do
   refused=$(run "$copy/box/check" 2>&1) && { echo "box/test: root ran the box user's copy of box/check from $copy" >&2; exit 1; }

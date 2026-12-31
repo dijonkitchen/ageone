@@ -14,7 +14,8 @@ So this spec adds no service: it is a bootstrap script for the box, a role promp
   T3 Code's version is pinned in `harness/models.json` under `harnesses`, next to pi's.
 - T3 Code and every agent run as one unprivileged user that owns nothing of JC's beyond the box's own tokens.
   The box is the sandbox: worker threads run in full-access mode inside it, each in its own git worktree.
-- Root runs the box's scripts only from its own clone (`/opt/ageone`), and runs nothing that the agent user can change; the scripts refuse a copy it can change.
+- Root runs the box's scripts only from its own clone (`/opt/ageone`), and runs nothing that the agent user can change, Node.js included; the scripts refuse a copy it can change.
+  What those scripts run as the agent user has no way to root's terminal, so it can't read what root types or type for it.
   pi's version, settings, and extensions and the first mate skill come from that clone too, and Tailscale has no operator but root, since an operator could move the box to another tailnet and log in as root.
 - The phone reaches the box only over Tailscale HTTPS (`t3 serve --tailscale-serve` or `t3 up` with Tailscale).
   No public port, and T3 Connect stays off.
