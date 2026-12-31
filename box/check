@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# Report the box's state against box/versions and harness/models.json: installed versions, the T3 Code service,
+# Tailscale, whether pi reaches the gateway, and anything listening on a public address.
+#
+#   sudo /opt/ageone/box/check
+#
+# Run it from root's own clone, as box/bootstrap: it refuses a copy the box user can change.
+# One line per item: ok, todo (a step for a person, with the command), skip (not possible here, such as the
+# service in a container), warn, or fail. Exits 1 if any item fails. BOX_USER as for box/bootstrap.
+set -uo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo=$(cd "$here/.." && pwd)
+# shellcheck source=box/versions
+. "$here/versions"
+# shellcheck source=box/lib
+. "$here/lib"
+models=$repo/harness/models.json
+
+box_user=${BOX_USER:-agent}
+[ "$(id -u)" = 0 ] || { echo "box/check: run it as root: sudo $0" >&2; exit 2; }
+id "$box_user" >/dev/null 2>&1 || { echo "fail  user $box_user: missing; run sudo $here/bootstrap"; exit 1; }
+require_root_copy box/check "$repo" "$box_user" || exit 2
+home=$(getent passwd "$box_user" | cut -d: -f6)
+uid=$(id -u "$box_user")
+checkout=$home/code/ageone
+service_env=$home/.t3/service.env
+
+failed=0
+report() { # <status> <item> <detail>
+  printf '%-5s %s: %s\n' "$1" "$2" "$3"
+  [ "$1" != fail ] || failed=1
+}
+# service.env as T3 Code reads it (quotes and comments included), read as the box user: a link planted there must not
+# show it a file only root can read.
+# shellcheck disable=SC2016 # JavaScript
+mapfile -d '' -t env_args < <(cd / && run_as "$box_user" /usr/local/bin/node -e '
+  const { readFileSync } = require("node:fs");
+  const env = require("node:util").parseEnv(readFileSync(process.argv[1], "utf8"));
+  for (const [k, v] of Object.entries(env)) if (/^[A-Za-z_]\w*$/.test(k) && !["HOME", "PATH", "USER"].includes(k)) process.stdout.write(`${k}=${v}\0`);
+' "$service_env" 2>/dev/null)
+service_value() { # <key>: its value in service.env, or nothing
+  local arg
+  for arg in "${env_args[@]}"; do [ "${arg%%=*}" != "$1" ] || printf '%s' "${arg#*=}"; done
+}
+# Runs as the box user, with the keys from service.env (as T3 Code's threads get them) but nothing else from root.
+as_user() {
+  (cd "$home" && run_as "$box_user" env -i HOME="$home" USER="$box_user" PATH="$home/.local/bin:/usr/local/bin:/usr/bin:/bin" \
+    XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "${env_args[@]}" "$@")
+}
+version_item() { # <name> <want> <have>
+  if [ -z "$3" ]; then report fail "$1" "not installed (want $2); run sudo $here/bootstrap"
+  elif [ "$3" = "$2" ]; then report ok "$1" "$3"
+  else report fail "$1" "$3, but the pin is $2; run sudo $here/bootstrap"; fi
+}
+systemd=false
+[ -d /run/systemd/system ] && systemd=true
+
+# --- Versions ------------------------------------------------------------------------------------------
+
+node_bin=$(readlink /usr/local/bin/node) # root's link, into the folder that box/bootstrap unpacked
+found=
+[ -z "$node_bin" ] || found=$(user_can_change "$(dirname "$(dirname "$node_bin")")" "$box_user")
+if [ -n "$found" ]; then report fail node "$box_user can change $found; run sudo $here/bootstrap to reinstall it"
+else version_item node "v$NODE_VERSION" "$(/usr/local/bin/node --version 2>/dev/null)"; fi
+version_item fj "fj v$FJ_VERSION" "$(/usr/local/bin/fj version 2>/dev/null | head -n 1)"
+version_item gh "$GH_VERSION" "$(dpkg-query -W -f='${Version}' gh 2>/dev/null)"
+version_item tailscale "$TAILSCALE_VERSION" "$(dpkg-query -W -f='${Version}' tailscale 2>/dev/null)"
+version_item pi "$(jq -r .harnesses.pi.version "$models")" "$(as_user pi --version 2>/dev/null | tail -n 1)"
+version_item t3 "t3 v$(jq -r .harnesses.t3code.version "$models")" "$(as_user t3 --version 2>/dev/null)"
+if [ -x "$home/.nix-profile/bin/devenv" ] && [ -s "$home/.cache/ageone/box-env" ]; then
+  report ok environment "$(as_user "$home/.nix-profile/bin/devenv" version 2>/dev/null) (make ran in $checkout)"
+else
+  report todo environment "Nix, devenv, and make have not run; run sudo $here/bootstrap (without --skip-env)"
+fi
+
+# --- pi's settings on the box --------------------------------------------------------------------------
+
+trust=$home/.pi/agent/trust.json
+if [ "$(as_user cat "$trust" 2>/dev/null | jq -r --arg p "$checkout" '.[$p] // false' 2>/dev/null)" = true ]; then
+  report ok "pi trust" "$checkout"
+else
+  report fail "pi trust" "$checkout is not trusted in $trust; run sudo $here/bootstrap"
+fi
+if as_user cat "$home/.pi/agent/settings.json" 2>/dev/null |
+  jq -e --arg a "$repo/harness/gateway-options.ts" --arg b "$repo/box/gateway-only.ts" '.extensions | index($a) and index($b)' >/dev/null 2>&1; then
+  report ok "pi gateway extensions" "loaded for every project"
+else
+  report fail "pi gateway extensions" "missing from $home/.pi/agent/settings.json; run sudo $here/bootstrap"
+fi
+if [ "$(readlink "$home/.agents/skills/first-mate")" = "$repo/skills/first-mate" ]; then
+  report ok "first mate skill" "$repo/skills/first-mate"
+else
+  report fail "first mate skill" "$home/.agents/skills/first-mate doesn't link to $repo/skills/first-mate; run sudo $here/bootstrap"
+fi
+
+# --- T3 Code -------------------------------------------------------------------------------------------
+
+if [ ! -f "$service_env" ]; then
+  report fail "service.env" "$service_env is missing; run sudo $here/bootstrap"
+elif [ "$(stat -c %a "$service_env")" != 600 ]; then
+  report fail "service.env" "mode $(stat -c %a "$service_env"), not 600: chmod 600 $service_env"
+else
+  report ok "service.env" "mode 600"
+fi
+status=$(as_user t3 status --json 2>/dev/null)
+host=$(jq -r '.lan.hostOverride // ""' <<<"$status" 2>/dev/null)
+if [ -z "$status" ]; then
+  report fail "t3 status" "t3 status --json printed nothing"
+else
+  if [ "$(jq -r .connect.enabled <<<"$status")" = false ]; then report ok "T3 Connect" off
+  else report fail "T3 Connect" "on; turn it off with: t3 up --no-connect"; fi
+  # The setting, then the running service, which keeps its old address until it restarts.
+  live=$(ss -Htln "sport = :$T3_PORT" 2>/dev/null | awk '{print $4}' | grep -vE '^(127\.0\.0\.1|\[::1\]):' | tr '\n' ' ')
+  case $host in
+    127.0.0.1 | localhost | ::1)
+      if [ -n "$live" ]; then report fail "T3 listens on" "${live% }, not loopback; run as $box_user: t3 service restart"
+      elif [ "$(service_value T3CODE_PORT)" != "$T3_PORT" ]; then report fail "T3 listens on" "not port $T3_PORT, where the HTTPS route points; set T3CODE_PORT=$T3_PORT in $service_env"
+      elif ! $systemd || [ -n "$(ss -Htln "sport = :$T3_PORT" 2>/dev/null)" ]; then report ok "T3 listens on" "$host port $T3_PORT only"
+      else report fail "T3 listens on" "nothing on port $T3_PORT; see: t3 service status"; fi ;;
+    *) report fail "T3 listens on" "${host:-its default}, not loopback; set T3CODE_HOST=127.0.0.1 in $service_env" ;;
+  esac
+fi
+if ! $systemd; then
+  report skip "T3 service" "no systemd here"
+elif as_user systemctl --user is-active --quiet t3code.service; then
+  report ok "T3 service" "running ($(jq -r '.service.installedVersion // "?"' <<<"$status"))"
+else
+  report fail "T3 service" "not running; see: t3 service status"
+fi
+
+# --- Tailscale -----------------------------------------------------------------------------------------
+
+ts=$(tailscale status --json 2>/dev/null)
+state=$(jq -r '.BackendState // ""' <<<"$ts" 2>/dev/null)
+if ! $systemd && [ -z "$state" ]; then
+  report skip tailscale "no tailscaled here"
+elif [ "$state" = Running ]; then
+  report ok tailscale "$(jq -r '.Self.DNSName | rtrimstr(".")' <<<"$ts") $(tailscale ip -4 2>/dev/null | head -n 1)"
+  serve=$(tailscale serve status --json 2>/dev/null)
+  if jq -e '[.AllowFunnel // {} | .[]] | any' <<<"$serve" >/dev/null 2>&1; then
+    report fail "Tailscale HTTPS" "Funnel opens the box to the internet; run: sudo tailscale funnel reset, then sudo $here/bootstrap"
+  elif serves_t3 "$T3_PORT" <<<"$serve"; then
+    report ok "Tailscale HTTPS" "sends to T3 Code; pair a phone as $box_user with: t3 pair --tailscale"
+  else
+    report todo "Tailscale HTTPS" "turn on MagicDNS and HTTPS certificates on the tailnet, then rerun sudo $here/bootstrap"
+  fi
+  operator=$(tailscale debug prefs 2>/dev/null | jq -r '.OperatorUser // ""')
+  if [ -z "$operator" ]; then report ok "Tailscale operator" "root only"
+  else report fail "Tailscale operator" "$operator can move the box to another tailnet and become root; run: sudo tailscale set --operator="; fi
+  if jq -e --arg t "$TAILSCALE_TAG" '.Self.Tags // [] | index($t)' <<<"$ts" >/dev/null; then
+    report ok "Tailscale identity" "$TAILSCALE_TAG"
+  else
+    report fail "Tailscale identity" "joined as you, with your devices' access; run: sudo tailscale up --advertise-tags=$TAILSCALE_TAG --force-reauth"
+  fi
+  # Tailscale's own ping skips the policy, so it shows that a device is up and connected. A real ping doesn't: a device
+  # answers one only when the policy lets the box open some port on it. The first can get lost while the path opens.
+  peers=0 reached=
+  while IFS=$'\t' read -r peer ip; do
+    tailscale ping -c 3 --timeout 3s --until-direct=false "$ip" >/dev/null 2>&1 </dev/null || continue
+    peers=$((peers + 1))
+    if ping -c 3 -W 2 "$ip" >/dev/null 2>&1 </dev/null; then reached+="$peer "; fi
+  done < <(jq -r '.Peer // {} | .[] | select(.Online) | [.HostName, .TailscaleIPs[0]] | @tsv' <<<"$ts")
+  if [ -n "$reached" ]; then
+    report fail "reach on the tailnet" "the box can reach ${reached% }; apply the policy in box/README.md"
+  elif [ "$peers" = 0 ]; then
+    report todo "reach on the tailnet" "no other device is connected; open Tailscale on your phone or computer and rerun"
+  else
+    # A device whose own firewall drops pings looks the same, so the policy's test is what proves this.
+    report ok "reach on the tailnet" "none of the $peers connected devices answers the box"
+  fi
+else
+  report todo tailscale "${state:-not running}; run: sudo tailscale up --advertise-tags=$TAILSCALE_TAG"
+fi
+
+# Anything listening beyond loopback and the tailnet. The cloud firewall can still block it, which this can't see.
+own=" $(tailscale ip 2>/dev/null | tr '\n' ' ')"
+public=$(ss -Htlnp 2>/dev/null | awk '{print $4, $6}' | while read -r addr proc; do
+  ip=${addr%:*}; ip=${ip#[}; ip=${ip%]}; ip=${ip%%%*}
+  case $ip in 127.* | ::1) continue ;; esac
+  case $own in *" $ip "*) continue ;; esac
+  name=$(sed -n 's/.*(("\([^"]*\)".*/\1/p' <<<"$proc")
+  printf '%s(%s) ' "$addr" "${name:-?}"
+done)
+if [ -z "$public" ]; then report ok "public ports" none
+else report warn "public ports" "${public% }; block them in the cloud firewall, or reach SSH only through Tailscale"; fi
+
+# --- Credentials and memory ----------------------------------------------------------------------------
+
+key=$(jq -r '.gateways[.gateway].keyEnv' "$models")
+cheap=$(jq -r '.roles.cheap' "$models")
+provider=$(jq -r '.gateways[.gateway].piProvider' "$models")
+if [ -z "$(service_value "$key")" ]; then
+  report todo gateway "add $key=... to $service_env, then: t3 service restart"
+elif reply=$(cd "$home" && as_user timeout 120 pi --print --no-session --provider "$provider" --model "$cheap" "Reply with the single word ok." 2>&1) &&
+  grep -qi '\bok\b' <<<"$reply"; then
+  report ok gateway "pi reached $cheap through $(jq -r .gateway "$models")"
+else
+  report fail gateway "pi could not reach $cheap: $(tail -n 1 <<<"$reply")"
+fi
+if [ -z "$(service_value GH_TOKEN)" ]; then
+  report todo github "add GH_TOKEN=... (a fine-grained token, see box/README.md) to $service_env, then: t3 service restart"
+elif as_user gh auth status >/dev/null 2>&1; then
+  report ok github "gh is signed in with GH_TOKEN"
+else
+  report fail github "gh rejects GH_TOKEN; check its expiry and repositories"
+fi
+# Anyone can comment on a public repository's open pull requests, and T3 Code passes each comment on one it watches to
+# the first mate. Locking a pull request's conversation leaves comments to accounts with write access.
+if as_user gh auth status >/dev/null 2>&1; then
+  unlocked=''
+  unread=''
+  while IFS= read -r repo_name; do
+    private=$(as_user gh api "repos/$repo_name" --jq .private 2>/dev/null) || { unread+="$repo_name "; continue; }
+    [ "$private" = false ] || continue
+    found=$(as_user gh api --paginate "repos/$repo_name/pulls?state=open&per_page=100" --jq ".[] | select(.locked | not) | \"$repo_name#\\(.number)\"" 2>/dev/null) || unread+="$repo_name "
+    [ -z "$found" ] || unlocked+=$(tr '\n' ' ' <<<"$found")
+  done < <(as_user sh -c 'for d in "$HOME"/code/*/; do git -C "$d" remote get-url origin 2>/dev/null; done' |
+    sed -nE 's#^(https://|git@)github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\2#p' | sed 's/\.git$//' | sort -u)
+  [ -z "$unread" ] || report warn "strangers' comments" "could not read ${unread% }, so its pull requests are unchecked; does the token cover it?"
+  [ -z "$unlocked" ] || report warn "strangers' comments" "anyone can comment on ${unlocked% }; the first mate must lock each one it watches"
+  [ -n "$unread$unlocked" ] || report ok "strangers' comments" "none can reach an open GitHub pull request"
+fi
+if [ -n "$(as_user git -C "$home/memory" remote get-url origin 2>/dev/null)" ]; then
+  report ok memory "$home/memory"
+else
+  report todo memory "clone the private memory repository to $home/memory (see box/README.md)"
+fi
+
+exit "$failed"

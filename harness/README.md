@@ -11,6 +11,7 @@ How agentic work in this repo reaches a model, as decided in [Vendor-Neutral AI 
   - `openWeightModels` lists the models that may run only on the US and EU host allowlist.
   - `gateways` holds everything specific to each gateway: pi's provider name, the key's environment variable, its OpenAI-compatible and Claude Code URLs, its price list, its privacy settings and their fee per request (`zdrRequestFee`, Vercel's $0.10 per 1,000 requests for team-wide zero data retention), its names for the allowlisted hosts, and `modelIds` where it names a model differently.
   - `harnesses` pins each harness's version, and `npmBefore` pins everything the npm ones depend on: npm resolves them as of that date.
+    `t3code` has no `package`, which keeps it out of the evals image: only the [box](../box/README.md) runs it, and installs it with T3 Code's own installer.
 - [`gateway-options.ts`](gateway-options.ts): a pi extension that adds the gateway's privacy and host options to each request pi can't route itself.
   pi's built-in Vercel provider speaks the Anthropic Messages API and sends no Vercel options, so this is what sends zero data retention and the host allowlist on Vercel; OpenRouter's routing goes through pi's `models.json` instead.
 - [`pi-otel.ts`](pi-otel.ts): a pi extension that sends OpenTelemetry spans for each session, turn, model request, and tool call, on the GenAI conventions, through the dependency-free OTLP/HTTP JSON exporter in [`otel.mjs`](otel.mjs).

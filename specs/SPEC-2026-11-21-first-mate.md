@@ -14,16 +14,21 @@ So this spec adds no service: it is a bootstrap script for the box, a role promp
   T3 Code's version is pinned in `harness/models.json` under `harnesses`, next to pi's.
 - T3 Code and every agent run as one unprivileged user that owns nothing of JC's beyond the box's own tokens.
   The box is the sandbox: worker threads run in full-access mode inside it, each in its own git worktree.
+- Root runs the box's scripts only from its own clone (`/opt/ageone`), and runs nothing that the agent user can change, Node.js included; the scripts refuse a copy it can change.
+  What those scripts run as the agent user has no way to root's terminal, so it can't read what root types or type for it.
+  pi's version, settings, and extensions and the first mate skill come from that clone too, and Tailscale has no operator but root, since an operator could move the box to another tailnet and log in as root.
 - The phone reaches the box only over Tailscale HTTPS (`t3 serve --tailscale-serve` or `t3 up` with Tailscale).
   No public port, and T3 Connect stays off.
+- The box joins the tailnet as `tag:box`, under a policy that lets JC's devices reach its SSH and HTTPS ports and gives it no access to them.
 - Secrets never live in the script or the repository: the model key and git tokens go into T3 Code's settings or secret cards, or a mode-600 environment file on the box.
-- `box/check` reports the installed versions against the pins, the T3 service state, the Tailscale address, and whether pi on the box reaches the gateway.
+- `box/check` reports the installed versions against the pins, the T3 service state, the Tailscale address, whether pi on the box reaches the gateway, whether the box has its tag and can reach any other device on the tailnet, and which public pull requests strangers can still comment on.
 
 ### Models and harnesses
 
-- pi on the box uses this repository's harness settings (`harness/sync --agent-dir` for the agent user), so every request goes through the active gateway with zero data retention, and the gateway extension loads once the repository folder is trusted in pi.
+- pi on the box uses this repository's harness settings (`harness/sync --agent-dir` for the agent user), and the agent user's pi settings load two extensions for every project: one adds zero data retention, and one (`box/gateway-only.ts`) blocks a request to any provider but the active gateway.
+  The repository's checkout and T3 Code's worktrees of it are trusted in pi, so its project settings load too.
 - The first mate runs on the `cheap` role at low effort; worker threads default to the `default` role, and use `frontier` when JC or the first mate asks for it.
-- Other harnesses (OpenCode, Codex, Claude Code) can be installed by the same script behind a flag and picked per thread; none is required.
+- Other harnesses pinned in `harness/models.json` (Claude Code today; OpenCode and Codex once pinned) can be installed by the same script behind a flag (`--with <name>`) and picked per thread; none is required.
 
 ### The first mate
 
@@ -33,12 +38,14 @@ So this spec adds no service: it is a bootstrap script for the box, a role promp
 - Worker threads start with `delegate_task` in their own worktree (`isolation: "worktree"`), on the provider and model the role calls for.
   A child thread sees only its task prompt, so the first mate writes each prompt with the goal, the relevant project memory, the branch and pull request conventions, and what needs JC's go-ahead.
 - The first mate watches each pull request its workers open (`watch_pull_request`; child threads can't watch), routes failed checks, review comments, and conflicts back to the worker, and tells JC when a pull request is ready or needs a person.
+- Only JC's own messages direct it.
+  It locks a public pull request's conversation before watching it (GitHub only; elsewhere it watches only private repositories), and passes on review comments only from JC or a reviewer JC named; anyone else's go to JC as information.
 - Recurring work JC asks for becomes a T3 scheduled task (`schedule_task`) that posts into the first mate's thread.
 - It asks before steps that can't be undone (merging, deleting, anything sent outside the project) and otherwise proceeds and reports.
 
 ### Memory
 
-- Project memory lives in a private git repository on the box's git host, one folder per project, each with a `MEMORY.md` index and one Markdown file per subject.
+- Project memory lives in a private git repository on the box's git host, one folder per project named for its host, owner, and repository, each with a `MEMORY.md` index and one Markdown file per subject.
   It never goes into a public repository.
 - The first mate reads the index at the start of each turn it needs it, writes what a later thread would otherwise have to ask JC, and commits and pushes each change.
 

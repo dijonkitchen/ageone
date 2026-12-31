@@ -1,0 +1,49 @@
+# shellcheck shell=bash
+# Shared by box/bootstrap and box/check, which root runs.
+
+# The box user runs agents that read text from strangers, so root must never run a file that user can change.
+# This catches the honest mistake of running the box user's checkout. It can't stop a changed script, which would skip
+# it, so what protects root is the path it runs: always /opt/ageone.
+require_root_copy() { # <script name> <repository> <box user>
+  local path user=$3 found
+  path=$(realpath "$2") # a link would otherwise hide whose folder it is
+  id "$user" >/dev/null 2>&1 || return 0 # no box user yet
+  found=$(user_can_change "$path" "$user")
+  [ -z "$found" ] && return 0
+  echo "$1: $user can change $found, so root must not run this copy. Use root's own: sudo /opt/ageone/$1 (see box/README.md)" >&2
+  return 1
+}
+
+# The first thing in a folder, or above it, that the user can change; nothing if there is none.
+user_can_change() { # <folder> <user>
+  local path=$1 user=$2 found
+  # Files the user owns, since it could make them writable, then whatever it can write by any group or access list.
+  found=$(find "$path" ! -type l -user "$user" -print -quit)
+  [ -n "$found" ] || found=$(run_as "$user" find "$path" ! -type l -writable -print -quit 2>/dev/null)
+  while [ -z "$found" ] && [ "$path" != / ]; do
+    path=$(dirname "$path")
+    if [ "$(stat -c %U "$path")" = "$user" ] || run_as "$user" test -w "$path"; then found=$path; fi
+  done
+  printf '%s' "$found"
+}
+
+# Every command root runs as the box user goes through here, cut off from root's terminal: a program with a way to it
+# could read what root types there or, on kernels that allow it, type commands into root's shell.
+# So the command gets a session of its own, and pipes in place of the terminal.
+# Ctrl-C no longer reaches it there, so this passes it on.
+run_as() ( # <user> <command> [<argument> ...]
+  [ ! -t 0 ] || exec </dev/null
+  [ ! -t 1 ] || exec > >(cat)
+  [ ! -t 2 ] || exec 2> >(cat >&2)
+  runuser -u "$1" -- setsid --wait "${@:2}" <&0 &
+  trap 'kill "$!"; trap - INT; kill -INT "$BASHPID"' INT
+  wait "$!"
+)
+
+# Whether `tailscale serve status --json`, on standard input, sends the tailnet's HTTPS port to T3 Code, and only the
+# tailnet's: Funnel would open it to the internet.
+serves_t3() { # <port>
+  jq -e --arg to "http://127.0.0.1:$1" '
+    .TCP["443"].HTTPS == true and ([.AllowFunnel // {} | .[]] | any | not) and
+    (.Web // {} | to_entries | any((.key | endswith(":443")) and .value.Handlers["/"].Proxy == $to))' >/dev/null 2>&1
+}

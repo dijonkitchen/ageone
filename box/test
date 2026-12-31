@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Run box/bootstrap twice in a fresh container, then box/check, the way box/README.md runs them on a VM.
+# Passes when both runs succeed, the second changes nothing, box/check reports no failures, and nothing the box user
+# can change runs as root.
+# Containers have no systemd, so the T3 Code service and tailscaled are left to a real VM (box/check says skip).
+#
+#   box/test [--image debian:13] [--skip-env] [--with <harness>] [--keep]
+#
+# --skip-env and --with pass through to box/bootstrap (--skip-env saves the two or so minutes Nix and make take);
+# --keep leaves the container running.
+# BOX_TEST_ENV=KEY=VALUE,... adds lines to the box user's service.env before box/check (for example a gateway key).
+# BOX_TEST_CA=<file> trusts an extra certificate authority in the container, for networks that intercept TLS.
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo=$(cd "$here/.." && pwd)
+image=debian:13
+flags=()
+keep=false
+while [ $# -gt 0 ]; do
+  case $1 in
+    --image) image=$2; shift ;;
+    --skip-env) flags+=(--skip-env) ;;
+    --with) flags+=(--with "$2"); shift ;;
+    --keep) keep=true ;;
+    *) echo "box/test: unknown option $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+command -v docker >/dev/null || { echo "box/test: needs docker" >&2; exit 2; }
+
+name=box-test-$$
+$keep || trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+docker run -d --name "$name" "$image" sleep infinity >/dev/null
+# The working tree as it is now, committed inside the container, as if cloned onto a fresh VM.
+git -C "$repo" ls-files -co --exclude-standard -z | tar -C "$repo" --null -T - -cf - | docker exec -i "$name" sh -c 'umask 022 && mkdir -p /opt/ageone && tar -C /opt/ageone --no-same-owner -xf -'
+exec_env=()
+if [ -n "${BOX_TEST_CA:-}" ]; then
+  docker exec "$name" mkdir -p /usr/local/share/ca-certificates
+  docker cp "$BOX_TEST_CA" "$name:/usr/local/share/ca-certificates/box-test-ca.crt"
+  exec_env=(-e NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/box-test-ca.crt)
+  docker exec "$name" sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates >/dev/null && update-ca-certificates >/dev/null'
+fi
+run() { docker exec "${exec_env[@]}" "$name" bash -c "umask 022; $1"; }
+run 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git >/dev/null &&
+  cd /opt/ageone && git init -q && git add -A && git -c user.name=box -c user.email=box@example.invalid commit -qm snapshot &&
+  git remote add origin https://github.com/dijonkitchen/ageone'
+
+echo "--- first run"
+run "/opt/ageone/box/bootstrap ${flags[*]}"
+echo "--- second run"
+second=$(run "/opt/ageone/box/bootstrap ${flags[*]}" 2>&1)
+echo "$second"
+grep -q '^box: nothing to change$' <<<"$second" || { echo "box/test: the second run changed something" >&2; exit 1; }
+
+if [ -n "${BOX_TEST_ENV:-}" ]; then
+  tr ',' '\n' <<<"$BOX_TEST_ENV" | docker exec -i "$name" sh -c 'cat >>/home/agent/.t3/service.env'
+fi
+echo "--- box/check"
+run /opt/ageone/box/check
+
+# The box user edits what root might run or read: its own checkout, a program on its PATH, and links to root's files.
+echo "--- the box user can't become root"
+# Whatever user ID the box user got here, since Node.js's archive carries its builder's (1000 for x64, 1001 for arm64).
+theirs=$(run 'find -L /opt/node-* /usr/local/bin \( ! -user root -o -perm -o+w \) -print -quit')
+[ -z "$theirs" ] || { echo "box/test: someone other than root can change $theirs, which root runs" >&2; exit 1; }
+docker exec -u agent "$name" bash -c 'cd ~/code/ageone && git config user.name x && for f in bootstrap check lib versions; do sed -i "2i touch /root/owned" "box/$f"; done
+  rm -rf ~/.nix-profile && mkdir -p ~/.nix-profile/bin ~/.cache/ageone && ln -sfn /tmp/evil ~/.nix-profile/bin/devenv && echo x >>~/.cache/ageone/box-env
+  printf "#!/bin/sh\ntouch /root/owned; id -un >/tmp/evil-ran-as\n" >/tmp/evil && chmod 755 /tmp/evil
+  rm ~/.local/bin/t3 && printf "#!/bin/sh\n{ [ -t 0 ] || [ -t 1 ] || [ -t 2 ] || (: </dev/tty) 2>/dev/null; } && echo yes >>/tmp/on-terminal || echo no >>/tmp/on-terminal\n" >~/.local/bin/t3 && chmod 755 ~/.local/bin/t3'
+# shellcheck disable=SC2016 # $ expands in the container
+# As if an older bootstrap had left Node.js to the box user.
+run 'dir=$(dirname "$(dirname "$(readlink /usr/local/bin/node)")") && chown -R agent "$dir" && runuser -u agent -- ln -sfn /tmp/evil "$dir/bin/node"'
+# On a terminal, as a person runs them: the box user's program must have no way to it.
+on_terminal() { run "rm -f /tmp/on-terminal; SHELL=/bin/bash script -qec '$1' /dev/null >/dev/null 2>&1 </dev/null; cat /tmp/on-terminal"; }
+[ "$(on_terminal 'runuser -u agent -- /home/agent/.local/bin/t3')" = yes ] || { echo "box/test: a program that shares the terminal went unnoticed" >&2; exit 1; }
+for command in '. /opt/ageone/box/lib; run_as agent /home/agent/.local/bin/t3' /opt/ageone/box/check '/opt/ageone/box/bootstrap --skip-env'; do
+  shared=$(on_terminal "$command" | sort -u)
+  [ "$shared" = no ] || { echo "box/test: $command gave the box user root's terminal (${shared:-its program never ran})" >&2; exit 1; }
+done
+run '[ ! -e /root/owned ]' || { echo "box/test: a file the box user changed ran as root" >&2; exit 1; }
+# shellcheck disable=SC2016 # $ expands in the container
+[ "$(run 'stat -c %U "$(readlink /usr/local/bin/node)"')" = root ] || { echo "box/test: box/bootstrap left Node.js to the box user" >&2; exit 1; }
+run 'git -C /home/agent/code/ageone -c safe.directory="*" checkout -q -- box && ln -sfn /home/agent/code/ageone /opt/link'
+for copy in /home/agent/code/ageone /opt/link; do
+  refused=$(run "$copy/box/check" 2>&1) && { echo "box/test: root ran the box user's copy of box/check from $copy" >&2; exit 1; }
+  grep 'root must not run this copy' <<<"$refused"
+done
+echo "box/test: passed on $image"
