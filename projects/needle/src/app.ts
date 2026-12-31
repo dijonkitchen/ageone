@@ -215,6 +215,12 @@ async function main() {
 
 	if ("serviceWorker" in navigator)
 		navigator.serviceWorker.register("sw.js").catch(() => {});
+
+	$<HTMLButtonElement>("ask").disabled = false;
 }
 
-main();
+main().catch((err) => {
+	status(
+		`Needle could not open: ${err instanceof Error ? err.message : String(err)}`,
+	);
+});

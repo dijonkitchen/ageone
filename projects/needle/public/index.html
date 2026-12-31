@@ -15,7 +15,8 @@
 <form id="ask-form">
 <label for="question">Question</label>
 <input id="question" required autocomplete="off">
-<button id="ask" type="submit">Ask</button>
+<!-- Enabled once the app is ready: before that, submitting would reload the page and lose the question. -->
+<button id="ask" type="submit" disabled>Ask</button>
 </form>
 <p id="status" role="status"></p>
 <article id="note" hidden>
